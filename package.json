@@ -15,12 +15,12 @@
     "validate": "tsc --noEmit && vitest run --project unit && vite build && vitest run --project browser"
   },
   "dependencies": {
-    "@codemirror/commands": "^6.8.0",
+    "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-yaml": "^6.1.2",
     "@codemirror/language": "^6.11.0",
     "@codemirror/lint": "^6.8.4",
     "@codemirror/state": "^6.5.2",
-    "@codemirror/view": "^6.36.0",
+    "@codemirror/view": "^6.44.2",
     "@lezer/highlight": "^1.2.5",
     "ajv": "^8.17.1",
     "react": "^19.3.1",
@@ -30,14 +30,14 @@
     "yaml": "^2.6.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "playwright": "1.65.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "playwright": "1.65.2",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.0"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   }
 }
