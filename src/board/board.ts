@@ -231,12 +231,21 @@ export class Board {
     const aspect = this.aspect();
     this.manual = false;
     this.center = { x: width / 2, y: height / 2 };
-    this.span = Math.max(height + 1.5, (width + 1.5) / aspect);
+    const span = Math.max(height + 2, (width + 2) / aspect);
+    // Allow for the near edge coming towards the eye in perspective.
+    this.span = this.tilted ? Math.max(span, (width + 3) / aspect + (height + 2) * 0.22) : span;
+    this.invalidate();
+  }
+
+  zoom(factor: number): void {
+    this.manual = true;
+    this.span = Math.min(400, Math.max(2, this.span * factor));
     this.invalidate();
   }
 
   setTilt(tilted: boolean): void {
     this.tilted = tilted;
+    if (!this.manual) this.fit();
     this.invalidate();
   }
 
@@ -387,8 +396,7 @@ export class Board {
     canvas.addEventListener('wheel', (event) => {
       event.preventDefault();
       const before = this.ground(event.clientX, event.clientY);
-      this.manual = true;
-      this.span = Math.min(400, Math.max(2, this.span * Math.exp(event.deltaY * 0.0012)));
+      this.zoom(Math.exp(event.deltaY * 0.0012));
       // Zoom about the pointer: the ground under it stays under it.
       const after = this.ground(event.clientX, event.clientY);
       if (before && after) this.center = { x: this.center.x + before.x - after.x, y: this.center.y + before.y - after.y };

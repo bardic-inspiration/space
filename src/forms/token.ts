@@ -37,10 +37,13 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundToken 
 }
 
 function describe(bound: BoundToken, frame: Frame, id: string, neutral: string): Omit<TokenItem, 'point' | 'scale'> {
+  const label = fill(bound.label, fieldScope(bound, frame, id), frame.registry, frame.state);
+  const icons = bound.doc.icons;
   return {
     key: `${bound.name}:${id}`, instrument: bound.name, entity: id,
-    label: fill(bound.label, fieldScope(bound, frame, id), frame.registry, frame.state),
-    dim: isDim(bound, frame, id), color: colorOf(bound, frame, id, neutral), icon: bound.icon,
+    label,
+    dim: isDim(bound, frame, id), color: colorOf(bound, frame, id, neutral),
+    icon: icons && Object.hasOwn(icons, label) ? icons[label] : bound.icon,
   };
 }
 
@@ -64,39 +67,62 @@ function layout(bound: BoundToken, frame: Frame): TokenItem[] {
   return items;
 }
 
-const RADIUS = 0.4;
+const RADIUS = 0.437;
 
 function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
-  const ring = new THREE.CylinderGeometry(RADIUS, RADIUS, 0.1, 32);
-  const face = new THREE.CylinderGeometry(RADIUS * 0.78, RADIUS * 0.78, 0.12, 32);
-  const top = new THREE.CircleGeometry(RADIUS * 0.7, 24);
+  const rim = new THREE.CylinderGeometry(RADIUS, RADIUS, 0.11, 64);
+  const face = new THREE.CircleGeometry(RADIUS, 64);
+  const shadow = new THREE.PlaneGeometry(1.25, 1.25);
   const held = new Map<string, { group: THREE.Group; look: string }>();
   let last: TokenItem[] = [];
 
   const build = (item: TokenItem): THREE.Group => {
     const theme = kit.theme();
     const group = new THREE.Group();
-    const rim = new THREE.Mesh(ring, new THREE.MeshLambertMaterial({ color: item.dim ? theme.dim : item.color }));
-    rim.position.y = 0.05;
-    const disc = new THREE.Mesh(face, new THREE.MeshLambertMaterial({ color: item.dim ? theme.dim : theme.face }));
-    disc.position.y = 0.06;
-    group.add(rim, disc);
+    const color = new THREE.Color(item.dim ? theme.dim : item.color);
+    const edge = new THREE.Mesh(rim, new THREE.MeshLambertMaterial({ color: color.clone().multiplyScalar(0.42) }));
+    edge.position.y = 0.055;
     const glyph = item.icon ?? item.label.slice(0, 2);
-    if (glyph) {
-      const ink = item.dim ? theme.muted : theme.ink;
-      const icon = new THREE.Mesh(top, new THREE.MeshBasicMaterial({
-        map: kit.texture(`icon|${glyph}|${ink}`, 96, 96, (context, size) => paintIcon(context, glyph, size, ink)), transparent: true,
-      }));
-      icon.rotation.x = -Math.PI / 2;
-      icon.position.y = 0.125;
-      group.add(icon);
-    }
-    const label = kit.label(item.label, { size: 0.3, color: item.dim ? theme.muted : theme.ink, plate: theme.background });
-    label.position.set(0, 0.2, RADIUS + 0.24);
-    group.add(label);
-    // A dimmed token lies flat and gray.
+    const ink = (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) > 0.39 ? '#191918' : '#fffdf4';
+    const texture = kit.texture(`counter|${glyph}|${color.getHexString()}`, 192, 192, (ctx, size) => {
+      const gradient = ctx.createLinearGradient(0, 0, size * 0.45, size);
+      gradient.addColorStop(0, color.clone().multiplyScalar(1.55).getStyle());
+      gradient.addColorStop(1, color.getStyle());
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, size, size);
+      ctx.beginPath();
+      ctx.arc(96, 96, 86, 0, 2 * Math.PI);
+      ctx.strokeStyle = 'rgba(255,255,255,0.52)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      if (glyph) {
+        ctx.translate(30, 30);
+        paintIcon(ctx, glyph, 132, ink);
+      }
+    });
+    const top = new THREE.Mesh(face, new THREE.MeshBasicMaterial({ map: texture }));
+    top.rotation.x = -Math.PI / 2;
+    top.position.y = 0.112;
+    const shade = new THREE.Mesh(shadow, new THREE.MeshBasicMaterial({
+      map: kit.texture('counter-shadow', 128, 128, (ctx) => {
+        const gradient = ctx.createRadialGradient(64, 64, 32, 64, 64, 64);
+        gradient.addColorStop(0, 'rgba(16,12,4,.6)');
+        gradient.addColorStop(0.4, 'rgba(16,12,4,.28)');
+        gradient.addColorStop(1, 'rgba(16,12,4,0)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, 128, 128);
+      }), transparent: true, depthWrite: false,
+    }));
+    shade.rotation.x = -Math.PI / 2;
+    shade.position.set(0.06, 0, 0.085);
+    group.add(shade, edge, top);
     group.scale.set(item.scale, item.dim ? item.scale * 0.3 : item.scale, item.scale);
     return group;
+  };
+
+  const remove = (group: THREE.Group) => {
+    kit.group.remove(group);
+    for (const child of group.children) (child as THREE.Mesh<THREE.BufferGeometry, THREE.Material>).material.dispose();
   };
 
   return {
@@ -113,17 +139,17 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
           const group = build(item);
           if (entry) {
             group.position.copy(entry.group.position);
-            kit.group.remove(entry.group);
+            remove(entry.group);
           }
           entry = { group, look };
           held.set(item.key, entry);
           kit.group.add(group);
         }
-        kit.glide(entry.group, { x: item.point.x, y: 0.02, z: item.point.y }, animate && !fresh);
+        kit.glide(entry.group, { x: item.point.x, y: 0.035, z: item.point.y }, animate && !fresh);
       }
       for (const [key, entry] of held) {
         if (seen.has(key)) continue;
-        kit.group.remove(entry.group);
+        remove(entry.group);
         held.delete(key);
       }
       last = items;
@@ -139,11 +165,11 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
       return best ? { instrument: bound.name, entity: best.item.entity, label: best.item.label } : null;
     },
     dispose() {
-      for (const entry of held.values()) kit.group.remove(entry.group);
+      for (const entry of held.values()) remove(entry.group);
       held.clear();
-      ring.dispose();
+      rim.dispose();
       face.dispose();
-      top.dispose();
+      shadow.dispose();
     },
   };
 }

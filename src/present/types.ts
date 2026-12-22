@@ -26,6 +26,7 @@ export interface InstrumentDoc {
   checker?: string;
   label?: string;
   icon?: string;
+  icons?: Record<string, string>;
   count?: Expr;
   unit?: number;
   cards?: Expr;

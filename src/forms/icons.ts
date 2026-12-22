@@ -21,7 +21,21 @@ const star = (points: number, inner: number): [number, number][] =>
     return [0.5 + Math.cos(a) * r, 0.5 + Math.sin(a) * r];
   });
 
+// Silhouettes are cut out of a 24-unit square. Interior paths punch out
+// the negative spaces so the counter's own color shows through.
+const emblem = (path: string): Paint => (context, size) => {
+  context.save();
+  context.scale(size / 24, size / 24);
+  context.fill(new Path2D(path), 'evenodd');
+  context.restore();
+};
+
 export const ICONS: Record<string, Paint> = {
+  sword: emblem('M19.5 2 22 2 22 5 11 16 14 19 12 21 8.5 17.5 5 21 3 21 3 19 6.5 15.5 3 12 5 10 8 13Z'),
+  bow: emblem('M3 6Q13 3 18 8Q21 12 18 21L16 20Q18 12 15 9Q12 6 4 8Z M2 4 20 22 19 23 1 5Z M2 20 17 5 19 7 4 22 1 23Z M15 3 22 2 21 9Z'),
+  wolf: emblem('M2 3 9 7 15 7 22 3 20 13 16 16 14 21 10 21 8 16 4 13Z M5 10 7 13 10 13 9 11Z M19 10 15 11 14 13 17 13Z M10 17 12 19 14 17Z'),
+  beast: emblem('M2 2 7 7 12 4 17 7 22 2 21 12 23 16 19 15 19 20 16 18 12 22 8 18 5 20 5 15 1 16 3 12Z M5 9 7 13 10 13 10 11Z M19 9 14 11 14 13 17 13Z M9 16 12 19 15 16Z'),
+  goblin: emblem('M1 5 7 8 9 5 15 5 17 8 23 5 21 12 18 13 16 19 8 19 6 13 3 12Z M6 9 8 13 11 13 10 11Z M18 9 14 11 13 13 16 13Z M9 15 9 17 15 17 15 15Z'),
   dot: (context, size) => circle(context, size / 2, size / 2, size * 0.2),
   ring: (context, size) => {
     context.lineWidth = size * 0.09;
@@ -53,10 +67,10 @@ export const ICONS: Record<string, Paint> = {
 
 /** Paints an icon by name, or one or two characters of text, centred in a square. */
 export function paintIcon(context: CanvasRenderingContext2D, icon: string, size: number, color: string): void {
-  context.clearRect(0, 0, size, size);
+
   context.fillStyle = color;
   context.strokeStyle = color;
-  const paint = ICONS[icon];
+  const paint = Object.hasOwn(ICONS, icon) ? ICONS[icon] : undefined;
   if (paint) return paint(context, size);
   const text = [...icon].slice(0, 2).join('');
   context.font = `600 ${size * (text.length > 1 ? 0.46 : 0.6)}px system-ui, sans-serif`;
