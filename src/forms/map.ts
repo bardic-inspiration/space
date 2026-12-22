@@ -4,6 +4,7 @@
 // places, and answers where a cell or a place is.
 
 import * as THREE from 'three';
+import { castShadow, plan, shadows } from './plan.ts';
 import type { SpaceMap, Value } from '../core.ts';
 import type { BoardPoint, CheckContext, Frame, InstrumentDoc, ItemBase, Where } from '../present/types.ts';
 import { PALETTE, RAMP, ramp, type BoardKit, type Bound, type ContainerForm, type Drawn } from './form.ts';
@@ -38,6 +39,11 @@ export interface MapItem extends ItemBase {
 /** How high a cell that blocks movement stands when its look gives no height. */
 const BLOCKED_RAISE = 0.6;
 const FLAT = 0.02;
+
+/** Neutral raised cells reverse with the paper. Chromatic layers keep their hue. */
+export function surfaceColor(look: ValueLook, ink: string, height = look.raise ?? FLAT): string {
+  return height > FLAT && /^#(..)\1\1$/i.test(look.color) ? ink : look.color;
+}
 
 function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundMap | undefined {
   const { registry } = ctx;
@@ -126,7 +132,8 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
       if (mesh.geometry && mesh.geometry !== box) mesh.geometry.dispose();
       const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
       if (Array.isArray(material)) material.forEach((one) => one.dispose());
-      else if (material && !(material as THREE.SpriteMaterial).map) material.dispose();
+      else material?.dispose();
+      if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
     }
   };
 
@@ -134,27 +141,13 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
     empty(ground);
     empty(places);
     const theme = kit.theme();
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(map.width, map.height), new THREE.MeshBasicMaterial({ color: theme.plane }));
-    plane.rotation.x = -Math.PI / 2;
-    plane.position.set(map.width / 2, -0.01, map.height / 2);
-    ground.add(plane);
     if (map.grid === 'square') {
-      if (bound.checker) {
-        const dark = [];
-        for (let y = 0; y < map.height; y++) for (let x = 0; x < map.width; x++) if ((x + y) % 2 === 0) dark.push({ x, y });
-        const squares = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: bound.checker }), dark.length);
-        const matrix = new THREE.Matrix4();
-        const flat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
-        dark.forEach((cell, index) => squares.setMatrixAt(index, matrix.compose(new THREE.Vector3(cell.x + 0.5, 0, cell.y + 0.5), flat, new THREE.Vector3(1, 1, 1))));
-        ground.add(squares);
-      }
-      const points: number[] = [];
-      for (let x = 0; x <= map.width; x++) points.push(x, 0.005, 0, x, 0.005, map.height);
-      for (let y = 0; y <= map.height; y++) points.push(0, 0.005, y, map.width, 0.005, y);
-      const lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: theme.grid }));
-      lines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-      ground.add(lines);
+      ground.add(plan(map, kit, bound.checker));
     } else {
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(map.width, map.height), new THREE.MeshBasicMaterial({ color: theme.plane }));
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.set(map.width / 2, -0.01, map.height / 2);
+      ground.add(plane);
       const edge = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: theme.grid }));
       edge.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, map.width, 0, 0, map.width, 0, map.height, 0, 0, map.height], 3));
       ground.add(edge);
@@ -192,13 +185,24 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
       if (shown.length === 0) continue;
       const mesh = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial({ color: '#ffffff' }), shown.length);
       const hatch: number[] = [];
+      const shade: number[] = [];
       shown.forEach(({ cell, look }, index) => {
         const height = look.raise ?? (blocked.has(`${cell.x},${cell.y}`) ? BLOCKED_RAISE : FLAT);
-        mesh.setMatrixAt(index, matrix.compose(new THREE.Vector3(cell.x + 0.5, height / 2, cell.y + 0.5), upright, new THREE.Vector3(0.98, height, 0.98)));
-        mesh.setColorAt(index, new THREE.Color(look.color));
-        const top = height + 0.004;
+        mesh.setMatrixAt(index, matrix.compose(new THREE.Vector3(cell.x + 0.5, height / 2, cell.y + 0.5), upright, new THREE.Vector3(1, height, 1)));
+        const color = new THREE.Color(surfaceColor(look, theme.ink, height));
+        if (height > FLAT) {
+          castShadow(shade, cell.x, cell.y, height);
+        } else if (look.pattern) {
+          color.lerp(new THREE.Color(theme.plane), 0.65);
+        }
+        mesh.setColorAt(index, color);
+        const top = height + 0.009;
         if (look.pattern === 'hatch') {
-          for (const t of [0.25, 0.5, 0.75]) hatch.push(cell.x + t, top, cell.y + 0.04, cell.x + 0.04, top, cell.y + t, cell.x + 0.96, top, cell.y + t, cell.x + t, top, cell.y + 0.96);
+          for (let i = 1; i < 12; i++) {
+            const low = Math.max(0, i / 6 - 1);
+            const high = Math.min(1, i / 6);
+            hatch.push(cell.x + low, top, cell.y + high, cell.x + high, top, cell.y + low);
+          }
         } else if (look.pattern === 'dots') {
           for (const [dx, dy] of [[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]]) hatch.push(cell.x + dx - 0.05, top, cell.y + dy, cell.x + dx + 0.05, top, cell.y + dy);
         }
@@ -206,6 +210,7 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       cells.add(mesh);
+      if (shade.length) cells.add(shadows(shade));
       if (hatch.length > 0) {
         const lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: theme.ink, transparent: true, opacity: 0.45 }));
         lines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(hatch, 3));

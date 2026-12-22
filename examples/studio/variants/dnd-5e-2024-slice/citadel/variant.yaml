@@ -1,0 +1,5 @@
+format: 1
+variant: { id: citadel, title: The Citadel }
+ruleset: dnd-5e-2024-slice
+scenario: pack-ambush
+map: citadel

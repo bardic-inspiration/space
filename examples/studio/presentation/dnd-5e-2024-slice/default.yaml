@@ -16,6 +16,14 @@ instruments:
     of: creature
     at: "self.pos"
     label: "{name}"
+    icons:
+      Scout: bow
+      Tough: sword
+      Guard: shield
+      Priest Acolyte: cross
+      Wolf: wolf
+      Worg: beast
+      Goblin Warrior: goblin
     color: { by: side }
     dim: "self.defeated"
 

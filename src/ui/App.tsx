@@ -1,6 +1,9 @@
 // The workspace: three modes around one persistent board.
 
 import { useEffect, useMemo, useState } from 'react';
+import type { Board } from '../board/board.ts';
+import { surfaceColor, type BoundMap } from '../forms/map.ts';
+import { Icon } from './Icon.tsx';
 import type { State } from '../core.ts';
 import { AnalyzePanel, useHeat } from './AnalyzePanel.tsx';
 import { BoardView, boardNamed, type Scene } from './BoardView.tsx';
@@ -8,95 +11,164 @@ import { BuildPanel } from './BuildPanel.tsx';
 import { Inspector, LogPanel, Transport } from './RunPanel.tsx';
 import { studio, useStudio, type Mode } from './studio.ts';
 
-const MODES: Mode[] = ['build', 'run', 'analyze'];
+const MODES: Mode[] = ['run', 'build', 'analyze'];
 
-function TopBar() {
-  const project = useStudio((state) => state.project);
+function Brand() {
+  return <b className="brand">
+    <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+      <path fill="currentColor" d="M1 8 16 0l15 8-15 8zM1 16l5-2.7L16 19l10-5.7 5 2.7-15 8zM1 24l5-2.7L16 27l10-5.7 5 2.7-15 8z" />
+    </svg>
+    space
+  </b>;
+}
+
+function MatchMenu() {
+  const project = useStudio((state) => state.project)!;
   const ruleset = useStudio((state) => state.ruleset);
   const variant = useStudio((state) => state.variant);
-  const look = useStudio((state) => state.look);
   const seed = useStudio((state) => state.seed);
-  const mode = useStudio((state) => state.mode);
-  const theme = useStudio((state) => state.theme);
   const running = useStudio((state) => state.running);
   const hash = useStudio((state) => state.hash);
   useStudio((state) => state.revision);
   const [typed, setTyped] = useState(seed);
   useEffect(() => setTyped(seed), [seed]);
-  if (!project) return <header className="top"><b className="brand">Spatial Test Studio</b></header>;
   const variants = project.variants(ruleset);
+  const title = variants.find((entry) => entry.id === variant)?.title ?? variant;
+  return (
+    <details className="match-menu">
+      <summary title="Match settings">
+        <strong>{title}</strong><Icon name="down" size={15} />
+        <span className="seed-number">Seed {seed}</span>
+      </summary>
+      <div className="popover">
+        <h2>Match</h2>
+        <label>Ruleset
+          <select aria-label="Ruleset" value={ruleset} onChange={(event) => void studio.select(event.target.value)}>
+            {project.rulesets().map((id) => <option key={id} value={id}>{project.rulesetTitle(id)}</option>)}
+          </select>
+        </label>
+        <label>Variant
+          <select aria-label="Variant" value={variant} onChange={(event) => void studio.select(ruleset, event.target.value)}>
+            <optgroup label="Scenarios">
+              {variants.filter((held) => held.base).map((held) => <option key={held.id} value={held.id}>{held.title}</option>)}
+            </optgroup>
+            {variants.some((held) => !held.base) && (
+              <optgroup label="Variants">
+                {variants.filter((held) => !held.base).map((held) => <option key={held.id} value={held.id}>{held.title} ({held.scenario})</option>)}
+              </optgroup>
+            )}
+          </select>
+        </label>
+        <form className="seed" onSubmit={(event) => {
+          event.preventDefault();
+          event.currentTarget.closest('details')!.open = false;
+          void studio.play(typed);
+        }}>
+          <label>Seed <input aria-label="Seed" value={typed} onChange={(event) => setTyped(event.target.value)} size={5} /></label>
+          <button type="submit" className="primary" disabled={!hash || running}>{running ? 'Playing…' : 'Play seed'}</button>
+        </form>
+        <hr />
+        <h3>{project.name}{!project.files.saves && <span className="hint"> · Changes stay in this tab</span>}</h3>
+        <div className="row">
+          <button onClick={() => void studio.openFolder()} title="Open a project folder (desktop Chromium)"><Icon name="folder" size={15} /> Open folder</button>
+          <button onClick={() => void studio.openExamples()}>Examples</button>
+        </div>
+      </div>
+    </details>
+  );
+}
+
+function TopBar({ present }: { present: () => void }) {
+  const project = useStudio((state) => state.project);
+  const mode = useStudio((state) => state.mode);
+  const theme = useStudio((state) => state.theme);
+  const panel = useStudio((state) => state.panel);
+  const next = theme === 'light' ? 'dark' : 'light';
   return (
     <header className="top">
-      <b className="brand">Spatial Test Studio</b>
-      <span className="project" title={project.files.saves ? 'A folder on disk' : 'Held in memory: changes are lost with the page'}>
-        {project.name}{project.files.saves ? '' : ' · not saved'}
-      </span>
-      <button onClick={() => void studio.openFolder()} title="Open a project folder (desktop Chromium)">Open folder…</button>
-      <button onClick={() => void studio.openExamples()}>Examples</button>
-      <span className="gap" />
-      <label>Ruleset
-        <select aria-label="Ruleset" value={ruleset} onChange={(event) => void studio.select(event.target.value)}>
-          {project.rulesets().map((id) => <option key={id} value={id}>{project.rulesetTitle(id)}</option>)}
-        </select>
-      </label>
-      <label>Variant
-        <select aria-label="Variant" value={variant} onChange={(event) => void studio.select(ruleset, event.target.value)}>
-          <optgroup label="Scenarios as written">
-            {variants.filter((held) => held.base).map((held) => <option key={held.id} value={held.id}>{held.title}</option>)}
-          </optgroup>
-          {variants.some((held) => !held.base) && (
-            <optgroup label="Variants">
-              {variants.filter((held) => !held.base).map((held) => <option key={held.id} value={held.id}>{held.title} ({held.scenario})</option>)}
-            </optgroup>
-          )}
-        </select>
-      </label>
-      <label>Look
-        <select aria-label="Look" value={look} onChange={(event) => studio.setLook(event.target.value)}>
-          {[...new Set(['default', ...studio.looks()])].map((id) => <option key={id} value={id}>{studio.looks().includes(id) ? id : 'default (none written)'}</option>)}
-          <option value="none">no presentation file</option>
-        </select>
-      </label>
-      <form className="seed" onSubmit={(event) => { event.preventDefault(); void studio.play(typed); }}>
-        <label>Seed <input aria-label="Seed" value={typed} onChange={(event) => setTyped(event.target.value)} size={5} /></label>
-        <button type="submit" disabled={!hash || running}>{running ? 'Playing…' : 'Play seed'}</button>
-      </form>
-      <span className="gap" />
-      <nav className="modes">
-        {MODES.map((id) => <button key={id} className={mode === id ? 'on' : ''} onClick={() => studio.set({ mode: id })}>{id[0].toUpperCase() + id.slice(1)}</button>)}
+      <div className="identity"><Brand />{project && <MatchMenu />}</div>
+      <nav className="modes" aria-label="Workspace">
+        {MODES.map((id) => <button key={id} aria-pressed={mode === id} onClick={() => studio.set({ mode: id })}>
+          <Icon name={id} size={16} />{id[0].toUpperCase() + id.slice(1)}
+        </button>)}
       </nav>
-      <button onClick={() => { const next = theme === 'light' ? 'dark' : 'light'; localStorage.setItem('studio.theme', next); studio.setTheme(next); }} title="Light or dark">
-        {theme === 'light' ? 'Dark' : 'Light'}
-      </button>
+      <div className="actions">
+        {mode === 'run' && <>
+          {(['log', 'inspect'] as const).map((id) => {
+            const name = id === 'log' ? 'Log' : 'Inspect';
+            return <button key={id} title={name} aria-label={name} aria-pressed={panel === id} onClick={() => studio.set({ panel: panel === id ? null : id })}>
+              <Icon name={id} /><span>{name}</span>
+            </button>;
+          })}
+          <i className="divider" />
+        </>}
+        <button onClick={() => { localStorage.setItem('studio.theme', next); studio.setTheme(next); }} title={theme === 'light' ? 'Dark' : 'Light'}>
+          <Icon name={theme === 'light' ? 'moon' : 'sun'} />
+        </button>
+        {mode === 'run' && <button onClick={() => { studio.set({ refereeTool: null }); present(); }} title="Present board"><Icon name="expand" /></button>}
+      </div>
     </header>
   );
 }
 
-/** The layer panel: one row per declared layer, with its legend, and a mark when play may change it. */
-function LayerPanel() {
+function both(action: (board: Board) => void) {
+  for (const name of ['main', 'partner']) {
+    const board = boardNamed(name);
+    if (board) action(board);
+  }
+}
+
+function BoardTools() {
   const presentation = useStudio((state) => state.presentation);
   const hidden = useStudio((state) => state.hiddenLayers);
   const tilt = useStudio((state) => state.tilt);
   const hover = useStudio((state) => state.hover);
-  const layers = (presentation?.container?.bound as unknown as { layers?: { name: string; mutable: boolean; type: string; values: Map<string, { color: string }>; ramp: string[] }[] } | undefined)?.layers ?? [];
+  const look = useStudio((state) => state.look);
+  const layers = (presentation?.container?.bound as BoundMap | undefined)?.layers ?? [];
+  const compiled = useStudio((state) => state.compiled);
+  const frame = useMemo(() => presentation && compiled && presentation.frame(studio.startState(compiled)), [compiled, presentation]);
+  const looks = studio.looks();
   return (
     <div className="board-tools">
-      <div className="row">
-        <button onClick={() => boardNamed('main')?.fit()} title="Fit the map (F)">Fit</button>
-        <button className={tilt ? 'on' : ''} onClick={() => studio.set({ tilt: !tilt })} title="Tilt to a perspective view">Tilt</button>
-        <span className="hover">{hover ?? ''}</span>
+      <div className="key">
+        {presentation?.components.map(({ bound, name }) => {
+          const by = bound.doc.color;
+          if (!frame || !by || typeof by === 'string') return null;
+          const values = new Set(Object.values(frame.state.entities)
+            .filter((entity) => entity.kind === bound.of)
+            .map((entity) => entity.fields[by.by]));
+          return [...values].map((value) => <span key={name + String(value)}><i className="pip" style={{ background: frame.colorBy(by.by, value) }} />{String(value)}</span>);
+        })}
+        {layers.filter((layer) => !hidden.includes(layer.name)).flatMap((layer) => [...layer.values].map(([value, style]) =>
+          <span key={layer.name + value}><i className={`swatch ${style.pattern ?? ''}`} style={{ backgroundColor: surfaceColor(style, 'var(--ink)') }} />{value}</span>))}
       </div>
-      {layers.map((layer) => (
-        <label key={layer.name} className="layer" title={layer.mutable ? 'Play may change this layer' : 'Fixed: the map’s value stands for the whole match'}>
-          <input type="checkbox" checked={!hidden.includes(layer.name)} onChange={() => studio.toggleLayer(layer.name)} />
-          <span>{layer.name}{layer.mutable ? ' ✎' : ''}</span>
-          <span className="legend">
-            {layer.type === 'number'
-              ? <i className="swatch wide" style={{ background: `linear-gradient(90deg, ${layer.ramp.join(', ')})` }} />
-              : [...layer.values].map(([value, look]) => <i key={value} className="swatch" style={{ background: look.color }} title={value} />)}
-          </span>
+      <span className="hover">{hover}</span>
+      <div className="actions">
+        {layers.length > 0 && <details className="layers">
+          <summary title="Layers" aria-label="Layers"><Icon name="layers" /></summary>
+          <div className="popover">
+            <h2>Layers</h2>
+            {layers.map((layer) => (
+              <label key={layer.name} className="layer">
+                <input type="checkbox" checked={!hidden.includes(layer.name)} onChange={() => studio.toggleLayer(layer.name)} />
+                {layer.name} {layer.mutable && <small>mutable</small>}
+                {layer.type === 'number' && <i className="swatch wide" style={{ background: `linear-gradient(90deg, ${layer.ramp.join(', ')})` }} />}
+              </label>
+            ))}
+          </div>
+        </details>}
+        <label className="look" title={`Look · ${look}`}><Icon name="look" />
+          <select aria-label="Look" value={look} onChange={(event) => studio.setLook(event.target.value)}>
+            {[...new Set(['default', ...looks])].map((id) => <option key={id} value={id}>{looks.includes(id) ? id : 'default (none written)'}</option>)}
+            <option value="none">no presentation file</option>
+          </select>
         </label>
-      ))}
+        <button aria-pressed={tilt} onClick={() => studio.set({ tilt: !tilt })} title="Tilt"><Icon name="tilt" /></button>
+        <i className="divider" />
+        <button onClick={() => both((board) => board.zoom(1.2))} title="Zoom out"><Icon name="minus" /></button>
+        <button onClick={() => both((board) => board.zoom(1 / 1.2))} title="Zoom in"><Icon name="plus" /></button>
+        <button onClick={() => both((board) => board.fit())} title="Fit the map (F)"><Icon name="fit" /></button>
+      </div>
     </div>
   );
 }
@@ -155,17 +227,30 @@ function Boards() {
     <div className={`boards${partner ? ' split' : ''}`}>
       <BoardView name="main" scene={main} interactive caption={captions[0]} heat={mode === 'analyze' ? heat.heats[0] : null} />
       {partner && <BoardView name="partner" scene={partner} caption={captions[1]} heat={mode === 'analyze' ? heat.heats[1] : null} />}
-      <LayerPanel />
     </div>
   );
 }
 
 function useKeys() {
+  const [present, setPresent] = useState(false);
   useEffect(() => {
+    const dismissMenus = (event?: PointerEvent) => {
+      const menu = document.querySelector<HTMLDetailsElement>('.app details[open].match-menu, .app details[open].layers');
+      if (!menu || (event && menu.contains(event.target as Node))) return false;
+      menu.open = false;
+      return true;
+    };
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
+      if (event.key === 'Escape') {
+        if (dismissMenus()) return;
+        if (present) setPresent(false);
+        else studio.set({ panel: null });
+        return;
+      }
       if (target.closest('input, textarea, select, .cm-editor')) return;
-      if (event.key === 'f') return boardNamed('main')?.fit();
+      if (event.key === 'f') return both((board) => board.fit());
+      if (event.key === ' ' && target.closest('button, summary')) return;
       if (studio.state.mode !== 'run') return;
       if (event.key === ' ') studio.toggle();
       else if (event.key === 'ArrowRight') event.shiftKey ? studio.stepDecision(1) : studio.step(1);
@@ -174,8 +259,13 @@ function useKeys() {
       event.preventDefault();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    window.addEventListener('pointerdown', dismissMenus);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', dismissMenus);
+    };
+  }, [present]);
+  return { present, setPresent };
 }
 
 export function App() {
@@ -183,11 +273,13 @@ export function App() {
   const opening = useStudio((state) => state.opening);
   const error = useStudio((state) => state.error);
   const mode = useStudio((state) => state.mode);
-  useKeys();
+  const panel = useStudio((state) => state.panel);
+  const { present, setPresent } = useKeys();
+  const presenting = present && mode === 'run';
   if (!project) {
     return (
       <div className="app">
-        <TopBar />
+        <header className="top"><Brand /></header>
         <div className="splash">
           {opening ? 'Opening…' : error}
           {!opening && <p><button onClick={() => void studio.openExamples()}>Open the examples</button> <button onClick={() => void studio.openFolder()}>Open a folder…</button></p>}
@@ -196,20 +288,23 @@ export function App() {
     );
   }
   return (
-    <div className={`app mode-${mode}`}>
-      <TopBar />
-      <main className="work">
-        <aside className="left">
+    <div className={`app mode-${mode}${presenting ? ' presenting' : ''}`}>
+      <TopBar present={() => setPresent(true)} />
+      {presenting && <button className="exit" title="Exit presentation (Esc)" onClick={() => setPresent(false)}><Icon name="shrink" /></button>}
+      <main className="work" data-panel={panel}>
+        <aside className="left" hidden={mode === 'run' && panel !== 'log'}>
           {mode === 'run' && <LogPanel />}
           {mode === 'analyze' && <AnalyzePanel />}
           {mode === 'build' && <BuildPanel />}
         </aside>
         <section className="middle">
           <Boards />
+          <BoardTools />
           {mode === 'run' && <Transport />}
           <Issues />
         </section>
-        {mode !== 'analyze' && <aside className="right"><Inspector /></aside>}
+        {mode === 'run' && panel && <button className="close-panel" title="Close panel" onClick={() => studio.set({ panel: null })}><Icon name="close" /></button>}
+        {(mode === 'build' || (mode === 'run' && panel === 'inspect')) && <aside className="right"><Inspector /></aside>}
       </main>
     </div>
   );

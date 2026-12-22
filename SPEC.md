@@ -18,50 +18,41 @@ history is in git (`git log -- SPEC.md`), not in this file.
 
 ## Purpose & non-goals
 
-<!-- TEMPLATE: what the project is and who it's for, in a paragraph. Then the
-non-goals — what it deliberately isn't, and the tempting work that's out of
-scope. -->
-
-{{PROJECT_PURPOSE}}
-
-**Non-goals:**
-
-- …
+Space visualizes core matches for testing and demonstration. Run replays a
+match and compares a fork with its parent. Build edits inputs and Analyze
+compares batches of matches.
 
 ## Invariants
 
-These hold for every change. A change that breaks one is wrong even if CI is
-green.
-
-<!-- TEMPLATE: 3–7 timeless, testable rules. The test or lint rule that
-enforces each one names its ID. -->
-
-- **`INV-1` — {{INVARIANT_NAME}}.** {{INVARIANT}}
-
-## Concepts
-
-<!-- TEMPLATE: the core nouns, each defined once. -->
-
-| Term | Meaning |
-|---|---|
-| | |
-
-## Architecture
-
-<!-- TEMPLATE: the components, what each owns, and the boundaries between them.
-A diagram or tree beats prose. -->
-
-## Interfaces
-
-<!-- TEMPLATE: every surface other code or people depend on — types, APIs,
-file formats, CLI — precise enough to test against. Mark each surface that is
-versioned (docs/workflow.md "Versioned surfaces"). -->
+- **INV-1 — Presentation is independent of play.** Changing a look or a view
+  control preserves the match record and variant hash.
 
 ## Behavior
 
-<!-- TEMPLATE: rules, state transitions, and error cases, at the precision a
-test can be written from. When a rule needs a `Why:` line, see
-docs/spec-driven-development.md "Writing it". -->
+### Board view
+
+The bundled examples open on The Citadel, a Pack ambush variant with its own
+map. A folder uses its own rulesets and variants. Run gives the board the
+full width until the viewer opens the log or inspector. Selecting a piece or
+cell opens inspection. Stepping to a decision also opens inspection. The timeline
+stays available with either panel open. Build and Analyze keep their tools
+beside the board or above it on a narrow screen.
+
+Present board hides the interface except for the exit control. Playback
+shortcuts remain active. Escape dismisses a menu, presentation or panel.
+
+Square maps show zero-based coordinates with the origin at top left.
+Continuous walls follow the footprint of raised cells. Neutral walls use the
+theme’s ink for contrast. Patterns distinguish terrain. Fit and the zoom
+buttons act on both boards in a comparison.
+
+### Token symbols
+
+A token instrument may supply an `icons` dictionary keyed by the rendered
+label. A matching entry takes precedence over the fixed `icon`. Tokens without
+either use the first two characters of their label. Hover and inspection keep
+the full label or entity details available without printing text below each
+piece.
 
 ## Quality bars
 

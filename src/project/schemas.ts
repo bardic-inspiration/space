@@ -29,7 +29,7 @@ const instrument = closed({
   // map
   layers: record(layer), places: record(closed({ label: text, color })), checker: color,
   // token
-  label: text, icon: text,
+  label: text, icon: text, icons: record(text),
   // chips
   count: expr, unit: { type: 'number', exclusiveMinimum: 0 },
   // cards

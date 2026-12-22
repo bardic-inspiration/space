@@ -6,10 +6,11 @@ import { compileExpression, type Candidate, type GameEvent, type HostCall, type 
 import { describeCall } from '../board/overlay.ts';
 import type { DecisionInfo } from '../engine/session.ts';
 import { flatten, rowOf, type Row } from '../log/tree.ts';
+import { Icon } from './Icon.tsx';
 import { Inline, show } from './Inline.tsx';
 import { studio, useStudio, type Watched } from './studio.ts';
 
-const ROW = 22;
+const ROW = 28;
 
 // ── Transport and timeline ──────────────────────────────────────────────────
 
@@ -31,7 +32,7 @@ function Timeline({ watched, cursor }: { watched: Watched; cursor: number }) {
   useEffect(() => {
     const element = canvas.current!;
     const scale = window.devicePixelRatio || 1;
-    const height = 34;
+    const height = 36;
     element.width = width * scale;
     element.height = height * scale;
     const context = element.getContext('2d')!;
@@ -40,14 +41,17 @@ function Timeline({ watched, cursor }: { watched: Watched; cursor: number }) {
     const color = (name: string) => style.getPropertyValue(name).trim();
     const x = (seq: number) => (seq / Math.max(1, watched.log.length)) * width;
     context.clearRect(0, 0, width, height);
-    // A band per outermost section.
-    watched.tree.sections.forEach((section, index) => {
-      context.fillStyle = color(index % 2 === 0 ? '--band' : '--band-alt');
-      context.fillRect(x(section.first), 0, x(section.last + 1) - x(section.first), height);
-    });
-    // A tick per decision.
-    context.fillStyle = color('--muted');
-    for (const seq of watched.decisions) context.fillRect(Math.round(x(seq)), 12, 1, 12);
+    // A fine ruler with longer marks at section boundaries.
+    context.fillStyle = color('--grid');
+    context.fillRect(0, 17, width, 2);
+    context.fillStyle = color('--accent');
+    context.fillRect(0, 17, x(cursor), 2);
+    for (const seq of watched.decisions) {
+      context.fillStyle = color(seq < cursor ? '--accent' : '--tick');
+      context.fillRect(Math.round(x(seq)), 12, 1, 12);
+    }
+    context.fillStyle = color('--ink');
+    for (const section of watched.tree.sections) context.fillRect(Math.round(x(section.first)), 7, 1, 22);
     // Where each fork leaves, and where the open branch parts from its parent.
     context.fillStyle = color('--accent');
     for (const at of [...forks.map((fork) => fork.at), ...(branch?.fork ? [branch.fork.at] : [])]) {
@@ -57,18 +61,19 @@ function Timeline({ watched, cursor }: { watched: Watched; cursor: number }) {
       context.lineTo(x(at), 9);
       context.fill();
     }
-    context.fillStyle = color('--ink');
-    context.fillRect(Math.round(x(cursor)) - 1, 0, 2, height);
+    context.beginPath();
+    context.arc(Math.max(6, Math.min(width - 6, x(cursor))), 18, 6, 0, 2 * Math.PI);
+    context.fill();
   }, [watched, cursor, width, theme, forks, branch]);
 
   const scrub = (event: React.PointerEvent) => {
     const bounds = canvas.current!.getBoundingClientRect();
     studio.pause();
-    studio.setCursor(((event.clientX - bounds.left) / bounds.width) * watched.log.length);
+    studio.setCursor(((event.clientX - bounds.left) / bounds.width) * watched.log.length, false, false);
   };
   return (
     <canvas
-      ref={canvas} className="timeline" role="slider" aria-label="Timeline" aria-valuemin={0} aria-valuemax={watched.log.length} aria-valuenow={cursor}
+      ref={canvas} className="timeline" tabIndex={0} role="slider" aria-label="Timeline" aria-valuemin={0} aria-valuemax={watched.log.length} aria-valuenow={cursor}
       onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); scrub(event); }}
       onPointerMove={(event) => event.buttons === 1 && scrub(event)}
     />
@@ -87,20 +92,21 @@ export function Transport() {
   const decision = watched.decisions.filter((seq) => seq < cursor).length;
   return (
     <div className="transport">
-      <div className="row">
-        <button onClick={() => studio.stepDecision(-1)} title="Previous decision (Shift+←)">⏮</button>
-        <button onClick={() => studio.step(-1)} title="Back one event (←)">◀</button>
-        <button className="play" onClick={() => studio.toggle()} title="Play or pause (Space)">{playing ? 'Pause' : 'Play'}</button>
-        <button onClick={() => studio.step(1)} title="Forward one event (→)">▶</button>
-        <button onClick={() => studio.stepDecision(1)} title="Next decision (Shift+→)">⏭</button>
-        <label>Speed
-          <select aria-label="Speed" value={speed} onChange={(event) => studio.set({ speed: Number(event.target.value) })}>
-            {[1, 2, 4, 8, 16, 32, 64].map((value) => <option key={value} value={value}>{value}/s</option>)}
-          </select>
-        </label>
-        <span className="count" data-testid="cursor">event {cursor} of {watched.log.length} · decision {decision} of {watched.decisions.length}</span>
+      <div className="controls">
+        <button onClick={() => studio.stepDecision(-1)} title="Previous decision (Shift+←)"><Icon name="prev" /></button>
+        <button onClick={() => studio.step(-1)} title="Back one event (←)"><Icon name="back" /></button>
+        <button className="play" onClick={() => studio.toggle()} title={playing ? 'Pause' : 'Play'}><Icon name={playing ? 'pause' : 'play'} size={19} /></button>
+        <button onClick={() => studio.step(1)} title="Forward one event (→)"><Icon name="forward" /></button>
+        <button onClick={() => studio.stepDecision(1)} title="Next decision (Shift+→)"><Icon name="next" /></button>
+        <select aria-label="Speed" title="Events per second" value={speed} onChange={(event) => studio.set({ speed: Number(event.target.value) })}>
+          {[1, 2, 4, 8, 16, 32, 64].map((value) => <option key={value} value={value}>{value}/s</option>)}
+        </select>
       </div>
       <Timeline watched={watched} cursor={cursor} />
+      <div className="count" data-testid="cursor">
+        <span>Event <b>{cursor}</b> / {watched.log.length}</span>
+        <span>Decision <b>{decision}</b> / {watched.decisions.length}</span>
+      </div>
     </div>
   );
 }
@@ -179,7 +185,7 @@ export function LogPanel() {
     if (!element || current < 0) return;
     const top = current * ROW;
     if (top < element.scrollTop + ROW || top > element.scrollTop + element.clientHeight - ROW * 2) element.scrollTop = Math.max(0, top - element.clientHeight / 2);
-  }, [current, watched]);
+  }, [current, watched, height]);
 
   if (!watched) return <div className="panel"><h2>Log</h2><p className="hint">No match is open.</p></div>;
   const first = Math.max(0, Math.floor(scroll / ROW) - 8);
@@ -187,13 +193,13 @@ export function LogPanel() {
   return (
     <div className="panel log">
       <h2>Log <span className="hint">{watched.record.ruleset}@{watched.record.version} · {watched.record.scenario} · seed {watched.seed}{watched.fork ? ' · fork' : ''}</span></h2>
-      {studio.state.branch && (
+      {studio.state.branch ? (
         <div className="row">
           <button className={studio.state.focus === 'match' ? 'on' : ''} onClick={() => studio.set({ focus: 'match' })}>Parent</button>
           <button className={studio.state.focus === 'branch' ? 'on' : ''} onClick={() => studio.set({ focus: 'branch' })}>Fork</button>
           <button onClick={() => studio.closeBranch()}>Close the fork</button>
         </div>
-      )}
+      ) : <div />}
       <div className="log-view" ref={view} onScroll={(event) => setScroll(event.currentTarget.scrollTop)} data-rows={rows.length}>
         <div style={{ height: rows.length * ROW, position: 'relative' }}>
           <div style={{ position: 'absolute', top: first * ROW, left: 0, right: 0 }}>

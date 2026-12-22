@@ -70,6 +70,41 @@ const inked = (name = 'main') => page.evaluate(async (board) => {
   return colors.size;
 }, name);
 
+describe('Board view', () => {
+  test('opens the playable Citadel with just the board, then reveals the log or inspector without moving the cursor', async () => {
+    const start = await page.evaluate(() => ({ variant: studio.state.variant, cursor: studio.state.cursor, issues: studio.state.issues }));
+    expect(start.variant).toBe('citadel');
+    expect(start.issues).toEqual([]);
+    const pieces = await page.evaluate(() => {
+      const match = studio.state.match!;
+      const state = match.cache.at(studio.state.cursor);
+      const { map } = match.compiled.scenario;
+      const tokens = match.presentation.layout(state).find(({ instrument }) => instrument.form.id === 'token')!.items;
+      return tokens.filter(({ point }) => point && !map!.blocksMove.some((cell) => cell.x === Math.floor(point.x) && cell.y === Math.floor(point.y))).length;
+    });
+    expect(pieces).toBe(10);
+    await page.getByRole('button', { name: 'Present board' }).click();
+    expect(await page.getByRole('slider').isVisible()).toBe(false);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.timeline');
+    const board = page.locator('[data-board="main"] canvas');
+    expect((await board.boundingBox())!.width).toBeGreaterThan(1400);
+    expect(await page.locator('.log').isVisible()).toBe(false);
+    expect(await page.locator('.inspector').isVisible()).toBe(false);
+    await page.getByRole('button', { name: 'Log', exact: true }).click();
+    await page.waitForSelector('.log-row');
+    await page.keyboard.press('Escape');
+    await settle();
+    const scout = await page.evaluate(() => boards.get('main')!.toClient({ x: 4.5, y: 5.5 }));
+    await page.mouse.click(scout.x, scout.y);
+    await page.waitForSelector('.inspector');
+    expect(await page.locator('.inspector').innerText()).toContain('Scout');
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate(() => studio.state.cursor)).toBe(start.cursor);
+    expect(await page.locator('.inspector').isVisible()).toBe(false);
+  });
+});
+
 describe('M0', () => {
   test('the built site plays a match in a worker, and its record is core\'s', async () => {
     expect(await select('checkers', '@standard')).toBe(hashOf('checkers', 'standard', 1));
@@ -98,7 +133,7 @@ describe('M1: Run', () => {
     expect(errors).toEqual([]);
   });
 
-  test('hold \'em: the table has its places and no overlay, and a second look changes the picture and not the match', async () => {
+  test('hold \'em: INV-1: the table has its places and no overlay, and a second look changes the picture and not the match', async () => {
     const hash = await select('holdem', '@four-handed');
     await page.evaluate(() => {
       const { log } = studio.state.match!;
