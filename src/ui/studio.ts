@@ -62,6 +62,7 @@ export interface StudioState {
   notice: string | null;
   theme: 'light' | 'dark';
   mode: Mode;
+  panel: 'log' | 'inspect' | null;
   ruleset: string;
   variant: string;
   /** The presentation file in use: an id under `studio/presentation/<ruleset>/`, or `none` for the defaults. */
@@ -111,7 +112,7 @@ export interface StudioState {
 type Listener = () => void;
 
 const initial: StudioState = {
-  project: null, opening: true, error: null, notice: null, theme: 'light', mode: 'run', ruleset: '', variant: '', look: 'default', seed: '1',
+  project: null, opening: true, error: null, notice: null, theme: 'light', mode: 'run', panel: null, ruleset: '', variant: '', look: 'default', seed: '1',
   resolved: null, hash: null, compiled: null, presentation: null, issues: [], metrics: null, metricsHash: '',
   match: null, branch: null, focus: 'match', cursor: 0, playing: false, speed: 8, animate: false, running: false, selection: null, decision: null, overlay: null,
   draft: {}, refereeTool: null, tilt: false, preview: null, marks: [], hiddenLayers: [], hover: null,
@@ -140,7 +141,9 @@ export class Studio {
   };
 
   set(patch: Partial<StudioState>): void {
-    this.state = { ...this.state, ...patch };
+    // A hidden referee tool must never intercept the board's next click.
+    const closeTool = ('panel' in patch && patch.panel !== 'inspect') || ('mode' in patch && patch.mode !== 'run');
+    this.state = { ...this.state, ...patch, ...(closeTool ? { refereeTool: null } : {}) };
     for (const listener of this.listeners) listener();
   }
 
@@ -159,15 +162,15 @@ export class Studio {
 
   // ── Opening a project ───────────────────────────────────────────────────
 
-  async open(files: ProjectFiles): Promise<void> {
+  async open(files: ProjectFiles, example?: { ruleset: string; variant: string }): Promise<void> {
     this.pause();
     this.set({ opening: true, error: null });
     try {
       const project = await Project.open(files);
-      const ruleset = project.rulesets().includes(this.state.ruleset) ? this.state.ruleset : project.rulesets()[0];
+      const ruleset = example?.ruleset ?? (project.rulesets().includes(this.state.ruleset) ? this.state.ruleset : project.rulesets()[0]);
       this.history.clear();
       this.set({
-        ...initial, theme: this.state.theme, mode: this.state.mode, project, opening: false, ruleset, variant: project.variants(ruleset)[0]?.id ?? '',
+        ...initial, theme: this.state.theme, mode: this.state.mode, project, opening: false, ruleset, variant: example?.variant ?? project.variants(ruleset)[0]?.id ?? '',
         notice: project.staleCore ? `This project was last used with core ${project.staleCore.slice(0, 7)}; this studio runs ${CORE_COMMIT.slice(0, 7)}. Its batches are stale.` : null,
       });
       await this.recompile(true);
@@ -177,7 +180,7 @@ export class Studio {
   }
 
   openExamples(): Promise<void> {
-    return this.open(exampleFiles());
+    return this.open(exampleFiles(), { ruleset: 'dnd-5e-2024-slice', variant: 'citadel' });
   }
 
   /** Asks for a folder with the File System Access API (S4). */
@@ -202,7 +205,7 @@ export class Studio {
     const id = variant ?? project.variants(ruleset)[0]?.id ?? '';
     this.pause();
     this.set({
-      ruleset, variant: id, match: null, branch: null, focus: 'match', cursor: 0, selection: null, decision: null, overlay: null, draft: {}, refereeTool: null,
+      ruleset, variant: id, panel: null, hover: null, match: null, branch: null, focus: 'match', cursor: 0, selection: null, decision: null, overlay: null, draft: {}, refereeTool: null,
       ...(ruleset === this.state.ruleset ? {} : { compiled: null, presentation: null, look: 'default', hiddenLayers: [], selectedBatches: [], heat: null }),
     });
     return this.recompile(true);
@@ -343,12 +346,13 @@ export class Studio {
     }
   }
 
-  setCursor(cursor: number, animate = false): void {
+  setCursor(cursor: number, animate = false, inspect = !animate): void {
     const watched = this.watched;
     if (!watched) return;
     const next = Math.max(0, Math.min(watched.log.length, Math.round(cursor)));
     if (next === this.state.cursor && !animate) return;
-    this.set({ cursor: next, animate, overlay: null });
+    const showDecision = inspect && watched.decisions.includes(next);
+    this.set({ cursor: next, animate, overlay: null, ...(showDecision ? { panel: 'inspect' } : {}) });
     this.atCursor();
   }
 
@@ -370,7 +374,7 @@ export class Studio {
 
   step(by: number): void {
     this.pause();
-    this.setCursor(this.state.cursor + by);
+    this.setCursor(this.state.cursor + by, false, false);
   }
 
   /** Steps to just before the next or the previous decision: the board shows what the seat saw. */
@@ -437,7 +441,8 @@ export class Studio {
   }
 
   selectEntity(entity: string | undefined, cell?: { x: number; y: number }): void {
-    this.set({ selection: entity || cell ? { entity, cell } : null });
+    const selection = entity || cell ? { entity, cell } : null;
+    this.set({ selection, ...(selection && this.state.mode === 'run' ? { panel: 'inspect' } : {}) });
   }
 
   // ── Forks (spec 9.1) ────────────────────────────────────────────────────

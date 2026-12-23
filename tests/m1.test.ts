@@ -182,6 +182,13 @@ describe('the pack ambush', () => {
     expect(tokens.some((token) => token.dim)).toBe(true);
   });
 
+  test('the presentation assigns symbols by label, preserving the full name for inspection', () => {
+    const start = new StateCache(played.log).at(1 + compiled.scenario.setup.length);
+    const tokens = presentation.layout(start).find(({ instrument }) => instrument.name === 'creature')!.items;
+    expect(tokens.find((token) => token.entity === 'scout')).toMatchObject({ label: 'Scout', icon: 'bow' });
+    expect(tokens.find((token) => token.entity === 'wolf-a')).toMatchObject({ label: 'Wolf', icon: 'wolf' });
+  });
+
   test('sections are rounds, then turns', () => {
     const { tree } = opened(compiled, presentation, played);
     const round = tree.sections[0];
