@@ -1,0 +1,13 @@
+# Checks each PR's title, description and paths against .agents/kit.json.
+name: Kit
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    uses: bardic-inspiration/agent-kit/.github/workflows/check-pr.yml@main

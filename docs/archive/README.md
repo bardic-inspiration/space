@@ -4,9 +4,9 @@ The design and build spec of v1, written before this repo adopted its current
 workflow ([`AGENTS.md`](../../AGENTS.md)). Kept for reference: what v1 was
 meant to be, and the decisions (S1–S20) it was built on.
 
-**Not contract.** [`SPEC.md`](../../SPEC.md) is the source of truth for what
-to build. Where these documents and the spec disagree, the spec wins; where
-the spec is silent, these are background, not requirements.
+**Not contract.** [`docs/`](../README.md) says what is built. Where these
+documents disagree with it, `docs/` wins; where it is silent, these are
+background, not requirements.
 
 | Document | Holds |
 |---|---|

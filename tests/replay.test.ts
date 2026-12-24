@@ -55,8 +55,8 @@ test('entity lists replace scenario lists and defaults. Invalid and zero maxima 
 test('INV-1: reopening with a look, removing just the override, then removing the file preserves hash and match', async () => {
   const hash = await variantHash(input);
   const copy = exampleProject();
-  const spec = readFileSync(new URL('../SPEC.md', import.meta.url), 'utf8');
-  const yaml = spec.split('### Tracked values and signal overrides')[1].split('```yaml')[1].split('```')[0];
+  const spec = readFileSync(new URL('../docs/studio.md', import.meta.url), 'utf8');
+  const yaml = spec.split('## Tracked values and signal overrides')[1].split('```yaml')[1].split('```')[0];
   const example: PresentationDoc = parse(yaml);
   const { effects, ...bar } = example;
   for (const look of [example, bar, undefined]) {

@@ -30,10 +30,10 @@ git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
 
 ## Documentation
 
-- [`SPEC.md`](SPEC.md) — what the studio does.
+- [`docs/`](docs/README.md) — what the studio does, and how it is tested.
+- [`SPEC.md`](SPEC.md) — what is designed and not built yet.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — setup and how to contribute.
 - [`AGENTS.md`](AGENTS.md) — the full working guide, for humans and AI agents.
-- [`docs/`](docs) — workflow, testing, CI, and documentation conventions.
 
 ## License
 

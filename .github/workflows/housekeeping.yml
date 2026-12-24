@@ -1,0 +1,20 @@
+# Closes the issues of a PR merged into an integration branch, which GitHub does only for the default
+# branch, and once a week deletes finished throwaway branches.
+name: Housekeeping
+
+on:
+  pull_request:
+    types: [closed]
+    branches: ['integration/**']
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: read
+
+jobs:
+  kit:
+    uses: bardic-inspiration/agent-kit/.github/workflows/housekeeping.yml@main
