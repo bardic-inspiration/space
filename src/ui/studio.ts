@@ -130,6 +130,8 @@ export class Studio {
   private compileTimer: ReturnType<typeof setTimeout> | null = null;
   private asked = 0;
   private compiles = 0;
+  /** The match being played, by its variant's hash. A result that is no longer this one is dropped. */
+  private flight: { hash: string } | null = null;
   /** A tool that takes the board's pointer: the map editor's brush, entity placement. */
   tool: ((event: BoardPointer) => boolean) | null = null;
   private readonly compiledByHash = new Map<string, { compiled: Compiled; presentation: Presentation; start: State }>();
@@ -205,8 +207,9 @@ export class Studio {
     const project = this.state.project!;
     const id = variant ?? project.variants(ruleset)[0]?.id ?? '';
     this.pause();
+    this.flight = null;
     this.set({
-      ruleset, variant: id, panel: null, hover: null, match: null, branch: null, focus: 'match', cursor: 0, selection: null, decision: null, overlay: null, draft: {}, refereeTool: null,
+      running: false, ruleset, variant: id, panel: null, hover: null, match: null, branch: null, focus: 'match', cursor: 0, selection: null, decision: null, overlay: null, draft: {}, refereeTool: null,
       ...(ruleset === this.state.ruleset ? {} : { compiled: null, presentation: null, look: 'default', hiddenLayers: [], selectedBatches: [], heat: null }),
     });
     return this.recompile(true);
@@ -261,6 +264,11 @@ export class Studio {
     this.rebind();
     const changed = compiled && (this.state.match?.hash !== hash || this.state.match.seed !== this.state.seed);
     if (compiled && (play || changed)) await this.play();
+    else if (compiled && this.flight && this.flight.hash !== hash) {
+      // The edit was taken back while it played: the match on the board is the right one already.
+      this.flight = null;
+      this.set({ running: false });
+    }
   }
 
   /** Compiles again a little after the last edit: 300 ms after typing stops. */
@@ -328,18 +336,26 @@ export class Studio {
     const run = this.run;
     if (!run || !this.state.compiled) return;
     this.pause();
+    const flight = this.flight = { hash: run.hash };
     this.set({ seed: String(seed), running: true, error: null });
     try {
       const { log, record } = await this.sessionClient.play(run, seed);
+      if (this.flight !== flight) return;
+      this.flight = null;
       const match = this.watch(log, record, { hash: run.hash, seed: String(seed), binds: {} });
       // A match opened from a batch record regenerates its log; when it differs, say what changed since.
       let notice = this.state.notice;
       if (expect && expect.logHash !== record.logHash) {
         notice = `Seed ${seed} no longer plays as its record says (${expect.logHash} then, ${record.logHash} now): ${expect.variant && expect.variant !== run.hash ? 'the variant has changed since' : 'the core commit has changed since'}.`;
       } else if (expect) notice = `Seed ${seed} regenerated to its record's logHash, ${record.logHash}.`;
-      this.set({ match, branch: null, focus: 'match', running: false, cursor: Math.min(log.length, 1 + match.compiled.scenario.setup.length), selection: null, decision: null, overlay: null, draft: {}, notice });
+      this.set({ match, branch: null, focus: 'match', running: false, cursor: Math.min(log.length, 1 + match.compiled.scenario.setup.length), decision: null, overlay: null, draft: {}, notice,
+        // Build selects in the scenario, not the match, so an edit's replay leaves the selection alone.
+        ...(this.state.mode === 'build' ? {} : { selection: null }),
+      });
       this.atCursor();
     } catch (error) {
+      if (this.flight !== flight) return;
+      this.flight = null;
       if (error instanceof Cancelled) return;
       // A throw from the rules is shown in Run, not swallowed.
       if (error instanceof InputErrors) this.set({ running: false, issues: this.state.project!.locate(this.state.resolved!, error.issues) });

@@ -54,6 +54,9 @@ const settle = () => page.evaluate(() => new Promise((resolve) => requestAnimati
 /** How much of the board's canvas is not background: a board that drew nothing is all one color. */
 const inked = (name = 'main') => page.evaluate(async (board) => {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))));
+  // Leave the frame's callbacks: a draw still queued in this frame would swallow the invalidate below,
+  // and the canvas is cleared once a frame is shown, so the copy must follow a draw in its own frame.
+  await new Promise((resolve) => setTimeout(resolve));
   const canvas = document.querySelector<HTMLCanvasElement>(`[data-board="${board}"] canvas`)!;
   const copy = document.createElement('canvas');
   copy.width = 300;
@@ -504,6 +507,37 @@ describe('M3: Build and forks', () => {
     expect(await page.evaluate(() => studio.state.match!.record.outcome.result)).toBe('win');
   });
 
+  test('a match still playing when its edit is taken back never replaces the variant in hand', async () => {
+    const after = await page.evaluate(async () => {
+      const until = async (holds: () => boolean) => { while (!holds()) await new Promise((resolve) => setTimeout(resolve, 5)); };
+      const path = 'studio/variants/dnd-5e-2024-slice/walled/files/maps/rocky-pass.yaml';
+      const { hash } = studio.state;
+      // Hold the undone variant's match until the redo has compiled.
+      const { sessionClient } = studio as unknown as { sessionClient: { play(...args: unknown[]): Promise<unknown> } };
+      const play = sessionClient.play;
+      let release: (() => void) | undefined;
+      let late: Promise<unknown> | undefined;
+      sessionClient.play = (...args) => late = (async () => {
+        const played = await play.apply(sessionClient, args);
+        await new Promise<void>((resolve) => { release = resolve; });
+        return played;
+      })();
+      try {
+        studio.undo(path);
+        await until(() => release !== undefined);
+        studio.undo(path, true);
+        await until(() => studio.state.hash === hash);
+        release!();
+        await late;
+        await new Promise((resolve) => setTimeout(resolve));
+      } finally {
+        sessionClient.play = play;
+      }
+      return { same: studio.state.match!.hash === hash, running: studio.state.running };
+    });
+    expect(after).toEqual({ same: true, running: false });
+  });
+
   test('a token dragged on the board moves its entity in the scenario', async () => {
     await page.evaluate(() => studio.set({ mode: 'build' }));
     await page.locator('.tabs button', { hasText: 'Entities' }).click();
@@ -515,6 +549,8 @@ describe('M3: Build and forks', () => {
     await page.mouse.up();
     await page.waitForFunction(() => studio.state.project!.has('studio/variants/dnd-5e-2024-slice/walled/files/scenarios/pack-ambush.yaml') && studio.state.hash !== null);
     expect(await page.evaluate(() => studio.state.project!.text('studio/variants/dnd-5e-2024-slice/walled/files/scenarios/pack-ambush.yaml'))).toContain('pos: [3, 9], attacksPerAction: 2');
+    // The edit is replayed, and the piece stays selected through it.
+    await page.waitForFunction(() => studio.state.match?.hash === studio.state.hash);
     expect(await page.locator('.right').innerText()).toContain('scout');
   });
 
