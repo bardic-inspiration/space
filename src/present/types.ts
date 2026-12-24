@@ -42,7 +42,26 @@ export interface SectionDoc {
   title: string;
 }
 
+export interface TrackedDoc {
+  label: string;
+  value: Expr;
+  max?: Expr;
+  display?: 'text' | 'bar';
+  always?: boolean;
+}
+
+export interface EffectDoc {
+  kind?: 'point' | 'entity' | 'line' | 'projectile' | 'area';
+  from?: string;
+  to?: string;
+  cells?: string;
+  color?: string;
+  flash?: boolean;
+}
+
 export interface PresentationDoc {
+  tracked?: Record<string, { default?: TrackedDoc[]; scenarios?: Record<string, TrackedDoc[]>; entities?: Record<string, TrackedDoc[]> }>;
+  effects?: { signal: Record<string, EffectDoc> };
   format: number;
   presentation: { ruleset: string; title?: string };
   instruments?: Record<string, InstrumentDoc>;

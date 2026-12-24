@@ -99,6 +99,7 @@ export interface StudioState {
   preview: SpaceMap | null;
   marks: Mark[];
   hiddenLayers: string[];
+  replayEffects: boolean;
   hover: string | null;
   // Analyze
   batches: Batch[];
@@ -115,7 +116,7 @@ const initial: StudioState = {
   project: null, opening: true, error: null, notice: null, theme: 'light', mode: 'run', panel: null, ruleset: '', variant: '', look: 'default', seed: '1',
   resolved: null, hash: null, compiled: null, presentation: null, issues: [], metrics: null, metricsHash: '',
   match: null, branch: null, focus: 'match', cursor: 0, playing: false, speed: 8, animate: false, running: false, selection: null, decision: null, overlay: null,
-  draft: {}, refereeTool: null, tilt: false, preview: null, marks: [], hiddenLayers: [], hover: null,
+  draft: {}, refereeTool: null, tilt: false, preview: null, marks: [], hiddenLayers: [], replayEffects: true, hover: null,
   batches: [], progress: null, selectedBatches: [], heat: null, revision: 0,
 };
 

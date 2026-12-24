@@ -220,7 +220,7 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
   };
 
   return {
-    update([item], { animate }) {
+    update([item]) {
       const map = item?.map;
       if (!map) {
         empty(ground);
@@ -236,10 +236,6 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
       if (now !== shape) drawGround(map);
       // The ground is drawn again only when the map's identity changes: core hands back the same object for the same ground.
       if (map !== drawn || now !== shape || off !== hidden) {
-        if (animate && drawn && now === shape) {
-          const before = new Map(drawn.cells.map((cell) => [`${cell.x},${cell.y}`, JSON.stringify(cell.values)]));
-          for (const cell of map.cells) if (before.get(`${cell.x},${cell.y}`) !== JSON.stringify(cell.values)) kit.flash(cell);
-        }
         drawCells(map);
       }
       drawn = map;

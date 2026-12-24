@@ -4,6 +4,8 @@
 
 import type { Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
 import { FORMS, PALETTE, isContainer, type Bound, type ContainerForm, type Form } from '../forms/index.ts';
+import { bindTracked } from './tracked.ts';
+import { bindEffects } from './effects.ts';
 import { parseTemplate, type Part } from './template.ts';
 import type { Frame, InlineNode, InstrumentDoc, Issue, ItemBase, PresentationDoc, SentenceGroup, Where } from './types.ts';
 
@@ -24,6 +26,9 @@ export interface Section {
 }
 
 export interface Presentation {
+  hasTracked: boolean;
+  tracked: ReturnType<typeof bindTracked>;
+  effects: ReturnType<typeof bindEffects>;
   /** The file's id under `studio/presentation/<ruleset>/`, or `default` when there is none. */
   id: string;
   registry: Registry;
@@ -162,6 +167,9 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
   };
 
   return {
+    hasTracked: !!doc?.tracked,
+    tracked: bindTracked({ registry, scenario, issue }, doc?.tracked),
+    effects: bindEffects({ registry, scenario, issue }, doc?.effects),
     id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, issues, frame,
     layout(state, map) {
       const at = frame(state, map);

@@ -9,7 +9,7 @@ import { preview, type PreviewServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Studio } from '../../src/ui/studio.ts';
 import type { Board } from '../../src/board/board.ts';
-import { recordedMatches } from '../helpers.ts';
+import { flightRules, recordedMatches } from '../helpers.ts';
 
 declare const studio: Studio;
 declare const boards: Map<string, Board>;
@@ -102,6 +102,109 @@ describe('Board view', () => {
     await page.keyboard.press('Escape');
     expect(await page.evaluate(() => studio.state.cursor)).toBe(start.cursor);
     expect(await page.locator('.inspector').isVisible()).toBe(false);
+  });
+});
+
+describe('Replay effects', () => {
+  // Freeze only the fade so assertions never depend on the speed of software WebGL.
+  beforeAll(async () => {
+    const style = await page.addStyleTag({ content: '.replay-effects { animation-play-state: paused; }' });
+    return () => style.evaluate((element) => (element as HTMLElement).remove());
+  });
+
+  test('stock playback draws a moving marker and a cell area from recorded signals, without a look', async () => {
+    await page.evaluate(async (rules) => {
+      const files = studio.state.project!.files;
+      (files as unknown as { files: Map<string, string> }).files.set('rulesets/junkyard/ruleset.yaml', rules);
+      await studio.open(files, { ruleset: 'junkyard', variant: '@yard' });
+      studio.setLook('none');
+      const flight = studio.watched!.log.find((e) => e.t === 'signal' && e.name === 'flight')!;
+      studio.setCursor(flight.seq + 1);
+    }, JSON.stringify(flightRules()));
+    await settle();
+    const motion = await page.locator('.replay-effects').evaluate((element) => {
+      const svg = element as SVGSVGElement;
+      svg.pauseAnimations();
+      const marker = svg.querySelector('circle')!;
+      const point = (time: number) => {
+        svg.setCurrentTime(time);
+        const { e, f } = marker.getCTM()!;
+        return [e, f];
+      };
+      return [point(0), point(.3), point(1)];
+    });
+    expect(motion[0][0]).toBeLessThan(motion[1][0]);
+    expect(motion[1][0]).toBeLessThan(motion[2][0]);
+    expect(motion[1][1]).toBeLessThan(motion[0][1]);
+    await page.keyboard.press('ArrowRight');
+    await settle();
+    expect(await page.locator('[data-effect="projectile"]').count()).toBe(0);
+    expect(await page.locator('[data-effect="cells"] polygon').count()).toBe(2);
+    await page.evaluate(() => studio.openExamples());
+  });
+
+  test('INV-1: a focused token follows the inspector on damage and rewind. Switching effects preserves inspection', async () => {
+    await select('dnd-5e-2024-slice', '@pack-ambush');
+    const snapshot = () => page.evaluate(() => [studio.state.hash, studio.state.match!.record, studio.state.cursor]);
+    await page.evaluate(() => studio.setCursor(84, false, false));
+    await settle();
+    const token = page.locator('[data-token="wolf-a"]');
+    expect(await token.count()).toBe(1);
+    expect(await page.locator('.readout').count()).toBe(0);
+    await token.focus();
+    expect(await token.innerText()).toContain('11 / 11');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowRight');
+    await settle();
+    expect(await token.innerText()).toContain('2 / 11');
+    expect(await page.locator('.inspector').innerText()).toMatch(/hp\s+2\b/);
+    expect(await page.locator('.replay-effects').textContent()).toContain('-9 HP');
+    await page.evaluate(() => studio.set({ overlay: [{ fn: 'neighbors', args: [{ x: 1, y: 1 }], result: [] }] }));
+    await page.getByLabel('Layers', { exact: true }).click();
+    await page.getByLabel('Replay effects').uncheck();
+    expect(await page.evaluate(() => studio.state.overlay?.length)).toBe(1);
+    await page.keyboard.press('Escape');
+    expect(await page.locator('.replay-effects').count()).toBe(0);
+    expect(await page.locator('.inspector').isVisible()).toBe(true);
+    await page.keyboard.press('ArrowLeft');
+    await settle();
+    expect(await token.innerText()).toContain('11 / 11');
+    const before = await snapshot();
+    await page.selectOption('[aria-label="Look"]', 'none');
+    expect(await token.count()).toBe(0);
+    expect(await snapshot()).toEqual(before);
+    await page.getByLabel('Layers', { exact: true }).click();
+    await page.getByLabel('Replay effects').check();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => studio.setCursor(80));
+    await settle();
+    expect(await page.locator('[data-effect="line"]').count()).toBe(1);
+    await page.selectOption('[aria-label="Look"]', 'default');
+    await page.evaluate(() => studio.setCursor(79));
+    await settle();
+    expect(await page.locator('.replay-effects').count()).toBe(0);
+  });
+
+  test('parent and fork replay a shared event once per board and clear on seek', async () => {
+    await select('dnd-5e-2024-slice', '@pack-ambush');
+    await page.evaluate(async () => {
+      studio.set({ replayEffects: true });
+      await studio.runFork({}, 85);
+    });
+    const lines = page.locator('[data-effect="line"]');
+    for (let pass = 0; pass < 2; pass++) {
+      await page.evaluate(() => studio.setCursor(79));
+      await settle();
+      expect(await lines.count()).toBe(0);
+      await page.evaluate(() => { studio.set({ speed: 64 }); studio.toggle(); });
+      await page.waitForFunction(() => studio.state.cursor >= 85);
+      await page.evaluate(() => { studio.pause(); studio.setCursor(80); });
+      await settle();
+      for (const board of ['main', 'partner']) {
+        expect(await page.locator(`[data-board="${board}"] [data-effect="line"]`).count()).toBe(1);
+      }
+    }
+    await page.evaluate(() => studio.openExamples());
   });
 });
 

@@ -27,6 +27,16 @@ instruments:
     color: { by: side }
     dim: "self.defeated"
 
+tracked:
+  creature:
+    default:
+      - { label: HP, value: self.hp, max: self.hpMax, display: bar }
+
+effects:
+  signal:
+    attack.hit: { kind: line, from: attacker, to: target, flash: true, color: "#d34f32" }
+    attack.miss: { kind: line, from: attacker, to: target, color: "#73859c" }
+
 colors:
   side: { monsters: "#b5483a", adventurers: "#3a6fb5", red: "#b5483a", blue: "#3a6fb5" }
 

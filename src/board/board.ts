@@ -62,7 +62,7 @@ export class Board {
   private readonly scene = new THREE.Scene();
   private readonly ortho = new THREE.OrthographicCamera();
   private readonly persp = new THREE.PerspectiveCamera(38, 1, 0.1, 2000);
-  private readonly layers = { instruments: new THREE.Group(), heat: new THREE.Group(), overlay: new THREE.Group(), selection: new THREE.Group(), marks: new THREE.Group(), flashes: new THREE.Group() };
+  private readonly layers = { instruments: new THREE.Group(), heat: new THREE.Group(), overlay: new THREE.Group(), selection: new THREE.Group(), marks: new THREE.Group() };
   private theme: Theme;
   private readonly textures = new Map<string, THREE.Texture>();
   private readonly glides = new Map<THREE.Object3D, { from: THREE.Vector3; to: THREE.Vector3; start: number }>();
@@ -92,7 +92,8 @@ export class Board {
   /** A tool takes the pointer when this returns true; otherwise a drag pans and a click picks. */
   onPointer: ((event: BoardPointer) => boolean) | null = null;
   onPick: ((pick: Pick | null, cell: { x: number; y: number } | null) => void) | null = null;
-  onHover: ((label: string | null) => void) | null = null;
+  onHover: ((label: string | null, entity?: string) => void) | null = null;
+  onViewChange: (() => void) | null = null;
 
   constructor(element: HTMLElement) {
     this.element = element;
@@ -105,7 +106,7 @@ export class Board {
     const sun = new THREE.DirectionalLight('#ffffff', 1.4);
     sun.position.set(-6, 14, 8);
     this.scene.add(sun);
-    this.scene.add(this.layers.instruments, this.layers.heat, this.layers.flashes, this.layers.overlay, this.layers.selection, this.layers.marks);
+    this.scene.add(this.layers.instruments, this.layers.heat, this.layers.overlay, this.layers.selection, this.layers.marks);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(element);
     this.listen();
@@ -134,11 +135,11 @@ export class Board {
   }
 
   /** Draws one state. `animate` while a match plays; scrubbing and stepping draw the state with no animation. */
-  show(state: State, options: { animate?: boolean; map?: SpaceMap | null } = {}): void {
+  show(state: State, options: { animate?: boolean; map?: SpaceMap | null; layout?: ReturnType<Presentation['layout']> } = {}): void {
     if (!this.presentation) return;
     this.state = state;
     this.given = options.map ?? undefined;
-    this.laid = this.presentation.layout(state, this.given);
+    this.laid = options.layout ?? this.presentation.layout(state, this.given);
     this.map = this.given ?? this.presentation.scenario.mapAt(state);
     for (const { instrument, items } of this.laid) {
       this.mounted.find((mounted) => mounted.instrument === instrument)?.drawn.update(items, { animate: options.animate === true });
@@ -234,18 +235,21 @@ export class Board {
     const span = Math.max(height + 2, (width + 2) / aspect);
     // Allow for the near edge coming towards the eye in perspective.
     this.span = this.tilted ? Math.max(span, (width + 3) / aspect + (height + 2) * 0.22) : span;
+    this.onViewChange?.();
     this.invalidate();
   }
 
   zoom(factor: number): void {
     this.manual = true;
     this.span = Math.min(400, Math.max(2, this.span * factor));
+    this.onViewChange?.();
     this.invalidate();
   }
 
   setTilt(tilted: boolean): void {
     this.tilted = tilted;
     if (!this.manual) this.fit();
+    else this.onViewChange?.();
     this.invalidate();
   }
 
@@ -292,11 +296,22 @@ export class Board {
     return hit ? { x: hit.x, y: hit.z } : null;
   }
 
+  /** Project a layer of board points into local CSS pixels using one camera update. */
+  projector(): (point: BoardPoint) => BoardPoint {
+    const camera = this.camera();
+    camera.updateMatrixWorld();
+    const { clientWidth, clientHeight } = this.element;
+    return (point) => {
+      const projected = new THREE.Vector3(point.x, 0, point.y).project(camera);
+      return { x: (projected.x + 1) * clientWidth / 2, y: (1 - projected.y) * clientHeight / 2 };
+    };
+  }
+
   /** Where a board point is on the page, for a test or a tooltip. */
   toClient(point: BoardPoint): { x: number; y: number } {
     const bounds = this.renderer.domElement.getBoundingClientRect();
-    const projected = new THREE.Vector3(point.x, 0, point.y).project(this.camera());
-    return { x: bounds.left + ((projected.x + 1) / 2) * bounds.width, y: bounds.top + ((1 - projected.y) / 2) * bounds.height };
+    const { x, y } = this.projector()(point);
+    return { x: bounds.left + x, y: bounds.top + y };
   }
 
   // ── Picking ─────────────────────────────────────────────────────────────
@@ -369,7 +384,7 @@ export class Board {
       const described = describe(event, 'move');
       if (!this.drag) {
         const cell = described?.cell;
-        this.onHover?.(described?.pick?.label ?? (cell ? `(${cell.x}, ${cell.y})` : null));
+        this.onHover?.(described?.pick?.label ?? (cell ? `(${cell.x}, ${cell.y})` : null), described?.pick?.entity);
         return;
       }
       if (Math.hypot(event.clientX - this.drag.x, event.clientY - this.drag.y) > 3) this.drag.moved = true;
@@ -381,6 +396,7 @@ export class Board {
       this.manual = true;
       const perPixel = this.span / Math.max(1, this.element.clientHeight);
       this.center = { x: this.center.x - event.movementX * perPixel, y: this.center.y - event.movementY * perPixel };
+      this.onViewChange?.();
       this.invalidate();
     });
     canvas.addEventListener('pointerup', (event) => {
@@ -400,6 +416,7 @@ export class Board {
       // Zoom about the pointer: the ground under it stays under it.
       const after = this.ground(event.clientX, event.clientY);
       if (before && after) this.center = { x: this.center.x + before.x - after.x, y: this.center.y + before.y - after.y };
+      this.onViewChange?.();
       this.invalidate();
     }, { passive: false });
   }
@@ -448,14 +465,6 @@ export class Board {
         } else this.glides.set(object, { from: object.position.clone(), to: target, start: performance.now() });
         this.invalidate();
       },
-      flash: (cell) => {
-        const square = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: this.theme.accent, transparent: true, opacity: 0.8, depthWrite: false }));
-        square.rotation.x = -Math.PI / 2;
-        square.position.set(cell.x + 0.5, 0.7, cell.y + 0.5);
-        square.userData.born = performance.now();
-        this.layers.flashes.add(square);
-        this.invalidate();
-      },
     };
   }
 
@@ -491,6 +500,7 @@ export class Board {
     const height = Math.max(1, this.element.clientHeight);
     this.renderer.setSize(width, height, false);
     if (!this.manual) this.fit();
+    else this.onViewChange?.();
     this.invalidate();
   }
 
@@ -509,17 +519,6 @@ export class Board {
       object.position.lerpVectors(glide.from, glide.to, t * (2 - t));
       if (t >= 1) this.glides.delete(object);
       else moving = true;
-    }
-    for (const flash of [...this.layers.flashes.children] as THREE.Mesh[]) {
-      const age = (now - (flash.userData.born as number)) / 600;
-      if (age >= 1) {
-        this.layers.flashes.remove(flash);
-        flash.geometry.dispose();
-        (flash.material as THREE.Material).dispose();
-      } else {
-        (flash.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - age);
-        moving = true;
-      }
     }
     // A stack that grew or shrank settles to its new height.
     this.layers.instruments.traverse((object) => {

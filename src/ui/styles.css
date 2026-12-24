@@ -94,6 +94,18 @@ hr { margin: 18px 0; border: 0; border-top: 1px solid var(--line); }
 .board-host { position: absolute; inset: 0; overflow: hidden; }
 .board-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .board-canvas:active { cursor: grabbing; }
+.replay, .replay-effects { position: absolute; inset: 0; width: 100%; height: 100%; overflow: clip; pointer-events: none; }
+.replay { container-type: inline-size; }
+.replay-effects { stroke-linecap: round; stroke-linejoin: round; font: bold 14px var(--mono); animation: fade-effect 1.6s both; }
+@keyframes fade-effect { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+.tracked-token { position: absolute; left: var(--x); transform: translate(-50%, -50%); border: 0; background: none; border-radius: 50%; padding: 0; }
+.tracked-token:focus-visible { z-index: 1; }
+.readout { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(clamp(4px - var(--x), -50%, 100cqw - var(--x) - 100% - 4px)); display: grid; gap: 4px; min-width: 116px; width: max-content; max-width: 200px; overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 3px 12px #1113; padding: 7px 10px 9px; text-align: left; font-size: 13px; }
+.readout.below { bottom: auto; top: calc(100% + 8px); }
+.reading { display: flex; justify-content: space-between; gap: 12px; font: 12px var(--mono); color: var(--muted); }
+.reading b { color: var(--ink); }
+.meter, .meter i { display: block; height: 5px; background: var(--line); border-radius: 4px; margin-top: 4px; }
+.meter i { background: var(--good); }
 .board-caption { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); font-size: 15px; font-weight: 600; }
 .board-failed { position: absolute; inset: 0; display: grid; place-content: center; padding: 20px; color: var(--bad); }
 .board-tools { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--pad) 14px; gap: 12px; }

@@ -24,20 +24,20 @@ export class StateCache {
     const target = Math.max(0, Math.min(this.log.length, Math.floor(count)));
     const held = this.recent.get(target);
     if (held) return held;
-    while ((this.keyframes.length - 1) * KEYFRAME_EVERY + KEYFRAME_EVERY <= target) {
-      const from = (this.keyframes.length - 1) * KEYFRAME_EVERY;
-      let state = this.keyframes[this.keyframes.length - 1];
-      for (let i = from; i < from + KEYFRAME_EVERY; i++) state = apply(state, this.log[i]);
-      this.keyframes.push(state);
-    }
-    const frame = Math.floor(target / KEYFRAME_EVERY);
+    // The inspector and effects read both sides of the last event, even
+    // when it lands on a keyframe. Keep its input during the same fold.
+    const frame = Math.min(this.keyframes.length - 1, Math.floor(Math.max(0, target - 1) / KEYFRAME_EVERY));
     let from = frame * KEYFRAME_EVERY;
     let state = this.keyframes[frame];
-    if (this.last.at <= target && this.last.at >= from) ({ at: from, state } = this.last);
-    for (let i = from; i < target; i++) state = apply(state, this.log[i]);
+    if (this.last.at < target && this.last.at >= from) ({ at: from, state } = this.last);
+    for (let i = from; i < target; i++) {
+      if (i === target - 1) this.recent.set(i, state);
+      state = apply(state, this.log[i]);
+      if (i + 1 === this.keyframes.length * KEYFRAME_EVERY) this.keyframes.push(state);
+    }
     this.last = { at: target, state };
     this.recent.set(target, state);
-    if (this.recent.size > 48) this.recent.delete(this.recent.keys().next().value!);
+    while (this.recent.size > 48) this.recent.delete(this.recent.keys().next().value!);
     return state;
   }
 }
