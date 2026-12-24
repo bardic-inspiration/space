@@ -143,3 +143,19 @@ test('an incompatible override reports its path and restores stock geometry', ()
   expect(at(look, cache, 80)).toEqual(at(stock, cache, 80));
   expect(checkDoc('presentation', { ...bad, effects: { signal: { x: { color: 'bad' } } } })).not.toEqual([]);
 });
+
+test('seeking keeps both states for the inspector and effects without applying the interval twice', () => {
+  const reads: number[] = [];
+  const replay = new StateCache(new Proxy(log, {
+    get(entries, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads.push(Number(key));
+      return Reflect.get(entries, key, receiver);
+    },
+  }));
+  for (const cursor of [80, 85, 109, 256, 512, 80]) {
+    replay.at(cursor);
+    reads.length = 0;
+    expect(replay.at(cursor - 1)).toEqual(cache.at(cursor - 1));
+    expect(reads).toEqual([]);
+  }
+});
