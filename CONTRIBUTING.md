@@ -28,11 +28,10 @@ git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
 
 - **One concern per PR**, on a branch from `main`. Link its issue, or state
   the task in the description.
-- **Test first, and `check` green before you push** — CI runs the same
+- **Test first, and `npm run validate` green before you push** — CI runs the same
   command.
 - **PRs land by squash merge:** the title becomes the commit subject on `main`
-  and the description its body, so write both for `git log`.
+  and the description its body, so write both for `git log`. CI checks both.
 - **Never force-push a pushed branch**; merge `main` in to catch up.
 
-The details — issues, branches, commits, PRs, merging — are in
-[`docs/workflow.md`](docs/workflow.md).
+The details are in [`AGENTS.md`](AGENTS.md).

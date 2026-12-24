@@ -1,7 +1,7 @@
 # Dependabot — keeps the GitHub Actions and npm dependencies up to date.
 #
-# PR titles come out as "ci: bump …" and "build: bump …", which pass the PR
-# title check (docs/ci.md). Grouping keeps it to about one PR a week per
+# PR titles come out as "ci: bump …" and "build: bump …", like every other
+# commit subject on main. Grouping keeps it to about one PR a week per
 # ecosystem, majors included: they often depend on each other (a plugin's new
 # major can require a new major of its host), so they only pass together.
 

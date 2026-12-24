@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bardic-inspiration/agent-kit/main/docs/policy.schema.json",
+  "setup": [
+    "git config --global url.\"https://github.com/\".insteadOf \"ssh://git@github.com/\"",
+    "npm ci --no-audit --no-fund",
+    "npx playwright install chromium"
+  ],
+  "checks": "npm run validate",
+  "docs": { "except": ["docs/studio.md"] },
+  "title": {
+    "pattern": "^(feat|fix|docs|test|refactor|chore|ci|build|style)(\\([a-z0-9][a-z0-9._/-]*\\))?!?: \\S",
+    "help": "type(scope): imperative subject, where type is feat, fix, docs, test, refactor, chore, ci, build or style",
+    "max": 65
+  },
+  "requiredChecks": ["gate", "kit / pr"],
+  "kinds": {
+    "dependency": { "merge": "squash" },
+    "revert": { "merge": "squash" },
+    "release": { "merge": "squash" },
+    "standalone": { "merge": "squash" }
+  }
+}

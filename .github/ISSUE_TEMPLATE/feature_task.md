@@ -8,7 +8,7 @@ assignees: ""
 
 <!--
 One issue = one PR = one logical change. If it won't fit in one PR, split it
-before filing. See docs/workflow.md.
+before filing.
 -->
 
 ## Goal
@@ -19,7 +19,7 @@ before filing. See docs/workflow.md.
 
 <!--
 The SPEC.md section this implements, and — if it's part of a plan — the plan
-issue and phase (file it as a sub-issue of the plan). The acceptance criteria
+issue (file it as a sub-issue of the plan). The acceptance criteria
 below derive from that section's statements.
 
 Depends on #   (delete this line if nothing blocks it)

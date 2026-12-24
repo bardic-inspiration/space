@@ -8,8 +8,8 @@ assignees: ""
 
 <!--
 Only for changes where every file touched is Markdown. If code, config, or CI
-is involved, use the Feature / task template instead. See
-docs/workflow.md "Docs-only changes".
+is involved, use the Feature / task template instead. A
+change to docs/studio.md also runs the tests, because one reads it.
 
 Trivial, mechanical fixes (typos, broken links, formatting) don't need an issue
 at all — just open the PR.
