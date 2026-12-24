@@ -146,7 +146,8 @@ export function LogPanel() {
   useStudio((state) => state.match);
   useStudio((state) => state.branch);
   useStudio((state) => state.focus);
-  const cursor = useStudio((state) => state.cursor);
+  // Keep fold state mounted, but don't index and scroll hidden rows on every replay effect.
+  const cursor = useStudio((state) => state.panel === 'log' ? state.cursor : 0);
   const watched = studio.watched;
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [opened, setOpened] = useState<Set<string>>(new Set());
