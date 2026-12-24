@@ -32,8 +32,6 @@ export interface BoardKit {
   texture(key: string, width: number, height: number, paint: (context: CanvasRenderingContext2D, width: number, height: number) => void): THREE.Texture;
   /** Moves an object to a position: sliding there while a match plays, at once when scrubbing. */
   glide(object: THREE.Object3D, to: { x: number; y: number; z: number }, animate: boolean): void;
-  /** Flashes a square of the ground, as a cell that changed. */
-  flash(cell: { x: number; y: number }): void;
   /** Whether a map layer is switched off in the layer panel. */
   layerHidden(layer: string): boolean;
 }

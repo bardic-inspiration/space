@@ -38,6 +38,14 @@ const instrument = closed({
 
 const sentence = { anyOf: [text, closed({ text, then: { type: 'array', items: text } }, ['text'])] };
 
+const tracked = { type: 'array', items: closed({
+  label: text, value: expr, max: expr, display: { enum: ['text', 'bar'] }, always: { type: 'boolean' },
+}, ['label', 'value']) };
+const effect = closed({
+  kind: { enum: ['point', 'entity', 'line', 'projectile', 'area'] },
+  from: text, to: text, cells: text, color, flash: { type: 'boolean' },
+});
+
 const schemas = {
   project: closed({ format, title: text, core: text }, ['format']),
   variant: closed({
@@ -53,6 +61,8 @@ const schemas = {
     format,
     presentation: closed({ ruleset: text, title: text }, ['ruleset']),
     instruments: record(instrument),
+    tracked: record(closed({ default: tracked, scenarios: record(tracked), entities: record(tracked) })),
+    effects: closed({ signal: record(effect) }, ['signal']),
     colors: record(record(color)),
     outcome: text,
     sections: {

@@ -34,10 +34,15 @@ export class StateCache {
     let from = frame * KEYFRAME_EVERY;
     let state = this.keyframes[frame];
     if (this.last.at <= target && this.last.at >= from) ({ at: from, state } = this.last);
-    for (let i = from; i < target; i++) state = apply(state, this.log[i]);
+    for (let i = from; i < target; i++) {
+      // A replay delta reads both sides of the last write. Keep its input
+      // so seeking to a delta doesn't fold the same interval a second time.
+      if (i === target - 1 && this.log[i].t === 'set') this.recent.set(i, state);
+      state = apply(state, this.log[i]);
+    }
     this.last = { at: target, state };
     this.recent.set(target, state);
-    if (this.recent.size > 48) this.recent.delete(this.recent.keys().next().value!);
+    while (this.recent.size > 48) this.recent.delete(this.recent.keys().next().value!);
     return state;
   }
 }

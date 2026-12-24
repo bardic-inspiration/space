@@ -119,6 +119,8 @@ function both(action: (board: Board) => void) {
 }
 
 function BoardTools() {
+  const run = useStudio((state) => state.mode === 'run');
+  const effects = useStudio((state) => state.replayEffects);
   const presentation = useStudio((state) => state.presentation);
   const hidden = useStudio((state) => state.hiddenLayers);
   const tilt = useStudio((state) => state.tilt);
@@ -144,10 +146,14 @@ function BoardTools() {
       </div>
       <span className="hover">{hover}</span>
       <div className="actions">
-        {layers.length > 0 && <details className="layers">
+        {(run || layers.length > 0) && <details className="layers">
           <summary title="Layers" aria-label="Layers"><Icon name="layers" /></summary>
           <div className="popover">
             <h2>Layers</h2>
+            {run && <label className="layer">
+              <input type="checkbox" checked={effects} onChange={() => studio.set({ replayEffects: !effects })} />
+              Replay effects
+            </label>}
             {layers.map((layer) => (
               <label key={layer.name} className="layer">
                 <input type="checkbox" checked={!hidden.includes(layer.name)} onChange={() => studio.toggleLayer(layer.name)} />
@@ -211,10 +217,11 @@ function Boards() {
   let captions: [string?, string?] = [];
   if (mode === 'run' && match) {
     const watched = focus === 'branch' && branch ? branch : match;
-    main = { presentation: watched.presentation, state: watched.cache.at(cursor), animate };
+    main = { presentation: watched.presentation, state: watched.cache.at(cursor), replay: { cache: watched.cache, cursor }, animate };
     if (branch) {
       const other = watched === branch ? match : branch;
-      partner = { presentation: other.presentation, state: other.cache.at(studio.partnerCursor()) };
+      const at = studio.partnerCursor();
+      partner = { presentation: other.presentation, state: other.cache.at(at), replay: { cache: other.cache, cursor: at } };
       captions = watched === branch ? ['Fork', 'Parent'] : ['Parent', 'Fork'];
     }
   } else if (mode === 'analyze' && heat.scenes[0]) {
@@ -237,6 +244,7 @@ function useKeys() {
     const dismissMenus = (event?: PointerEvent) => {
       const menu = document.querySelector<HTMLDetailsElement>('.app details[open].match-menu, .app details[open].layers');
       if (!menu || (event && menu.contains(event.target as Node))) return false;
+      if (!event && menu.classList.contains('layers')) menu.querySelector('summary')?.focus();
       menu.open = false;
       return true;
     };

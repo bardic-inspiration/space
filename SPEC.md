@@ -56,7 +56,7 @@ piece.
 
 ### Replay effects
 
-Planned (#25): Run draws the last applied event on each board, including
+Run draws the last applied event on each board, including
 when stepping or seeking. Each new seek replaces the previous effect.
 Playback lets effects fade without waiting for them. Layers → Replay effects
 switches them off on both boards without changing selection, diagnostics,
@@ -75,11 +75,11 @@ A missing point skips only the geometry that needs it.
 | `center` and positive `radius` in board units | A circle. Include `toward` and `angle` (full width in degrees) for a cone. |
 | `polygon` | Fill the ordered vertices. |
 | `affected` (an entity or list of entities) | Ring each affected piece independently of the area. |
-| A numeric field write from a pool signal or to a directly tracked field | Ring the piece and show the signed difference once, using the actual write even if the signal requests more. |
+| A numeric field write caused by a matching pool signal (`<field>.lose` or `<field>.gain` with `target`) or to a directly tracked field | Ring the piece and show the signed difference once, using the actual write even if the signal requests more. |
 
 ### Tracked values and signal overrides
 
-Planned (#25): In `studio/presentation/dnd-5e-2024-slice/default.yaml`, this
+In `studio/presentation/dnd-5e-2024-slice/default.yaml`, this
 complete look keeps the default instruments. Reopen the project and choose
 the default look. Remove `effects` to restore the stock line and keep the bar.
 
@@ -98,7 +98,7 @@ effects:
 Each token kind can supply a `default` list. A list under `scenarios` keyed by
 scenario ID replaces that default. A list under `entities` keyed by entity ID
 takes precedence over both. An empty list hides the fields. Hover, focus or
-select a token to read the fields below its name. Only entries with
+inspect a token to read the fields below its name. Only entries with
 `always: true` stay visible.
 
 `value` and optional `max` are presentation expressions over `self` at the

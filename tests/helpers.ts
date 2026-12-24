@@ -2,6 +2,7 @@
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
 import { MemoryFiles } from '../src/project/files.ts';
 
 export const CORE_ROOT = fileURLToPath(new URL('../node_modules/rpg-core/', import.meta.url));
@@ -35,3 +36,15 @@ export const exampleProject = () => new MemoryFiles(exampleFiles());
 
 export const recordedMatches = (): { ruleset: string; scenario: string; seed: string; logHash: string; version: string }[] =>
   readFileSync(`${CORE_ROOT}data/matches.jsonl`, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+
+/** The bundled matches have no trajectory. Record one with the pinned engine on the yard map. */
+export function flightRules() {
+  const rules = parse(coreFiles()['rulesets/junkyard/ruleset.yaml']);
+  rules.signals.flight = { params: { trajectory: 'list<cell>' } };
+  rules.signals.footprint = { params: { cells: 'list<cell>' } };
+  rules.flow.unshift(
+    { emit: 'flight', with: { trajectory: '[cell(1, 1), cell(4, 0), cell(7, 5)]' } },
+    { emit: 'footprint', with: { cells: '[cell(7, 5), cell(8, 5)]' } },
+  );
+  return rules;
+}
