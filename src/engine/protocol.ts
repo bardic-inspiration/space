@@ -1,6 +1,7 @@
 // The messages between the page and its workers. Everything here is plain
-// data. Every request carries an id, and the input with its variant hash: a
-// worker compiles an input once per hash and keeps the last few.
+// data. Every request carries an id, a variant hash and the hash of its rules.
+// The input goes once per variant hash: a worker keeps the last few, and
+// answers `need-input` for one it doesn't hold.
 
 import type { GameEvent, MatchRecord } from '../core.ts';
 import type { BatchRecord, MetricsDoc } from '../analyze/metrics.ts';
@@ -15,6 +16,8 @@ export interface Issue {
 interface Base {
   id: number;
   hash: string;
+  /** The hash of the documents the rules are compiled from. */
+  rules: string;
   /** Absent when the worker is known to hold this hash already. */
   input?: RunInput;
 }
@@ -33,6 +36,7 @@ export type SessionReply = { id: number } & (
   | { type: 'errors'; errors: Issue[] }
   | { type: 'error'; error: string }
   | { type: 'cancelled' }
+  | { type: 'need-input' }
 );
 
 export type BatchRequest = Base & { type: 'job'; seed: string; metrics: MetricsDoc | null };

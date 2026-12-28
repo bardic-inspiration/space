@@ -29,6 +29,7 @@ function MatchMenu() {
   const seed = useStudio((state) => state.seed);
   const running = useStudio((state) => state.running);
   const hash = useStudio((state) => state.hash);
+  const loading = useStudio((state) => state.loading);
   useStudio((state) => state.revision);
   const [typed, setTyped] = useState(seed);
   useEffect(() => setTyped(seed), [seed]);
@@ -39,6 +40,7 @@ function MatchMenu() {
       <summary title="Match settings">
         <strong>{title}</strong><Icon name="down" size={15} />
         <span className="seed-number">Seed {seed}</span>
+        {loading && <span className="hint" role="status">Loading the rules…</span>}
       </summary>
       <div className="popover">
         <h2>Match</h2>
@@ -65,7 +67,7 @@ function MatchMenu() {
           void studio.play(typed);
         }}>
           <label>Seed <input aria-label="Seed" value={typed} onChange={(event) => setTyped(event.target.value)} size={5} /></label>
-          <button type="submit" className="primary" disabled={!hash || running}>{running ? 'Playing…' : 'Play seed'}</button>
+          <button type="submit" className="primary" disabled={!hash || running || loading}>{running ? 'Playing…' : 'Play seed'}</button>
         </form>
         <hr />
         <h3>{project.name}{!project.files.saves && <span className="hint"> · Changes stay in this tab</span>}</h3>

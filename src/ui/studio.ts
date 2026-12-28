@@ -11,8 +11,9 @@ import {
 import { compileMetrics, type BatchRecord, type CompiledMetrics, type MetricsDoc } from '../analyze/metrics.ts';
 import type { BoardPointer, Mark } from '../board/board.ts';
 import { CORE_COMMIT, CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State } from '../core.ts';
-import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, type Run } from '../engine/client.ts';
-import { compileInput, variantHash, type Compiled } from '../engine/input.ts';
+import { BatchPool, Cancelled, HELD, InputErrors, SessionClient, type BatchHandle, type Run } from '../engine/client.ts';
+import { CompiledCache } from '../engine/cache.ts';
+import { rulesHash, variantHash, type Compiled } from '../engine/input.ts';
 import type { DecisionInfo, ForkSteps } from '../engine/session.ts';
 import { StateCache, decisionsOf } from '../log/cursor.ts';
 import { buildTree, type LogTree } from '../log/tree.ts';
@@ -70,6 +71,10 @@ export interface StudioState {
   seed: string;
   resolved: Resolved | null;
   hash: string | null;
+  /** The hash of the rules `resolved` is compiled with. */
+  rules: string | null;
+  /** True while the page parses and compiles rules it doesn't hold. */
+  loading: boolean;
   /** The last good compile: it stays on the board while a variant has errors. */
   compiled: Compiled | null;
   presentation: Presentation | null;
@@ -112,6 +117,12 @@ export interface StudioState {
 
 type Listener = () => void;
 
+/** Resolves once what the store says now is on the screen. A hidden page draws no frames. */
+const painted = () => new Promise<void>((resolve) => {
+  if (typeof document === 'undefined' || document.visibilityState === 'hidden') setTimeout(resolve);
+  else requestAnimationFrame(() => setTimeout(resolve));
+});
+
 const initial: StudioState = {
   project: null,
   opening: true,
@@ -126,6 +137,8 @@ const initial: StudioState = {
   seed: '1',
   resolved: null,
   hash: null,
+  rules: null,
+  loading: false,
   compiled: null,
   presentation: null,
   issues: [],
@@ -174,6 +187,8 @@ export class Studio {
   private flight: { hash: string } | null = null;
   /** A tool that takes the board's pointer: the map editor's brush, entity placement. */
   tool: ((event: BoardPointer) => boolean) | null = null;
+  /** What the page holds compiled, as each worker holds its own. */
+  private readonly cache = new CompiledCache(HELD);
   private readonly compiledByHash = new Map<string, { compiled: Compiled; presentation: Presentation; start: State }>();
   /** Undo and redo, per document. */
   private readonly history = new Map<string, { undo: (string | undefined)[]; redo: (string | undefined)[] }>();
@@ -275,16 +290,29 @@ export class Studio {
     const { project, ruleset, variant } = this.state;
     if (!project) return;
     const turn = ++this.compiles;
+    // Parsing and compiling rules holds the page up, so it says so first.
+    let loading = !project.rulesRead(ruleset, variant);
+    if (loading) {
+      this.set({ loading });
+      await painted();
+      if (turn !== this.compiles) return;
+    }
     const resolved = project.resolve(ruleset, variant) ?? null;
-    if (!resolved) return this.set({ resolved: null, issues: [{ file: '', path: '', message: `there is no variant "${variant}"` }], revision: project.revision });
+    if (!resolved) return this.set({ loading: false, resolved: null, issues: [{ file: '', path: '', message: `there is no variant "${variant}"` }], revision: project.revision });
     const issues: FileIssue[] = [...resolved.issues];
     let compiled: Compiled | null = null;
     let hash: string | null = null;
+    let rules: string | null = null;
     if (issues.length === 0) {
-      hash = await variantHash(resolved.input);
+      [hash, rules] = await Promise.all([variantHash(resolved.input), rulesHash(resolved.input)]);
       if (turn !== this.compiles) return;
+      if (!loading && !this.cache.hasRules(rules)) {
+        this.set({ loading: loading = true });
+        await painted();
+        if (turn !== this.compiles) return;
+      }
       try {
-        compiled = compileInput(resolved.input);
+        compiled = this.cache.get({ hash, rules, input: resolved.input });
       } catch (error) {
         if (!(error instanceof CompileError)) throw error;
         issues.push(...project.locate(resolved, error.issues));
@@ -298,7 +326,7 @@ export class Studio {
     const metrics = good ? compileMetrics(good, metricsDoc.doc ?? null) : null;
     if (metrics) issues.push(...metrics.issues.map((issue) => project.place(metricsPath(ruleset), issue.path.split('.'), issue)));
     this.set({
-      resolved, hash: compiled ? hash : null, compiled: good, issues, metrics, metricsHash: digest, revision: project.revision,
+      loading: false, resolved, hash: compiled ? hash : null, rules: compiled ? rules : null, compiled: good, issues, metrics, metricsHash: digest, revision: project.revision,
       batches: listBatches(project, ruleset),
     });
     this.rebind();
@@ -338,9 +366,10 @@ export class Studio {
     this.set({ presentation, issues, match: reopen(this.state.match), branch: reopen(this.state.branch) });
   }
 
+  /** What the workers are asked to play. While rules load there is nothing: what is held is another variant's. */
   get run(): Run | null {
-    const { resolved, hash } = this.state;
-    return resolved && hash ? { hash, input: resolved.input } : null;
+    const { resolved, hash, rules, loading } = this.state;
+    return resolved && hash && rules && !loading ? { hash, rules, input: resolved.input } : null;
   }
 
   // ── Run ─────────────────────────────────────────────────────────────────
@@ -614,10 +643,11 @@ export class Studio {
     const { project, ruleset, look } = this.state;
     const resolved = project?.resolve(ruleset, variant);
     if (!project || !resolved || resolved.issues.length > 0) return null;
-    const key = `${await variantHash(resolved.input)}|${look}|${project.revision}`;
+    const [hash, rules] = await Promise.all([variantHash(resolved.input), rulesHash(resolved.input)]);
+    const key = `${hash}|${look}|${project.revision}`;
     if (!this.compiledByHash.has(key)) {
       try {
-        const compiled = compileInput(resolved.input);
+        const compiled = this.cache.get({ hash, rules, input: resolved.input });
         const file = look === 'none' ? undefined : project.studioDoc<PresentationDoc>('presentation', this.presentationPath()).doc;
         if (this.compiledByHash.size > 6) this.compiledByHash.clear();
         this.compiledByHash.set(key, { compiled, presentation: bindPresentation(file, compiled, look), start: this.startState(compiled) });

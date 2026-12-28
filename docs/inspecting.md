@@ -28,3 +28,13 @@ A cell reads `(3, 4)` on a flat map and `(3, 4, 2)` on a map with levels, the th
 A square picked on the board of a map with levels is the highest cell of its column that blocks movement, or level 0 when none does. A referee's change to the ground is written with all three numbers. A heatmap counts by column.
 
 The Map tab shows a map with levels and doesn't edit it. The Files tab edits its text. Dragging a creature there leaves it on its level.
+
+## Compiled once
+
+Compiling takes two steps. The first compiles the rules: the kit, ruleset, modules, extensions, behavior sets and content. The second loads the scenario on its map and binds its seats. The page, the session worker and each batch worker keep the rules of the last two rulesets, and the last few variants loaded against them. So editing a scenario, a map or a binding, or switching between scenarios that share their rules, compiles no rules.
+
+A document is hashed once for as long as its text stands. The variant hash is taken over the hashes of the documents, the bindings and the core commit.
+
+A worker is sent an input once per variant hash. A worker that has dropped it asks again.
+
+While the page parses and compiles rules it doesn't hold, the top bar says "Loading the rules…".
