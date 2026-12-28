@@ -5,12 +5,15 @@
 //
 // Board `(x, y)` is three's `(x, height, y)`: cell `(x, y)` is the square
 // from `(x, y)` to `(x + 1, y + 1)` on the ground plane, with `y` running
-// down the screen, so the board reads as a map document's picture does.
+// down the screen, so the board reads as a map document's picture does. On a
+// map with levels one level is one unit of height, and a point with no height
+// of its own is taken to lie on the ground most columns share.
 
 import * as THREE from 'three';
 import { cellOf, showCell, type Cell, type HostCall, type SpaceMap, type State } from '../core.ts';
 import type { BoardKit, Drawn, Theme } from '../forms/form.ts';
 import { ramp } from '../forms/form.ts';
+import { reliefOf } from '../forms/relief.ts';
 import type { Instrument, Presentation } from '../present/presentation.ts';
 import type { BoardPoint, ItemBase, Pick } from '../present/types.ts';
 import { drawOverlay } from './overlay.ts';
@@ -68,6 +71,8 @@ export class Board {
   private mounted: { instrument: Instrument; drawn: Drawn<ItemBase>; group: THREE.Group }[] = [];
   private laid: { instrument: Instrument; items: ItemBase[] }[] = [];
   private map: SpaceMap | undefined;
+  /** The height the board is looked at by: 0 on a flat map. */
+  private base = 0;
   private state: State | null = null;
   private given: SpaceMap | undefined;
   private readonly hiddenLayers = new Set<string>();
@@ -139,6 +144,7 @@ export class Board {
     this.given = options.map ?? undefined;
     this.laid = options.layout ?? this.presentation.layout(state, this.given);
     this.map = this.given ?? this.presentation.scenario.mapAt(state);
+    this.base = (this.map && reliefOf(this.map)?.base) ?? 0;
     for (const { instrument, items } of this.laid) {
       this.mounted.find((mounted) => mounted.instrument === instrument)?.drawn.update(items, { animate: options.animate === true });
     }
@@ -231,8 +237,8 @@ export class Board {
     this.manual = false;
     this.center = { x: width / 2, y: height / 2 };
     const span = Math.max(height + 2, (width + 2) / aspect);
-    // Allow for the near edge coming towards the eye in perspective.
-    this.span = this.tilted ? Math.max(span, (width + 3) / aspect + (height + 2) * 0.22) : span;
+    // Allow for the near edge coming towards the eye in perspective, and for the side of the ground below it.
+    this.span = this.tilted ? Math.max(span, (width + 3) / aspect + (height + 2) * 0.22) + this.base * 0.9 : span;
     this.onViewChange?.();
     this.invalidate();
   }
@@ -265,9 +271,9 @@ export class Board {
     if (this.tilted) {
       const distance = this.span / (2 * Math.tan((this.persp.fov * Math.PI) / 360));
       this.persp.aspect = aspect;
-      this.persp.position.set(x, distance * 0.78, y + distance * 0.62);
+      this.persp.position.set(x, this.base + distance * 0.78, y + distance * 0.62);
       this.persp.up.set(0, 1, 0);
-      this.persp.lookAt(x, 0, y);
+      this.persp.lookAt(x, this.base, y);
       this.persp.updateProjectionMatrix();
       return this.persp;
     }
@@ -290,7 +296,7 @@ export class Board {
     const pointer = new THREE.Vector2(((clientX - bounds.left) / bounds.width) * 2 - 1, -((clientY - bounds.top) / bounds.height) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(pointer, this.camera());
-    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.base), new THREE.Vector3());
     return hit ? { x: hit.x, y: hit.z } : null;
   }
 
@@ -300,7 +306,7 @@ export class Board {
     camera.updateMatrixWorld();
     const { clientWidth, clientHeight } = this.element;
     return (point) => {
-      const projected = new THREE.Vector3(point.x, 0, point.y).project(camera);
+      const projected = new THREE.Vector3(point.x, point.h ?? this.base, point.y).project(camera);
       return { x: (projected.x + 1) * clientWidth / 2, y: (1 - projected.y) * clientHeight / 2 };
     };
   }

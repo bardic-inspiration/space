@@ -16,6 +16,7 @@ instruments:
     of: creature
     at: "self.pos"
     label: "{name}"
+    size: "self.squares"
     icons:
       Scout: bow
       Tough: sword

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { Board } from '../board/board.ts';
-import { surfaceColor, type BoundMap } from '../forms/map.ts';
+import { legendOf, surfaceColor, type BoundMap } from '../forms/map.ts';
 import { Icon } from './Icon.tsx';
 import type { State } from '../core.ts';
 import { AnalyzePanel, useHeat } from './AnalyzePanel.tsx';
@@ -131,6 +131,15 @@ function BoardTools() {
   const compiled = useStudio((state) => state.compiled);
   const frame = useMemo(() => presentation && compiled && presentation.frame(studio.startState(compiled)), [compiled, presentation]);
   const looks = studio.looks();
+  // The map the main board shows. Core hands back the same one until the ground changes.
+  const map = useStudio((state) => {
+    if (!state.presentation || !state.compiled) return undefined;
+    const { mode, focus, branch, match, preview, cursor } = state;
+    const watched = mode !== 'run' ? null : focus === 'branch' && branch ? branch : match;
+    if (watched) return watched.presentation.scenario.mapAt(watched.cache.at(cursor));
+    return (mode === 'build' && preview) || state.presentation.scenario.map;
+  });
+  const legend = useMemo(() => (presentation?.container && map ? legendOf(presentation.container.bound as BoundMap, map) : []), [presentation, map]);
   return (
     <div className="board-tools">
       <div className="key">
@@ -142,8 +151,8 @@ function BoardTools() {
             .map((entity) => entity.fields[by.by]));
           return [...values].map((value) => <span key={name + String(value)}><i className="pip" style={{ background: frame.colorBy(by.by, value) }} />{String(value)}</span>);
         })}
-        {layers.filter((layer) => !hidden.includes(layer.name)).flatMap((layer) => [...layer.values].map(([value, style]) =>
-          <span key={layer.name + value}><i className={`swatch ${style.pattern ?? ''}`} style={{ backgroundColor: surfaceColor(style, 'var(--ink)') }} />{value}</span>))}
+        {legend.filter(({ layer }) => !hidden.includes(layer)).map(({ layer, value, look: style }) =>
+          <span key={layer + value} data-layer={layer}><i className={`swatch ${style.pattern ?? ''}`} style={{ backgroundColor: map?.levels === undefined ? surfaceColor(style, 'var(--ink)') : style.color }} />{value}</span>)}
       </div>
       <span className="hover">{hover}</span>
       <div className="actions">
