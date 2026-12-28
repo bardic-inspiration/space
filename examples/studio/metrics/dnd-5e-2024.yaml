@@ -1,4 +1,4 @@
-# What a batch of the 5e slice measures, beside core's own record.
+# What a batch of the D&D ruleset measures, beside core's own record.
 format: 1
 metrics:
   rounds: { value: "game.round" }
