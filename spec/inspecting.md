@@ -11,6 +11,7 @@ Plan: #33, task #42.
 - `DecisionInfo` has no `explanation`. It has `intents: { intent: string; legal: number }[]`, those with a legal option, in the order offered.
 - A new request to the session worker, `explain`, takes a decision and an intent and answers with that one `IntentExplanation`. The worker keeps the last decision's explanation, so a second intent costs nothing.
 - An answer holds the first 200 candidates, legal ones first, with counts of the rest. The panel already listed no more than 200.
+- An answer leaves out the host calls and gives their number for each domain and gate. Drawing a domain, a candidate or a gate on the board asks the worker for its calls. Why: they are nearly all of the 43 MB. One intent of that turn, `castAt`, has 515,891 of them, so an answer for it alone would be 42 MB.
 - **Options are grouped by intent,** folded when there are more than 30, with the chosen one's group open. A filter matches the intent and the params.
 - **A score opens** to its terms and goals, from `explainChoice`: each term's input, curve, weight and contribution.
 - **An option with ranges** shows each range and the values chosen, and a fork that picks it asks for the values within the range.
