@@ -58,10 +58,13 @@ export function defaultInstruments(registry: Registry): Record<string, Instrumen
   for (const kind of registry.kinds.values()) {
     const cells = [...kind.fields.values()].filter((field) => field.type.k === 'cell');
     if (cells.length !== 1) continue;
+    // The seat it belongs to colors it, whatever the field is called.
+    const seats = [...kind.fields.values()].filter((field) => field.type.k === 'seat');
+    const side = seats.length === 1 ? seats[0].name : kind.fields.has('seat') ? 'seat' : undefined;
     instruments[kind.name] = {
       form: 'token', of: kind.name, at: `self.${cells[0].name}`,
       label: kind.fields.get('name')?.type.k === 'string' ? '{name}' : '{id}',
-      ...(kind.fields.has('seat') ? { color: { by: 'seat' } } : {}),
+      ...(side ? { color: { by: side } } : {}),
     };
   }
   return instruments;
@@ -98,21 +101,29 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
 
   // Colors: what the file gives, then the palette by first appearance in the scenario.
   const colors = new Map<string, Map<string, string>>();
+  /** The palette without what the file gave to other values, so that two sides never look the same for it. */
+  const paletteFor = (field: string): string[] => {
+    const given = Object.values(doc?.colors?.[field] ?? {}).map((color) => color.toLowerCase());
+    const free = PALETTE.filter((color) => !given.includes(color));
+    return free.length > 0 ? free : PALETTE;
+  };
   const colorBy = (field: string, value: Value): string => {
     let known = colors.get(field);
     if (!known) {
       colors.set(field, known = new Map());
       const given = doc?.colors?.[field] ?? {};
+      const palette = paletteFor(field);
       let next = 0;
       for (const event of scenario.setup) {
         if (event.t !== 'create' || !(field in event.fields)) continue;
         const key = String(event.fields[field]);
-        if (!known.has(key)) known.set(key, given[key] ?? PALETTE[next++ % PALETTE.length]);
+        if (!known.has(key)) known.set(key, given[key] ?? palette[next++ % palette.length]);
       }
       for (const [key, color] of Object.entries(given)) known.set(key, color);
     }
     const key = String(value);
-    if (!known.has(key)) known.set(key, PALETTE[known.size % PALETTE.length]);
+    const palette = paletteFor(field);
+    if (!known.has(key)) known.set(key, palette[known.size % palette.length]);
     return known.get(key)!;
   };
 

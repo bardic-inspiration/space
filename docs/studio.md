@@ -18,8 +18,9 @@ beside the board or above it on a narrow screen.
 Present board hides the interface except for the exit control. Playback
 shortcuts remain active. Escape dismisses a menu, presentation or panel.
 
-Square maps show zero-based coordinates with the origin at top left.
-Continuous walls follow the footprint of raised cells. Neutral walls use the
+Square maps show zero-based coordinates with the origin at top left. A map
+with levels is drawn as [relief](board.md#maps-with-levels). On a flat map,
+continuous walls follow the footprint of raised cells. Neutral walls use the
 theme’s ink for contrast. Patterns distinguish terrain. Fit and the zoom
 buttons act on both boards in a comparison.
 
