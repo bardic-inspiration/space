@@ -1,5 +1,4 @@
 import { copyFileSync, readFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -45,7 +44,7 @@ export default defineConfig({
   build: { target: 'es2022', chunkSizeWarningLimit: 4000 },
   test: {
     projects: [
-      project('unit', ['tests/*.test.ts', 'tests/tmp/*.test.ts'], 120000),
+      project('unit', ['tests/*.test.ts'], 120000),
       project('browser', ['tests/browser/*.test.ts'], 240000, 120000),
     ],
   },
