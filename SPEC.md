@@ -6,7 +6,7 @@ The design is in one file per area, so that sessions working side by side delete
 
 | Read | For |
 |---|---|
-| [`spec/engine.md`](spec/engine.md) | Running on the core that becomes v3.0.0: where it comes from, what a project holds, how a match is played, and opening a large ruleset quickly |
+| [`spec/engine.md`](spec/engine.md) | Opening a large ruleset quickly |
 | [`spec/board.md`](spec/board.md) | Drawing maps with levels, Battleship's seas, card tables, and the looks that ship |
 | [`spec/inspecting.md`](spec/inspecting.md) | Decisions with hundreds of options, what agents are told, and seeing a match as one agent |
 | [`spec/building.md`](spec/building.md) | Placing creatures from content, on maps with levels |

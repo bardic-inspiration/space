@@ -8,8 +8,8 @@ compares batches of matches.
 
 ## Board view
 
-The bundled examples open on The Citadel, a Pack ambush variant with its own
-map. A folder uses its own rulesets and variants. Run gives the board the
+The bundled examples open on The Citadel, a Pathfinder fight on its own map
+([examples](examples.md)). A folder uses its own rulesets and variants. Run gives the board the
 full width until the viewer opens the log or inspector. Selecting a piece or
 cell opens inspection. Stepping to a decision also opens inspection. The timeline
 stays available with either panel open. Build and Analyze keep their tools

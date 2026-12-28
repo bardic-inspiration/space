@@ -51,7 +51,7 @@ export default defineConfig({
   test: {
     projects: [
       project('unit', ['tests/*.test.ts'], 120000),
-      project('browser', ['tests/browser/*.test.ts'], 240000, { hookTimeout: 120000 }),
+      project('browser', ['tests/browser/*.test.ts'], 240000, { hookTimeout: 120000, fileParallelism: false }),
       ...parity,
     ],
   },
