@@ -1,4 +1,5 @@
 import { copyFileSync, readFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -30,10 +31,15 @@ const notices: Plugin = {
 };
 
 // Core is imported as its TypeScript source, so it is transformed with the studio's own.
-const project = (name: string, include: string[], testTimeout: number, hookTimeout?: number): TestProjectInlineConfiguration => ({
+const project = (name: string, include: string[], testTimeout: number, over: TestProjectInlineConfiguration['test'] = {}): TestProjectInlineConfiguration => ({
   extends: true,
-  test: { name, include, testTimeout, ...(hookTimeout && { hookTimeout }), server: { deps: { inline: [/@bardic-inspiration\/core/] } } },
+  test: { name, include, testTimeout, ...over, server: { deps: { inline: [/@bardic-inspiration\/core/] } } },
 });
+
+// `npm run parity`: one file, run once per core, each run taking its share of the recorded seeds.
+const SHARES = availableParallelism();
+const parity = Array.from({ length: SHARES }, (_, share) =>
+  project(`parity-${share + 1}`, ['tests/parity/*.test.ts'], 1200000, { env: { PARITY_SHARE: String(share), PARITY_SHARES: String(SHARES) } }));
 
 export default defineConfig({
   base: './',
@@ -45,7 +51,8 @@ export default defineConfig({
   test: {
     projects: [
       project('unit', ['tests/*.test.ts'], 120000),
-      project('browser', ['tests/browser/*.test.ts'], 240000, 120000),
+      project('browser', ['tests/browser/*.test.ts'], 240000, { hookTimeout: 120000 }),
+      ...parity,
     ],
   },
 });

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { expect, test } from 'vitest';
+import type { GameEvent } from '../src/core.ts';
 import { compileInput, variantHash } from '../src/engine/input.ts';
 import { play } from '../src/engine/session.ts';
 import { StateCache } from '../src/log/cursor.ts';
@@ -13,7 +14,7 @@ import { exampleProject, flightRules } from './helpers.ts';
 
 const files = exampleProject();
 const project = await Project.open(files);
-const ruleset = 'dnd-5e-2024-slice';
+const ruleset = 'dnd-5e-2024';
 const path = `studio/presentation/${ruleset}/default.yaml`;
 const doc = project.doc<PresentationDoc>(path)!;
 const input = project.resolve(ruleset, '@pack-ambush')!.input;
@@ -24,10 +25,10 @@ const cache = new StateCache(log);
 test('the bundled bar reads current and derived values at the cursor, including on rewind', () => {
   const look = bindPresentation(doc, pack);
   const hp = (cursor: number) => look.tracked(cache.at(cursor), 'wolf-a');
-  expect(hp(84)).toMatchObject([{ label: 'HP', text: '11 / 11', fraction: 1, always: false }]);
-  expect(hp(85)).toMatchObject([{ text: '2 / 11', fraction: 2 / 11 }]);
-  expect(hp(84)[0].fraction).toBe(1);
-  expect(bindPresentation(undefined, pack).tracked(cache.at(85), 'wolf-a')).toEqual([]);
+  expect(hp(292)).toMatchObject([{ label: 'HP', text: '11 / 11', fraction: 1, always: false }]);
+  expect(hp(293)).toMatchObject([{ text: '2 / 11', fraction: 2 / 11 }]);
+  expect(hp(292)[0].fraction).toBe(1);
+  expect(bindPresentation(undefined, pack).tracked(cache.at(293), 'wolf-a')).toEqual([]);
 });
 
 test('entity lists replace scenario lists and defaults. Invalid and zero maxima leave readable text', () => {
@@ -46,7 +47,7 @@ test('entity lists replace scenario lists and defaults. Invalid and zero maxima 
   expect(checkDoc('presentation', custom)).toEqual([]);
   const look = bindPresentation(custom, pack);
   expect(look.issues.map((i) => i.path)).toEqual(['tracked.creature.entities.scout.1.value', 'tracked.creature.entities.scout.2.max']);
-  const state = cache.at(85);
+  const state = cache.at(293);
   expect(look.tracked(state, 'wolf-a')).toMatchObject([{ text: 'Wolf', always: true }, { fraction: 2 / 11 }]);
   expect(look.tracked(state, 'guard')).toEqual([]);
   expect(look.tracked(state, 'scout').map((field) => [field.text, field.fraction])).toEqual([['7', undefined], ['—', undefined], ['5', undefined]]);
@@ -67,9 +68,9 @@ test('INV-1: reopening with a look, removing just the override, then removing th
     expect(await variantHash(run)).toBe(hash);
     const compiled = compileInput(run);
     const presentation = bindPresentation(reopened.studioDoc<PresentationDoc>('presentation', path).doc, compiled);
-    expect(presentation.tracked(cache.at(85), 'wolf-a')).toHaveLength(look ? 1 : 0);
+    expect(presentation.tracked(cache.at(293), 'wolf-a')).toHaveLength(look ? 1 : 0);
     expect(presentation.issues).toEqual([]);
-    expect(at(presentation, cache, 80)).toEqual(at(look === example ? tabletop : stock, cache, 80));
+    expect(at(presentation, cache, 288)).toEqual(at(look === example ? tabletop : stock, cache, 288));
     expect(play(compiled, 1).record).toEqual(record);
   }
 });
@@ -84,34 +85,35 @@ function at(look: typeof stock, replay: StateCache, cursor: number) {
 test('stock lines follow both Pack ambush and Junkyard targets. The look marks a hit but leaves a miss unmarked', () => {
   const yard = compileInput(project.resolve('junkyard', '@yard')!.input);
   const scrap = new StateCache(play(yard, 1).log);
-  expect(scrap.log[472]).toMatchObject({ intent: 'strike' });
-  expect(at(bindPresentation(undefined, yard), scrap, 473).map((e) => e.kind)).toEqual(['line']);
-  expect(log[79]).toMatchObject({ name: 'attack.hit' });
-  expect(log[108]).toMatchObject({ name: 'attack.miss' });
-  expect(at(stock, cache, 80)).toEqual(at(stock, cache, 74));
-  expect(at(stock, cache, 80)).toMatchObject([{ kind: 'line', points: [{ x: 4.5, y: 5.5 }, expect.any(Object)] }]);
-  expect(at(tabletop, cache, 80)).toMatchObject([{ kind: 'line', color: '#d34f32' }, { kind: 'entity' }]);
-  expect(at(tabletop, cache, 109)).toMatchObject([{ kind: 'line', color: '#73859c' }]);
+  expect(scrap.log[915]).toMatchObject({ intent: 'strike' });
+  expect(at(bindPresentation(undefined, yard), scrap, 916).map((e) => e.kind)).toEqual(['line']);
+  expect(log[287]).toMatchObject({ name: 'attack.hit' });
+  expect(log[846]).toMatchObject({ name: 'attack.miss' });
+  expect(at(stock, cache, 288)).toEqual(at(stock, cache, 253));
+  expect(at(stock, cache, 288)).toMatchObject([{ kind: 'line', points: [{ x: 4.5, y: 5.5 }, expect.any(Object)] }]);
+  expect(at(tabletop, cache, 288)).toMatchObject([{ kind: 'line', color: '#d34f32' }, { kind: 'entity' }]);
+  expect(at(tabletop, cache, 847)).toMatchObject([{ kind: 'line', color: '#73859c' }]);
 });
 
 test('the write alone reports the change, including a loss capped at the remaining value', () => {
   for (const look of [stock, tabletop]) {
-    expect(log[93]).toMatchObject({ name: 'hp.lose', args: { amount: 7 } });
-    expect(at(look, cache, 94)).toEqual([]);
-    expect(at(look, cache, 95)).toMatchObject([{ kind: 'entity', delta: -2 }]);
-    expect(at(look, cache, 85)).toMatchObject([{ kind: 'entity', delta: -9 }]);
+    expect(log[323]).toMatchObject({ name: 'hp.lose', args: { amount: 6 } });
+    expect(at(look, cache, 324)).toEqual([]);
+    expect(at(look, cache, 325)).toMatchObject([{ kind: 'entity', delta: -2 }]);
+    expect(at(look, cache, 293)).toMatchObject([{ kind: 'entity', delta: -9 }]);
   }
 });
 
-test('Mage duel shows only the cells written through the cursor, with no guessed trajectory or impact', () => {
-  const duel = compileInput(project.resolve(ruleset, '@mage-duel')!.input);
-  const replay = new StateCache(play(duel, 5).log);
-  const ground = replay.log.filter((entry) => entry.t === 'ground' && entry.cause === 340);
+test('the ravine bridge shows only the cells written through the cursor, with no guessed trajectory or impact', () => {
+  const bridge = compileInput(project.resolve(ruleset, '@ravine-bridge')!.input);
+  const replay = new StateCache(play(bridge, 1).log);
+  const first = replay.log.find((entry) => entry.t === 'ground')!;
+  const ground = replay.log.filter((entry) => entry.t === 'ground' && entry.cause === first.cause);
   expect(ground.length).toBeGreaterThan(1);
-  const look = bindPresentation(undefined, duel);
-  expect(at(look, replay, ground.at(-1)!.seq + 1)).toMatchObject([{ kind: 'cells', points: ground.map((e) =>
-    e.t === 'ground' && { x: e.at.x + 0.5, y: e.at.y + 0.5 }) }]);
-  expect(at(look, replay, 348)).toMatchObject([{ kind: 'cells', points: [{ x: 0.5, y: 4.5 }] }]);
+  const look = bindPresentation(undefined, bridge);
+  const point = (e: GameEvent) => e.t === 'ground' && { x: e.at.x + 0.5, y: e.at.y + 0.5 };
+  expect(at(look, replay, ground.at(-1)!.seq + 1)).toMatchObject([{ kind: 'cells', points: ground.map(point) }]);
+  expect(at(look, replay, first.seq + 1)).toMatchObject([{ kind: 'cells', points: [point(first)] }]);
 });
 
 test('a recorded trajectory follows each waypoint without presentation or a named attack', () => {
@@ -140,7 +142,7 @@ test('an incompatible override reports its path and restores stock geometry', ()
   const bad = { ...doc, effects: { signal: { 'attack.hit': { kind: 'line' as const, from: 'attacker', to: 'critical' } } } };
   const look = bindPresentation(bad, pack);
   expect(look.issues).toMatchObject([{ path: 'effects.signal.attack.hit.to' }]);
-  expect(at(look, cache, 80)).toEqual(at(stock, cache, 80));
+  expect(at(look, cache, 288)).toEqual(at(stock, cache, 288));
   expect(checkDoc('presentation', { ...bad, effects: { signal: { x: { color: 'bad' } } } })).not.toEqual([]);
 });
 
@@ -152,7 +154,7 @@ test('seeking keeps both states for the inspector and effects without applying t
       return Reflect.get(entries, key, receiver);
     },
   }));
-  for (const cursor of [80, 85, 109, 256, 512, 80]) {
+  for (const cursor of [288, 293, 847, 256, 512, 288]) {
     replay.at(cursor);
     reads.length = 0;
     expect(replay.at(cursor - 1)).toEqual(cache.at(cursor - 1));

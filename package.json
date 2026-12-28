@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project unit",
     "test:browser": "vitest run --project browser",
+    "parity": "vitest run --project 'parity-*'",
     "validate": "tsc --noEmit && vitest run --project unit && vite build && vitest run --project browser"
   },
   "dependencies": {

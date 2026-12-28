@@ -104,7 +104,7 @@ export function resize(model: MapModel, registry: Registry, edge: Edge, by: numb
   const height = model.height + (edge === 'top' || edge === 'bottom' ? by : 0);
   let refusal: string | null = null;
   if (width < 1 || height < 1) return 'a map is at least one cell';
-  if (!fitsRuleset(registry, width, height, (_path, message) => { refusal = message; }, 'size')) return refusal;
+  if (!fitsRuleset(registry, width, height, (_code, _path, message) => { refusal = message; }, 'size')) return refusal;
   const [dx, dy] = [edge === 'left' ? by : 0, edge === 'top' ? by : 0];
   const cells = new Map<string, Record<string, Value>>();
   for (const [key, values] of model.cells) {
@@ -137,7 +137,7 @@ export interface Checked {
 export function checkModel(model: MapModel, registry: Registry): Checked {
   const issues: Checked['issues'] = [];
   const marks: Mark[] = [];
-  const report = (path: string, message: string) => {
+  const report = (_code: string, path: string, message: string) => {
     issues.push({ path, message });
     const cell = /^cell\.(\d+),(\d+)/.exec(path);
     if (cell) marks.push({ x: Number(cell[1]), y: Number(cell[2]), message });

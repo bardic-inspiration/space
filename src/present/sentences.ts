@@ -29,7 +29,7 @@ function describe(entry: GameEvent, registry: Registry, before: State, after: St
   switch (entry.t) {
     case 'intent': {
       const spec = registry.intents.get(entry.intent);
-      Object.assign(scope, { seat: { value: entry.seat }, intent: { value: entry.intent }, params: { value: entry.params }, of: { value: entry.of ?? null } });
+      Object.assign(scope, { seat: { value: entry.seat }, agent: { value: entry.agent, type: ref((before.entities[entry.agent] ?? after.entities[entry.agent])?.kind ?? '') }, intent: { value: entry.intent }, params: { value: entry.params }, of: { value: entry.of ?? null } });
       members.params = new Map(spec?.params.map((param) => [param.name, param.type]));
       return out('intent', entry.intent);
     }
