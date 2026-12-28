@@ -331,8 +331,8 @@ export class Project {
         case 'kit': return this.place(sources.kit, rest, issue);
         case 'ruleset': {
           // Core names what is wrong in the rules as merged. A module or an extension may have written it.
-          const said = sources.modules.length > 0 ? inModule(resolved, ownership(), rest) : null;
-          if (said) return this.place(sources.modules[said.module], said.path, issue);
+          const said = sources.modules.length > 0 ? authorOf(resolved, ownership(), rest) : null;
+          if (said) return this.place(sources[said.from][said.index], said.path, issue);
           return this.place(hasNode(this.texts.get(sources.ruleset) ?? '', rest) ? sources.ruleset : writer(sources.extensions, rest) ?? sources.ruleset, rest, issue);
         }
         case 'modules': {
@@ -436,30 +436,53 @@ function ownershipOf({ input }: Resolved): Ownership | null {
   return mergeLayers({ kit: input.kit, base: input.ruleset, modules: input.modules, extensions: input.extensions } as LayerInput, [])?.ownership ?? null;
 }
 
+/** A document that wrote some of the rules, and a path in it. */
+interface Said {
+  from: 'modules' | 'extensions';
+  index: number;
+  path: string[];
+}
+
+const at = (doc: unknown, path: string[]): unknown =>
+  path.reduce<unknown>((node, key) => (node === null || typeof node !== 'object' ? undefined : (node as Record<string, unknown>)[key]), doc);
+
 /**
- * The module that wrote what is at a path of the merged rules, and the path in
- * its own document. Core joins the lists that several documents add to, and
- * puts what a document's patterns add before its own, so an item's place in
- * such a list is counted from the end of what its author wrote.
+ * The module or extension that wrote what is at a path of the merged rules,
+ * and the path in its own document. Core joins the lists that several
+ * documents add to, and puts what a document's patterns add before its own, so
+ * an item's place in such a list is counted from the end of what its author
+ * wrote. Core names no extension as an author, so theirs are told apart by
+ * what each holds, the last first. What a pattern added has no line of its
+ * own: the `uses` that brought it in is the nearest there is.
  */
-function inModule(resolved: Resolved, ownership: Ownership | null, path: string[]): { module: number; path: string[] } | null {
+function authorOf(resolved: Resolved, ownership: Ownership | null, path: string[]): Said | null {
   if (!ownership) return null;
-  const module = idsOf(resolved).indexOf(authorAt(ownership, path.join('.')) || undefined);
-  if (module < 0) return null;
-  const own = [...path];
-  for (let i = 1; i < path.length; i++) {
-    const list = path.slice(0, i).join('.');
-    if (!/^\d+$/.test(path[i]) || !ownership.authors.has(`${list}.${path[i]}`)) continue;
-    const author = ownership.authors.get(`${list}.${path[i]}`);
-    const theirs: number[] = [];
-    for (let at = 0; ownership.authors.has(`${list}.${at}`); at++) if (ownership.authors.get(`${list}.${at}`) === author) theirs.push(at);
-    const written = path.slice(0, i).reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], resolved.input.modules[module]);
-    const index = theirs.indexOf(Number(path[i])) - theirs.length + (Array.isArray(written) ? written.length : 0);
-    // What a pattern added has no line of its own: the `uses` that brought it in is the nearest there is.
-    if (index < 0) return { module, path: ['uses'] };
-    own[i] = String(index);
+  const { modules, extensions } = resolved.input;
+  const author = authorAt(ownership, path.join('.'));
+  const module = author === '' ? -1 : idsOf(resolved).indexOf(author);
+  const writers: Said[] = module >= 0 ? [{ from: 'modules', index: module, path }]
+    : extensions.map((_doc, index): Said => ({ from: 'extensions', index, path })).reverse();
+  // The nearest thing above the path that has an author of its own.
+  let depth = path.length;
+  while (depth > 0 && !ownership.authors.has(path.slice(0, depth).join('.'))) depth -= 1;
+  for (const writer of writers) {
+    const doc = writer.from === 'modules' ? modules[writer.index] : extensions[writer.index];
+    const own = [...path];
+    for (let i = 1; i < depth; i++) {
+      const list = path.slice(0, i).join('.');
+      const said = ownership.authors.get(`${list}.${path[i]}`);
+      if (!/^\d+$/.test(path[i]) || said === undefined) continue;
+      let after = 0;
+      for (let next = Number(path[i]) + 1; ownership.authors.has(`${list}.${next}`); next++) if (ownership.authors.get(`${list}.${next}`) === said) after += 1;
+      // Of those after it, some are a later extension's.
+      const sizes = (docs: unknown[]) => docs.reduce<number>((sum, other) => sum + ((at(other, path.slice(0, i)) as unknown[] | undefined)?.length ?? 0), 0);
+      if (writer.from === 'extensions') after -= sizes(extensions.slice(writer.index + 1));
+      const written = at(doc, path.slice(0, i));
+      own[i] = String((Array.isArray(written) ? written.length : 0) - 1 - after);
+    }
+    if (at(doc, own.slice(0, depth)) !== undefined) return { ...writer, path: own };
   }
-  return { module, path: own };
+  return module >= 0 ? { ...writers[0], path: ['uses'] } : null;
 }
 
 // ── YAML nodes ────────────────────────────────────────────────────────────
