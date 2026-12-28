@@ -4,7 +4,7 @@
 // folder. Nothing outside `studio/` is ever written (S6).
 
 import { LineCounter, isMap, isScalar, isSeq, parse, parseDocument, stringify, type Document, type Node } from 'yaml';
-import { CORE_COMMIT, authorAt, listedModules, mergeLayers, type LayerInput, type Ownership } from '../core.ts';
+import { CORE_COMMIT, authorAt, expandPatterns, listedModules, mergeLayers, type LayerInput, type Ownership } from '../core.ts';
 import type { RunInput } from '../engine/input.ts';
 import type { Issue } from '../engine/protocol.ts';
 import { guard, type ProjectFiles } from './files.ts';
@@ -454,36 +454,108 @@ interface Said {
   path: string[];
 }
 
-const at = (doc: unknown, path: string[]): unknown =>
-  path.reduce<unknown>((node, key) => (node === null || typeof node !== 'object' ? undefined : (node as Record<string, unknown>)[key]), doc);
+/**
+ * The key of a map that a path names from `from`, and where the path goes on. A
+ * key may itself hold dots (`turn.start`), so the longest that matches wins.
+ */
+function keyAt(has: (key: string) => boolean, path: string[], from: number): { key: string; next: number } | undefined {
+  for (let next = path.length; next > from; next--) {
+    const key = path.slice(from, next).join('.');
+    if (has(key)) return { key, next };
+  }
+  return undefined;
+}
+
+const isMapping = (node: unknown): node is Record<string, unknown> => node !== null && typeof node === 'object' && !Array.isArray(node);
+
+/** What a document holds at a path. */
+function at(doc: unknown, path: string[]): unknown {
+  let node = doc;
+  for (let i = 0; i < path.length;) {
+    if (Array.isArray(node)) node = node[Number(path[i++])];
+    else if (isMapping(node)) {
+      const map = node;
+      const found = keyAt((key) => Object.hasOwn(map, key), path, i);
+      if (!found) return undefined;
+      node = map[found.key];
+      i = found.next;
+    } else return undefined;
+  }
+  return node;
+}
+
+/**
+ * A path in a document with its patterns expanded, as a path in the document as
+ * written; null when a pattern added what it names. A document's own items
+ * follow those its patterns add.
+ */
+function asWritten(written: unknown, expanded: unknown, path: string[]): string[] | null {
+  const own = [...path];
+  for (let i = 0; i < path.length;) {
+    if (Array.isArray(expanded)) {
+      const index = Number(path[i]);
+      if (expanded[index] === undefined) break;
+      if (!Array.isArray(written)) return null;
+      const before = index - Math.max(0, expanded.length - written.length);
+      if (before < 0) return null;
+      own[i++] = String(before);
+      written = written[before];
+      expanded = expanded[index];
+    } else if (isMapping(expanded) && isMapping(written)) {
+      const full = expanded;
+      const found = keyAt((key) => Object.hasOwn(full, key), path, i);
+      if (!found) {
+        // Core leaves `prompt` out of the path to what is done when nothing is on offer.
+        if (path[i] !== 'ifNone' || !isMapping(full.prompt)) break;
+        [written, expanded] = [written.prompt, full.prompt];
+        continue;
+      }
+      if (!Object.hasOwn(written, found.key)) return null;
+      [written, expanded] = [written[found.key], full[found.key]];
+      i = found.next;
+    } else break;
+  }
+  return own;
+}
+
+/** A document with what its patterns add, which leaves no `uses` in it. */
+function expanded(doc: unknown, kit: unknown): unknown {
+  if (!isMapping(doc) || !doc.uses) return doc;
+  return expandPatterns(doc as Parameters<typeof expandPatterns>[0], kit as Parameters<typeof expandPatterns>[1], '', []);
+}
 
 /**
  * The document that wrote what is at a path of the merged rules, and the path
- * in it. Core joins the lists that several
- * documents add to, and puts what a document's patterns add before its own, so
- * an item's place in such a list is counted from the end of what its author
- * wrote. Core names neither the ruleset document nor an extension as an
- * author, so theirs are told apart by what each holds: the extensions, the
- * last first, and then the ruleset. What a pattern added has no line of its
- * own: the `uses` that brought it in is the nearest there is.
+ * in it. Core joins the lists that several documents add to, and puts what a
+ * document's patterns add before its own, so an item's place in such a list is
+ * counted from the end of what its author wrote. Core names neither the ruleset
+ * document nor an extension as an author, so theirs are told apart by what each
+ * holds once its patterns are expanded: the extensions, the last first, and
+ * then the ruleset. What a pattern added has no line of its own: the `uses`
+ * that brought it in is the nearest there is.
  */
 function authorOf(resolved: Resolved, ownership: Ownership | null, path: string[]): Said | null {
   if (!ownership) return null;
-  const { modules, extensions } = resolved.input;
+  const { kit, ruleset, modules, extensions } = resolved.input;
   const author = authorAt(ownership, path.join('.'));
   const module = author === '' ? -1 : idsOf(resolved).indexOf(author);
   // Core names an entry of a menu by its list alone. Which document wrote it
   // is then unknown, and the ruleset's list is the one to show.
-  if (idsOf(resolved).length === 0 && Array.isArray(at(resolved.input.ruleset, path))) return null;
-  const writers: Said[] = module >= 0 ? [{ from: 'modules', index: module, path }]
-    : [...extensions.map((_doc, index): Said => ({ from: 'extensions', index, path })).reverse(), { from: 'ruleset', index: 0, path }];
+  if (idsOf(resolved).length === 0 && Array.isArray(at(ruleset, path))) return null;
   // The nearest thing above the path that has an author of its own.
   let depth = path.length;
   while (depth > 0 && !ownership.authors.has(path.slice(0, depth).join('.'))) depth -= 1;
-  const documentOf = ({ from, index }: Said) => (from === 'ruleset' ? resolved.input.ruleset : from === 'modules' ? modules[index] : extensions[index]);
+  const own: Said = { from: 'ruleset', index: 0, path };
+  const added = extensions.map((_doc, index): Said => ({ from: 'extensions', index, path })).reverse();
+  const writers: Said[] = module >= 0 ? [{ from: 'modules', index: module, path }] : [...added, own];
+  const documentOf = ({ from, index }: Said) => (from === 'ruleset' ? ruleset : from === 'modules' ? modules[index] : extensions[index]);
+  const later = extensions.map((doc) => expanded(doc, kit));
   for (const writer of writers) {
     const doc = documentOf(writer);
-    const own = [...path];
+    // The ruleset's own `uses` can be named; an extension's are named as its own.
+    const merged = writer.from === 'extensions' ? later[writer.index] : expanded(doc, kit);
+    const full = writer.from === 'ruleset' && isMapping(doc) && doc.uses ? { ...(merged as object), uses: doc.uses } : merged;
+    const there = [...path];
     for (let i = 1; i < depth; i++) {
       const list = path.slice(0, i).join('.');
       const said = ownership.authors.get(`${list}.${path[i]}`);
@@ -492,42 +564,41 @@ function authorOf(resolved: Resolved, ownership: Ownership | null, path: string[
       for (let next = Number(path[i]) + 1; ownership.authors.has(`${list}.${next}`); next++) if (ownership.authors.get(`${list}.${next}`) === said) after += 1;
       // Of those after it, some are a later extension's.
       const sizes = (docs: unknown[]) => docs.reduce<number>((sum, other) => sum + ((at(other, path.slice(0, i)) as unknown[] | undefined)?.length ?? 0), 0);
-      if (writer.from !== 'modules') after -= sizes(writer.from === 'ruleset' ? extensions : extensions.slice(writer.index + 1));
-      const written = at(doc, path.slice(0, i));
-      own[i] = String((Array.isArray(written) ? written.length : 0) - 1 - after);
+      if (writer.from !== 'modules') after -= sizes(writer.from === 'ruleset' ? later : later.slice(writer.index + 1));
+      const items = at(full, path.slice(0, i));
+      there[i] = String((Array.isArray(items) ? items.length : 0) - 1 - after);
     }
-    if (at(doc, own.slice(0, depth)) !== undefined) return { ...writer, path: own };
+    // What has no author at all, as an entry of `open`, is held only by a document that holds the whole path.
+    if (at(full, there.slice(0, depth || there.length)) === undefined) continue;
+    const found = asWritten(doc, full, there);
+    return { ...writer, path: found ?? ['uses'] };
   }
-  if (module >= 0) return { ...writers[0], path: ['uses'] };
-  // Something is above the path, and no document holds it: the ruleset's patterns added it.
-  return depth > 0 && at(resolved.input.ruleset, ['uses']) !== undefined ? { from: 'ruleset', index: 0, path: ['uses'] } : null;
+  return module >= 0 ? { from: 'modules', index: module, path: ['uses'] } : null;
 }
 
 // ── YAML nodes ────────────────────────────────────────────────────────────
 
-/** The deepest node a dotted path reaches. A key may itself hold dots (`turn.start`), so the longest key that matches wins. */
+/** The deepest node a dotted path reaches. */
 function walk(doc: Document, segments: string[]): { node: Node | null; reached: number } {
   let node = doc.contents as Node | null;
   let last = node;
   let i = 0;
   while (i < segments.length && node) {
     if (isMap(node)) {
-      let next: { key: Node; value: Node | null; used: number } | undefined;
-      for (let j = segments.length; j > i && !next; j--) {
-        const key = segments.slice(i, j).join('.');
-        const pair = node.items.find((item) => isScalar(item.key) && String(item.key.value) === key);
-        if (pair) next = { key: pair.key as Node, value: pair.value as Node | null, used: j };
-      }
-      if (!next) {
+      const pairs = node.items;
+      const pairOf = (key: string) => pairs.find((item) => isScalar(item.key) && String(item.key.value) === key);
+      const found = keyAt((key) => pairOf(key) !== undefined, segments, i);
+      if (!found) {
         // Core leaves `prompt` out of the path to what is done when nothing is on offer.
-        const prompt = segments[i] === 'ifNone' ? node.items.find((item) => isScalar(item.key) && item.key.value === 'prompt') : undefined;
+        const prompt = segments[i] === 'ifNone' ? pairOf('prompt') : undefined;
         if (!prompt) break;
         node = prompt.value as Node | null;
         continue;
       }
-      last = next.key;
-      node = next.value;
-      i = next.used;
+      const pair = pairOf(found.key)!;
+      last = pair.key as Node;
+      node = pair.value as Node | null;
+      i = found.next;
     } else if (isSeq(node) && /^\d+$/.test(segments[i]) && node.items[Number(segments[i])]) {
       node = node.items[Number(segments[i])] as Node;
       last = node;

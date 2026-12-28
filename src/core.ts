@@ -7,7 +7,7 @@ export { showType, parseType } from 'core/src/types.ts';
 export type { ValueType } from 'core/src/types.ts';
 export type { FieldSpec, KindSpec, IntentSpec, SignalSpec } from 'core/src/compile/program.ts';
 export { buildMap, fitsRuleset, isVertical } from 'core/src/runtime/map.ts';
-export { layer as mergeLayers, type LayerInput } from 'core/src/compile/layers.ts';
+export { expandPatterns, layer as mergeLayers, type LayerInput } from 'core/src/compile/layers.ts';
 export { authorAt, listedModules, type Ownership } from 'core/src/compile/modules.ts';
 export { cellKey, neighborsOf } from 'core/src/lib/functions.ts';
 

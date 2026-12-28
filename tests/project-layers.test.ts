@@ -95,3 +95,10 @@ ${body}`;
     expect(found.some((at) => at.startsWith(`${files}/ruleset.yaml:`))).toBe(true);
   });
 });
+
+test('a bad `open` entry of D&D is shown on its line, with an extension in use', () => {
+  const ruleset = 'dnd-5e-2024';
+  const text = project.text(`rulesets/${ruleset}/ruleset.yaml`)!.replace('  - kinds.+\n', '  - nope_zz.+\n  - kinds.+\n');
+  const files = variantWith(ruleset, 'open', 'worg-vs-scout', ['rally'], { 'ruleset.yaml': text });
+  expect(shown(ruleset, 'open')).toContain(`${files}/ruleset.yaml:${lineWith(text, 'nope_zz')}`);
+});
