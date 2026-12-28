@@ -12,7 +12,7 @@ import type { Issue } from '../engine/protocol.ts';
 
 export type Fold = 'sum' | 'count' | 'mean' | 'min' | 'max' | 'last' | 'cells';
 export const FOLDS: Fold[] = ['sum', 'count', 'mean', 'min', 'max', 'last', 'cells'];
-export const ENTRY_TYPES = ['seed', 'global', 'create', 'set', 'destroy', 'ground', 'link', 'unlink', 'roll', 'end', 'intent', 'signal'];
+export const ENTRY_TYPES = ['seed', 'global', 'create', 'set', 'destroy', 'ground', 'link', 'unlink', 'roll', 'end', 'intent', 'signal', 'observe', 'withdraw', 'memory'];
 
 export interface MetricDoc {
   value: string | number | boolean;

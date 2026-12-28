@@ -7,7 +7,7 @@ import { addEntity, addLink, deleteEntity, entityIndex, linksOf, removeLink, set
 import {
   blankMap, checkModel, cloneModel, fill, paintRect, readMap, requiredPlace, resize, setCell, valueAt, writeMap, type Edge, type MapModel,
 } from '../build/mapedit.ts';
-import { showType, type MapDoc, type ScenarioDoc, type Value } from '../core.ts';
+import { FORMAT_VERSION, isVertical, showType, type Cell, type MapDoc, type ScenarioDoc, type Value } from '../core.ts';
 import { diffLines, type VariantDoc } from '../project/project.ts';
 import { Editor } from './Editor.tsx';
 import { show } from './Inline.tsx';
@@ -88,7 +88,7 @@ function VariantTab() {
           </select>
         </label>
         <Ordered label="Extensions" all={project.ids(ruleset, variant, 'extensions')} chosen={doc.extensions ?? []} onChange={(extensions) => change({ extensions })} />
-        <Ordered label="Behavior sets" all={project.ids(ruleset, variant, 'behaviors')} chosen={doc.behaviors ?? ['default']} onChange={(sets) => sets.length > 0 && change({ behaviors: sets })} />
+        <Ordered label="Behavior sets" all={project.ids(ruleset, variant, 'behaviors')} chosen={doc.behaviors ?? resolved.sources.behaviors.map((path) => path.slice(path.lastIndexOf('/') + 1, -'.yaml'.length))} onChange={(sets) => sets.length > 0 && change({ behaviors: sets })} />
         {seats.filter(([, seat]) => !seat.referee).map(([seat, spec]) => (
           <label key={seat}><span>Seat {seat}</span>
             <select aria-label={`Seat ${seat}`} value={doc.bind?.[seat] ?? ''} onChange={(event) => {
@@ -156,10 +156,12 @@ function MapTab() {
   const [, redraw] = useState(0);
   const only = registry?.space.map?.only === true;
   const gridded = registry?.space.grid === 'square';
+  // A map with levels is shown, and edited as text: nothing here reads its picture or writes it.
+  const vertical = registry !== undefined && isVertical(registry);
 
   // The model follows the file: a save, an undo, another variant.
   useEffect(() => {
-    const doc = file?.text === undefined ? undefined : studio.parsed<MapDoc>(file.path);
+    const doc = file?.text === undefined || vertical ? undefined : studio.parsed<MapDoc>(file.path);
     model.current = doc && registry ? readMap(doc, registry) : null;
     preview();
     redraw((count) => count + 1);
@@ -182,7 +184,7 @@ function MapTab() {
   };
 
   useEffect(() => {
-    if (only || !registry) return undefined;
+    if (only || vertical || !registry) return undefined;
     let start: { x: number; y: number } | null = null;
     let before: MapModel | null = null;
     let moving: string | null = null;
@@ -231,10 +233,20 @@ function MapTab() {
       return true;
     };
     return () => { studio.tool = null; };
-  }, [tool, layer?.name, value, place, registry, only, gridded, rel, file?.text]);
+  }, [tool, layer?.name, value, place, registry, only, vertical, gridded, rel, file?.text]);
 
   if (!registry || !resolved) return null;
   if (!registry.hasSpace) return <p className="hint">This ruleset declares no space, so it has no map.</p>;
+  if (vertical) {
+    const map = compiled!.scenario.map;
+    return (
+      <div>
+        {map && <div className="row"><b>{map.id ?? 'The scenario’s own map'}</b><span className="hint">{file ? `${file.path} · ` : ''}{map.width} by {map.height}, {map.levels} {map.levels === 1 ? 'level' : 'levels'}</span></div>}
+        <div className="readonly" data-testid="map-readonly">Read-only: a map with levels is edited as text, in the Files tab.</div>
+        {map && Object.keys(map.places).length > 0 && <><h4>Places</h4><ul className="plain places">{Object.entries(map.places).map(([name, spot]) => <li key={name}><b>{name}</b> <span className="hint">at ({spot.x}, {spot.y}, {spot.z})</span></li>)}</ul></>}
+      </div>
+    );
+  }
   const newMap = (from?: MapModel) => {
     const id = window.prompt('A new map document. Its id:', `${resolved.variant.scenario}-map`)?.trim().replace(/[^a-z0-9-]+/g, '-');
     if (!id) return;
@@ -246,7 +258,7 @@ function MapTab() {
     return (
       <div>
         <p className="hint">{inline ? 'This scenario writes its map inline. The editor works on a map document: make one from it, and the variant plays on that instead.' : 'This scenario names no map.'}</p>
-        {!only && <button onClick={() => newMap(inline && compiled?.scenario.map ? readMap({ format: 2, map: { id: 'inline' }, ruleset: { id: registry.id, version: registry.version }, width: inline.width, height: inline.height, cells: inline.cells, places: inline.places } as MapDoc, registry) : undefined)}>{inline ? 'Make a map document from it' : 'New map'}</button>}
+        {!only && <button onClick={() => newMap(inline && compiled?.scenario.map ? readMap({ format: FORMAT_VERSION, map: { id: 'inline' }, ruleset: { id: registry.id, version: registry.version }, width: inline.width, height: inline.height, cells: inline.cells, places: inline.places } as MapDoc, registry) : undefined)}>{inline ? 'Make a map document from it' : 'New map'}</button>}
       </div>
     );
   }
@@ -355,8 +367,10 @@ function EntitiesTab() {
         const entity = start.entities[dragging];
         const field = entity && tokens.get(entity.kind);
         const index = entityIndex(scenario, dragging);
+        // Dragging moves it over the map, and leaves it on the level it was on.
+        const level = field && (entity.fields[field] as Cell | null)?.z;
         const place = Object.entries(scenario.map?.places ?? {}).find(([, spot]) => spot.width === undefined && spot.x === event.cell!.x && spot.y === event.cell!.y)?.[0];
-        if (field && index >= 0) studio.writeDocument(rel, setField(file.text!, index, field, event.alt && place ? place : [event.cell.x, event.cell.y]));
+        if (field && index >= 0) studio.writeDocument(rel, setField(file.text!, index, field, event.alt && place ? place : [event.cell.x, event.cell.y, ...(level === undefined ? [] : [level])]));
         dragging = null;
       }
       return true;

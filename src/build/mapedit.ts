@@ -1,12 +1,12 @@
 // The map editor's model (spec 11). A map document is read into a size, the
 // cells that differ from their defaults, and the places; edits change that;
 // and it is written back as a picture, `rows` and `legend`, keeping the
-// file's own symbols (S13).
+// file's own symbols (S13). A map with levels is not read here: its picture
+// is a list of levels, and it is edited as text.
 
 import { parse } from 'yaml';
 import { flow, nodeAt, replaceAt, setTop } from '../project/yamledit.ts';
-import type { MapDoc, Registry, SpaceMap, Value } from '../core.ts';
-import { buildMap, fitsRuleset } from 'rpg-core/src/runtime/map.ts';
+import { FORMAT_VERSION, buildMap, fitsRuleset, type MapDoc, type Registry, type SpaceMap, type Value } from '../core.ts';
 import type { Mark } from '../board/board.ts';
 
 export interface MapModel {
@@ -30,7 +30,7 @@ function trimmed(registry: Registry, values: Record<string, unknown>): Record<st
 
 /** Reads a map document as core does: the picture, with listed cells over it. */
 export function readMap(doc: MapDoc, registry: Registry): MapModel {
-  const rows = doc.rows ?? [];
+  const rows = (doc.rows ?? []) as string[];
   const cells = new Map<string, Record<string, Value>>();
   rows.forEach((row, y) => [...row].forEach((symbol, x) => {
     const values = trimmed(registry, doc.legend?.[symbol] ?? {});
@@ -45,7 +45,7 @@ export function readMap(doc: MapDoc, registry: Registry): MapModel {
     id: doc.map.id, title: doc.map.title, ruleset: doc.ruleset,
     width: doc.width ?? (rows[0] ? [...rows[0]].length : registry.space.width ?? 8),
     height: doc.height ?? (rows.length || (registry.space.height ?? 8)),
-    cells, places: structuredClone(doc.places ?? {}),
+    cells, places: structuredClone(doc.places ?? {}) as MapModel['places'],
   };
 }
 
@@ -164,7 +164,7 @@ const quote = (text: string) => `'${text.replace(/'/g, "''")}'`;
  * changed are rewritten, so the rest of the file, comments included, stands.
  */
 export function writeMap(text: string | undefined, model: MapModel, registry: Registry): string {
-  let out = text ?? `format: 2\nmap: ${flow({ id: model.id, title: model.title })}\nruleset: ${flow(model.ruleset)}\n`;
+  let out = text ?? `format: ${FORMAT_VERSION}\nmap: ${flow({ id: model.id, title: model.title })}\nruleset: ${flow(model.ruleset)}\n`;
   const was = (parse(out) ?? {}) as MapDoc;
   const meta = { id: model.id, ...(model.title ? { title: model.title } : {}) };
   if (!same(was.map, meta)) out = setTop(out, 'map', `map: ${flow(meta)}`);

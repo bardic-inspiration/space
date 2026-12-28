@@ -1,7 +1,7 @@
 # How the 5e slice looks and reads. None of this reaches a run: it changes
 # no match, no hash and no batch.
 format: 1
-presentation: { ruleset: dnd-5e-2024-slice, title: Tabletop }
+presentation: { ruleset: dnd-5e-2024, title: Tabletop }
 
 instruments:
   ground:
@@ -57,7 +57,6 @@ sentences:
     holdReaction: "{params.actor} holds its reaction"
     cast: { text: "{params.actor} casts {params.spell.name} at {params.target}", then: [spell.countered] }
     castAt: { text: "{params.actor} casts {params.spell.name} at {params.at}", then: [spell.countered] }
-    castGround: { text: "{params.actor} casts {params.spell.name} on {params.at}", then: [spell.countered] }
     castStep: { text: "{params.actor} casts {params.spell.name} to {params.to}", then: [spell.countered] }
     castWard: "{params.actor} casts {params.spell.name} against a {params.total}"
     counterspell: "{params.actor} counters with {params.spell.name}"

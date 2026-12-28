@@ -1,7 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/bardic-inspiration/agent-kit/main/docs/policy.schema.json",
   "setup": [
-    "git config --global url.\"https://github.com/\".insteadOf \"ssh://git@github.com/\"",
     "npm ci --no-audit --no-fund",
     "npx playwright install chromium"
   ],

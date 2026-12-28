@@ -1,5 +1,5 @@
 format: 1
 metrics:
-  bots: { value: "all.bot.size()" }
-  built: { at: { signal: bot.built }, value: "true", fold: count }
-  wrecks: { at: { signal: bot.wrecked }, value: "bot.pos", fold: cells }
+  machines: { value: "all.machine.size()" }
+  built: { at: { signal: machine.built }, value: "true", fold: count }
+  collapsed: { at: { signal: machine.collapsed }, value: "machine.pos", fold: cells }

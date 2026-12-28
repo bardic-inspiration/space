@@ -17,20 +17,31 @@ export interface Played {
   snapshots: Snapshot[];
 }
 
+/** An option as a fork chooses it: `values` has a number for each of its ranges, when it has any. */
+export interface Choice {
+  intent: string;
+  params: Record<string, Value>;
+  values?: Record<string, number>;
+}
+
 /** One step of a fork (spec 9.1). Applied in this order when present: author, bind, choose. */
 export interface ForkSteps {
   author?: { seat: string; changes: Authored[] };
   bind?: Record<string, string>;
-  choose?: { intent: string; params: Record<string, Value> };
+  choose?: Choice;
 }
 
 export interface DecisionInfo {
   seat: string;
+  /** The entity that decides. */
+  agent: string;
   /** What drives the seat: a behavior's name, or `random`. */
   driver: string;
-  options: Option[];
+  options: readonly Option[];
   /** The bound behavior's utility for each option; null for a seat that plays at random. */
   scores: number[] | null;
+  /** For each option with ranges, a value for each: the log's for the option it chose, else the behavior's, else the least. */
+  values: (Record<string, number> | null)[];
   /** The index of the option the log chose, or -1 when the entry is a referee's ruling. */
   chosen: number;
   explanation: Explanation;
@@ -78,19 +89,41 @@ export function decisionAt(compiled: Compiled, log: readonly GameEvent[], seq: n
   const entry = log[seq];
   const match = forkAt(compiled, log, seq, snapshots);
   const decision = match.advance();
-  if (!decision) throw new RuleError(`the match had ended by entry ${seq}`);
+  if (!decision) throw new RuleError('no-decision', `the match had ended by entry ${seq}`);
   const seat = compiled.seats(bind)[decision.seat];
+  const chosen = entry.t === 'intent' && entry.of !== undefined ? decision.options.findIndex((option) => made(option, entry.params, entry.intent)) : -1;
+  const explained = seat instanceof UtilitySeat ? match.explainChoice(seat.behavior).options : null;
   return {
     seat: decision.seat,
+    agent: decision.agent,
     driver: driverOf(seat),
     options: decision.options,
-    scores: seat instanceof UtilitySeat ? match.scores(seat.behavior, decision.seat, decision.options) : null,
-    chosen: entry.t === 'intent' && entry.of !== undefined ? indexOfOption(decision, entry) : -1,
+    scores: explained && explained.map((option) => option.score),
+    values: decision.options.map((option, index) => (!option.ranges ? null
+      : index === chosen && entry.t === 'intent' ? rangesOf(option, entry.params)
+        : explained?.[index].chosenValues ?? Object.fromEntries(Object.entries(option.ranges).map(([name, range]) => [name, range.min])))),
+    chosen,
     explanation: match.explain(),
   };
 }
 
-const indexOfOption = (decision: Decision, wanted: { intent: string; params: unknown }) =>
+/** The values of an option's ranges, out of the params of the log entry that chose it. */
+const rangesOf = (option: Option, params: Record<string, Value>): Record<string, number> =>
+  Object.fromEntries(Object.keys(option.ranges ?? {}).map((name) => [name, params[name] as number]));
+
+/** Whether an entry's params are this option's, with a value beside them for each of its ranges. */
+const made = (option: Option, params: Record<string, Value>, intent: string): boolean =>
+  option.intent === intent && Object.keys(params).length === Object.keys(option.params).length + Object.keys(option.ranges ?? {}).length
+  && same({ ...option.params, ...rangesOf(option, params) }, { ...option.params, ...params });
+
+/** An option of a decision as a fork chooses it. */
+export function choiceOf(info: Pick<DecisionInfo, 'options' | 'values'>, index: number): Choice {
+  const { intent, params } = info.options[index];
+  const values = info.values[index];
+  return { intent, params, ...(values ? { values } : {}) };
+}
+
+const indexOfOption = (decision: Decision, wanted: Choice) =>
   decision.options.findIndex((option) => option.intent === wanted.intent && same(option.params, wanted.params));
 
 /**
@@ -106,11 +139,12 @@ export function branch(compiled: Compiled, log: readonly GameEvent[], seq: numbe
   if (steps.choose) {
     const decision = match.advance();
     const index = decision ? indexOfOption(decision, steps.choose) : -1;
-    if (!decision || index < 0) throw new RuleError(`${steps.choose.intent} with these params is not a legal option at entry ${seq}`);
+    if (!decision || index < 0) throw new RuleError('no-option', `${steps.choose.intent} with these params is not a legal option at entry ${seq}`);
     // Choosing what the parent chose, with nothing else changed, leaves the seat's stream where the parent left it.
     const parent = log[seq];
-    const again = parent.t === 'intent' && parent.seat === decision.seat && parent.intent === steps.choose.intent && same(parent.params, steps.choose.params);
-    match.submit(index, again && !steps.author ? parent.rng : undefined);
+    const again = parent.t === 'intent' && parent.seat === decision.seat && parent.agent === decision.agent
+      && made(decision.options[index], parent.params, parent.intent) && same(rangesOf(decision.options[index], parent.params), steps.choose.values ?? {});
+    match.submit(index, steps.choose.values, again && !steps.author ? parent.rng : undefined);
   }
   return finish(compiled, match, seats, kept, decisionsIn(match.log));
 }

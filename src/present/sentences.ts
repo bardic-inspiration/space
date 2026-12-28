@@ -3,7 +3,7 @@
 // them. An entity renders as its instrument does, a value written to a
 // `cards` binding as its faces, and a cell as `(x, y)`.
 
-import type { GameEvent, Registry, State, Value, ValueType } from '../core.ts';
+import { cellKey, showCell, type GameEvent, type Registry, type State, type Value, type ValueType } from '../core.ts';
 import { descendantSignal, type LogTree } from '../log/tree.ts';
 import type { Presentation } from './presentation.ts';
 import { plain, readPath, type Part, type Typed } from './template.ts';
@@ -50,8 +50,11 @@ function describe(entry: GameEvent, registry: Registry, before: State, after: St
       return out('set', `${kind}.${entry.field}`);
     }
     case 'global': {
-      const type = registry.globals.get(entry.field)?.type;
-      Object.assign(scope, { field: { value: entry.field }, value: { value: entry.value, type }, was: { value: before.game[entry.field], type } });
+      const declared = registry.globals.get(entry.field)?.type;
+      const type = entry.key === undefined ? declared : declared?.k === 'map' ? declared.val : undefined;
+      const held = before.game[entry.field];
+      const was = entry.key === undefined ? held : (held as Record<string, Value> | undefined)?.[entry.key];
+      Object.assign(scope, { field: { value: entry.field }, key: { value: entry.key ?? null }, value: { value: entry.value, type }, was: { value: was, type } });
       return out('global', entry.field);
     }
     case 'create':
@@ -71,12 +74,16 @@ function describe(entry: GameEvent, registry: Registry, before: State, after: St
     }
     case 'ground': {
       const type = registry.cellLayers.get(entry.layer)?.type;
-      const key = `${entry.at.x},${entry.at.y}`;
-      Object.assign(scope, { at: { value: entry.at, type: { k: 'cell' } }, layer: { value: entry.layer }, value: { value: entry.value, type }, was: { value: before.ground?.[key]?.[entry.layer], type } });
+      Object.assign(scope, { at: { value: entry.at, type: { k: 'cell' } }, layer: { value: entry.layer }, value: { value: entry.value, type }, was: { value: before.ground[cellKey(entry.at)]?.[entry.layer], type } });
       return out('ground', entry.layer);
     }
     case 'roll':
       Object.assign(scope, { n: { value: entry.n }, d: { value: entry.d }, values: { value: entry.values }, total: { value: entry.values.reduce((sum, value) => sum + value, 0) } });
+      return out();
+    case 'observe':
+    case 'withdraw':
+    case 'memory':
+      Object.assign(scope, { agent: { value: entry.agent, type: ref((before.entities[entry.agent] ?? after.entities[entry.agent])?.kind ?? '') }, report: { value: entry.report }, key: { value: entry.key ?? null } });
       return out();
     case 'end':
       Object.assign(scope, { outcome: { value: entry.outcome } });
@@ -136,7 +143,7 @@ function written(described: Described, ctx: SentenceContext, value: Value | unde
   if (group === 'set' && scope.key.value === null) {
     return ctx.presentation.inlineValue({ kind: String(scope.kind.value), field: String(scope.field.value), entity: String(scope.id.value) }, value, described.state);
   }
-  return group === 'global' ? ctx.presentation.inlineValue({ global: String(scope.field.value) }, value, described.state) : null;
+  return group === 'global' && scope.key.value === null ? ctx.presentation.inlineValue({ global: String(scope.field.value) }, value, described.state) : null;
 }
 
 const pairs = (values: Record<string, Value>, holder: string, described: Described, ctx: SentenceContext): InlineNode[] =>
@@ -150,16 +157,19 @@ function generic(entry: GameEvent, described: Described, ctx: SentenceContext): 
   };
   switch (entry.t) {
     case 'seed': return [`seed ${entry.seed}`];
-    case 'global': return [`set game.${entry.field} `, ...value()];
+    case 'global': return [`set game.${entry.field}${entry.key === undefined ? '' : `.${entry.key}`} `, ...value()];
     case 'create': return ['create ', ...show(described.scope.id, described, ctx), ` (${entry.kind})`];
     case 'set': return [`set ${entry.id}.${entry.field}${entry.key === undefined ? '' : `.${entry.key}`} `, ...value()];
     case 'destroy': return ['destroy ', ...show(described.scope.id, described, ctx)];
-    case 'ground': return [`ground (${entry.at.x}, ${entry.at.y}) ${entry.layer} ${plain(entry.value)}`];
+    case 'ground': return [`ground ${showCell(entry.at)} ${entry.layer} ${plain(entry.value)}`];
     case 'link': case 'unlink':
       return [`${entry.t} ${entry.rel} `, ...show(described.scope.from, described, ctx), ' → ', ...show(described.scope.to, described, ctx)];
     case 'roll': return [`roll ${entry.n}d${entry.d}: ${entry.values.join(' + ')}${entry.values.length > 1 ? ` = ${described.scope.total.value}` : ''}`];
     case 'intent': return [`${entry.seat}: ${entry.intent}`, ...pairs(entry.params, 'params', described, ctx)];
     case 'signal': return [entry.name, ...pairs(entry.args, 'args', described, ctx)];
+    // What an agent is told, by the names the log gives it.
+    case 'observe': case 'withdraw': case 'memory':
+      return [`${entry.t === 'memory' ? entry.op : entry.t} `, ...show(described.scope.agent, described, ctx), ` ${entry.report}${entry.key === undefined ? '' : ` ${entry.key}`}`];
     case 'end': return ['end:', ...Object.entries(entry.outcome).map(([name, held]) => ` ${name} ${plain(held)}`)];
   }
 }

@@ -10,7 +10,7 @@ import {
 } from '../analyze/batches.ts';
 import { compileMetrics, type BatchRecord, type CompiledMetrics, type MetricsDoc } from '../analyze/metrics.ts';
 import type { BoardPointer, Mark } from '../board/board.ts';
-import { CORE_COMMIT, CompileError, apply, emptyState, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State } from '../core.ts';
+import { CORE_COMMIT, CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State } from '../core.ts';
 import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, type Run } from '../engine/client.ts';
 import { compileInput, variantHash, type Compiled } from '../engine/input.ts';
 import type { DecisionInfo, ForkSteps } from '../engine/session.ts';
@@ -88,7 +88,7 @@ export interface StudioState {
   /** True when the last cursor move was one event of playback: the board animates it. */
   animate: boolean;
   running: boolean;
-  selection: { entity?: string; cell?: { x: number; y: number } } | null;
+  selection: { entity?: string; cell?: Cell } | null;
   decision: { seq: number; info: DecisionInfo | null; error?: string } | null;
   overlay: HostCall[] | null;
   /** A fork being put together at the decision the cursor stands at. */
@@ -113,11 +113,51 @@ export interface StudioState {
 type Listener = () => void;
 
 const initial: StudioState = {
-  project: null, opening: true, error: null, notice: null, theme: 'light', mode: 'run', panel: null, ruleset: '', variant: '', look: 'default', seed: '1',
-  resolved: null, hash: null, compiled: null, presentation: null, issues: [], metrics: null, metricsHash: '',
-  match: null, branch: null, focus: 'match', cursor: 0, playing: false, speed: 8, animate: false, running: false, selection: null, decision: null, overlay: null,
-  draft: {}, refereeTool: null, tilt: false, preview: null, marks: [], hiddenLayers: [], replayEffects: true, hover: null,
-  batches: [], progress: null, selectedBatches: [], heat: null, revision: 0,
+  project: null,
+  opening: true,
+  error: null,
+  notice: null,
+  theme: 'light',
+  mode: 'run',
+  panel: null,
+  ruleset: '',
+  variant: '',
+  look: 'default',
+  seed: '1',
+  resolved: null,
+  hash: null,
+  compiled: null,
+  presentation: null,
+  issues: [],
+  metrics: null,
+  metricsHash: '',
+  // Run
+  match: null,
+  branch: null,
+  focus: 'match',
+  cursor: 0,
+  playing: false,
+  speed: 8,
+  animate: false,
+  running: false,
+  selection: null,
+  decision: null,
+  overlay: null,
+  draft: {},
+  refereeTool: null,
+  tilt: false,
+  preview: null,
+  marks: [],
+  hiddenLayers: [],
+  replayEffects: true,
+  hover: null,
+  // Analyze
+  batches: [],
+  progress: null,
+  selectedBatches: [],
+  heat: null,
+  // Build
+  revision: 0,
 };
 
 export class Studio {
@@ -183,7 +223,7 @@ export class Studio {
   }
 
   openExamples(): Promise<void> {
-    return this.open(exampleFiles(), { ruleset: 'dnd-5e-2024-slice', variant: 'citadel' });
+    return this.open(exampleFiles(), { ruleset: 'pathfinder-2e-slice', variant: 'citadel' });
   }
 
   /** Asks for a folder with the File System Access API (S4). */
@@ -457,7 +497,7 @@ export class Studio {
     }, 60);
   }
 
-  selectEntity(entity: string | undefined, cell?: { x: number; y: number }): void {
+  selectEntity(entity: string | undefined, cell?: Cell): void {
     const selection = entity || cell ? { entity, cell } : null;
     this.set({ selection, ...(selection && this.state.mode === 'run' ? { panel: 'inspect' } : {}) });
   }
@@ -469,12 +509,13 @@ export class Studio {
   }
 
   /** A referee's ground change at the decision the cursor stands at, added to the fork being put together. */
-  paintGround(cell: { x: number; y: number }): void {
+  paintGround(cell: Cell): void {
     const tool = this.state.refereeTool;
     const seat = this.refereeSeat();
     if (!tool || !seat) return;
+    const at = cell.z === undefined ? [cell.x, cell.y] : [cell.x, cell.y, cell.z];
     const changes = [...(this.state.draft.author?.changes ?? []).filter((change) => !('ground' in change && change.ground.layer === tool.layer
-      && JSON.stringify(change.ground.at) === JSON.stringify([cell.x, cell.y]))), { ground: { at: [cell.x, cell.y] as [number, number], layer: tool.layer, value: tool.value } }];
+      && JSON.stringify(change.ground.at) === JSON.stringify(at))), { ground: { at, layer: tool.layer, value: tool.value } }];
     this.set({ draft: { ...this.state.draft, author: { seat, changes } } });
   }
 

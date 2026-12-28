@@ -101,7 +101,7 @@ const schemas = {
         anyOf: [
           closed({ author: closed({ seat: text, changes: { type: 'array', items: { type: 'object' } } }, ['seat', 'changes']) }, ['author']),
           closed({ bind: record(text) }, ['bind']),
-          closed({ choose: closed({ intent: text, params: { type: 'object' } }, ['intent', 'params']) }, ['choose']),
+          closed({ choose: closed({ intent: text, params: { type: 'object' }, values: record({ type: 'number' }) }, ['intent', 'params']) }, ['choose']),
         ],
       },
     },

@@ -1,7 +1,7 @@
 // What tokens, chips and cards share: the kind they are `of`, where they lie
 // (`at`), their `color`, and `dim`.
 
-import type { Value } from '../core.ts';
+import type { Cell, Value } from '../core.ts';
 import { reader } from '../present/reader.ts';
 import { fill, parseTemplate, type Part, type Typed } from '../present/template.ts';
 import type { BoardPoint, CheckContext, Frame, InstrumentDoc, Reader } from '../present/types.ts';
@@ -56,7 +56,7 @@ export function fieldScope(bound: Bound, frame: Frame, id: string | undefined): 
 export function pointOf(bound: Common, frame: Frame, id: string | undefined): BoardPoint | null {
   if (!bound.at) return null;
   if ('cell' in bound.at) {
-    const cell = bound.at.cell(frame.state, id) as { x: number; y: number } | null;
+    const cell = bound.at.cell(frame.state, id) as Cell | null;
     return cell ? frame.locate({ cell }) : null;
   }
   return frame.locate({ place: fill(bound.at.place, fieldScope(bound, frame, id), frame.registry, frame.state), offset: bound.at.offset });

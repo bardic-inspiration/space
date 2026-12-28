@@ -3,15 +3,15 @@
 // parent's, and checked against `logHash`.
 
 import { stringify } from 'yaml';
-import type { Authored, GameEvent, MatchRecord, Value } from '../core.ts';
-import type { ForkSteps } from '../engine/session.ts';
+import type { Authored, GameEvent, MatchRecord } from '../core.ts';
+import type { Choice, ForkSteps } from '../engine/session.ts';
 import type { Project } from './project.ts';
 import { STUDIO_FORMAT } from './schemas.ts';
 
 export type ForkStep =
   | { author: { seat: string; changes: Authored[] } }
   | { bind: Record<string, string> }
-  | { choose: { intent: string; params: Record<string, Value> } };
+  | { choose: Choice };
 
 export interface ForkDoc {
   format: number;

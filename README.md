@@ -21,13 +21,6 @@ npm run dev
 The studio opens on bundled examples from core. Opening a project folder on
 disk requires desktop Chromium.
 
-Core is a git dependency that the lockfile names over ssh. Without ssh access
-to GitHub, rewrite it to https before installing:
-
-```bash
-git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
-```
-
 ## Documentation
 
 - [`docs/`](docs/README.md) — what the studio does, and how it is tested.
@@ -37,6 +30,15 @@ git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
 
 ## License
 
-[MIT](LICENSE). The bundled 5e examples come with core and include material
-from the System Reference Document 5.2 by Wizards of the Coast LLC, licensed
-under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
+[MIT](LICENSE), except for two of the rulesets that come with core and the
+examples made from them:
+
+- **D&D 5e** includes material from the System Reference Document 5.2.1 by
+  Wizards of the Coast LLC, licensed under
+  [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/legalcode).
+- **The Pathfinder 2e slice** is under the ORC License, located at the Library
+  of Congress at TX 9-307-067 and online at
+  [paizo.com/orclicense](https://paizo.com/orclicense).
+
+[Core's `NOTICE.md`](https://github.com/bardic-inspiration/core/blob/d9de106239b048b525c7217ceea5d114017ab8b7/NOTICE.md)
+has both notices in full. The built site carries it, linked from the match menu.

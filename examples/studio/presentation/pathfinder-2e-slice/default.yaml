@@ -1,0 +1,38 @@
+# How the Pathfinder slice looks: rock and rough ground, a counter for each
+# creature in its side's color, and its Hit Points. None of this reaches a run.
+format: 1
+presentation: { ruleset: pathfinder-2e-slice, title: Tabletop }
+
+instruments:
+  ground:
+    form: map
+    layers:
+      terrain:
+        values:
+          difficult: { color: "#b9a46a", pattern: hatch }
+          rock: { color: "#5c5c5c", raise: 0.6 }
+  creature:
+    form: token
+    of: creature
+    at: "self.pos"
+    label: "{name}"
+    icons:
+      Fighter: sword
+      Cleric: cross
+      Goblin Warrior: goblin
+    color: { by: side }
+    dim: "self.defeated"
+
+tracked:
+  creature:
+    default:
+      - { label: HP, value: self.hp, max: self.hpFull, display: bar }
+
+colors:
+  side: { goblins: "#b5483a", heroes: "#3a6fb5" }
+
+outcome: winner
+
+sections:
+  - { on: { global: round }, title: "Round {value}" }
+  - { on: { signal: turn.start }, title: "{args.actor.name}'s turn" }

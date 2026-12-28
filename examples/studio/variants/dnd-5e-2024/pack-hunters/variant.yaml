@@ -2,6 +2,6 @@
 # bite, with no thought for the pack.
 format: 1
 variant: { id: pack-hunters, title: Pack as hunters, notes: "The pack seat plays `hunter` instead of `packHunter`." }
-ruleset: dnd-5e-2024-slice
+ruleset: dnd-5e-2024
 scenario: pack-ambush
 bind: { pack: hunter }

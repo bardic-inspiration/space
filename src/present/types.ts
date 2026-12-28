@@ -1,7 +1,7 @@
 // The presentation file (spec 7): how a ruleset looks and reads. Every part
 // is optional (S10), and none of it ever reaches a run (S20).
 
-import type { Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
+import type { Cell, Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
 import type { Issue } from '../engine/protocol.ts';
 
 export type Expr = string | number | boolean;
@@ -89,7 +89,7 @@ export interface BoardPoint {
 }
 
 /** Where a component lies, before the container says where that is. */
-export type Where = { cell: { x: number; y: number } } | { place: string; offset: [number, number] };
+export type Where = { cell: Cell } | { place: string; offset: [number, number] };
 
 /** Inline markup for a log row: text, or an element with a class the stylesheet knows. Forms build these. */
 export type InlineNode = string | { class: string; style?: Record<string, string>; title?: string; children?: InlineNode[] };

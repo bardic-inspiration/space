@@ -4,7 +4,7 @@
 // folder. Nothing outside `studio/` is ever written (S6).
 
 import { LineCounter, isMap, isScalar, isSeq, parse, parseDocument, stringify, type Document, type Node } from 'yaml';
-import { CORE_COMMIT } from '../core.ts';
+import { CORE_COMMIT, authorAt, listedModules, mergeLayers, type LayerInput, type Ownership } from '../core.ts';
 import type { RunInput } from '../engine/input.ts';
 import type { Issue } from '../engine/protocol.ts';
 import { guard, type ProjectFiles } from './files.ts';
@@ -37,7 +37,7 @@ export interface VariantInfo {
   title: string;
   ruleset: string;
   scenario: string;
-  /** True for the implicit variant of a scenario: the scenario as written, with the default behaviors. */
+  /** True for the implicit variant of a scenario: the scenario as written, with every behavior set that applies. */
   base: boolean;
   doc: VariantDoc;
 }
@@ -46,8 +46,10 @@ export interface VariantInfo {
 export interface Sources {
   kit: string;
   ruleset: string;
+  modules: string[];
   extensions: string[];
   behaviors: string[];
+  content: string[];
   scenario: string;
   maps: Record<string, string>;
   /** The variant's own file; absent for a base variant. */
@@ -64,6 +66,10 @@ export interface Resolved {
 
 /** The id of a scenario's base variant. */
 export const baseId = (scenario: string): string => `@${scenario}`;
+
+/** The folders of a ruleset's documents beside `ruleset.yaml`. */
+const FOLDERS = ['modules', 'extensions', 'behaviors', 'content', 'maps', 'scenarios'] as const;
+type Folder = (typeof FOLDERS)[number];
 const idOf = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.yaml$/, '');
 
 export class Project {
@@ -199,16 +205,21 @@ export class Project {
     return shadow && this.has(shadow) ? shadow : `rulesets/${ruleset}/${rel}`;
   }
 
-  /** The ids of the documents in one of a ruleset's folders, as a variant sees them: the base's and its own. */
-  ids(ruleset: string, variant: string | undefined, folder: 'extensions' | 'behaviors' | 'maps' | 'scenarios'): string[] {
+  /** The ids of the documents in one of a ruleset's folders, as a variant sees them: the base's and its own, in the order of their file names. */
+  ids(ruleset: string, variant: string | undefined, folder: Folder): string[] {
     const own = variant && !variant.startsWith('@') ? this.under(`${this.variantDir(ruleset, variant)}/files/${folder}`) : [];
-    return [...new Set([...this.under(`rulesets/${ruleset}/${folder}`), ...own].filter((path) => path.endsWith('.yaml')).map(idOf))].sort();
+    return [...new Set([...this.under(`rulesets/${ruleset}/${folder}`), ...own].filter((path) => path.endsWith('.yaml')).map((path) => path.slice(path.lastIndexOf('/') + 1)))].sort().map(idOf);
+  }
+
+  /** A ruleset's behavior sets in the order they are merged when a variant lists none: `default`, then the rest by name. */
+  behaviorSets(ruleset: string, variant: string | undefined): string[] {
+    const sets = this.ids(ruleset, variant, 'behaviors');
+    return [...sets.filter((set) => set === 'default'), ...sets.filter((set) => set !== 'default')];
   }
 
   /** Every document a variant is made of, as paths under the ruleset's folder. */
   documents(ruleset: string, variant: string | undefined): string[] {
-    const folders = ['extensions', 'behaviors', 'maps', 'scenarios'] as const;
-    return ['ruleset.yaml', ...folders.flatMap((folder) => this.ids(ruleset, variant, folder).map((id) => `${folder}/${id}.yaml`))];
+    return ['ruleset.yaml', ...FOLDERS.flatMap((folder) => this.ids(ruleset, variant, folder).map((id) => `${folder}/${id}.yaml`))];
   }
 
   variants(ruleset: string): VariantInfo[] {
@@ -250,8 +261,20 @@ export class Project {
     const doc = variant.doc;
     const kit = read('kit', 'the pattern kit');
     const rules = read('ruleset.yaml', 'the ruleset');
+    // Only the modules the ruleset lists: core says of one it lists and the folder lacks that it was not given.
+    const held = Object.fromEntries(this.ids(ruleset, id, 'modules').map((module) => [module, module]));
+    const modules = (listedModules(rules.doc, held) as string[]).map((module) => read(`modules/${module}.yaml`, `the module "${module}"`));
     const extensions = (doc.extensions ?? []).map((extension) => read(`extensions/${extension}.yaml`, `the extension "${extension}"`));
-    const behaviors = (doc.behaviors ?? ['default']).map((set) => read(`behaviors/${set}.yaml`, `the behavior set "${set}"`));
+    const loaded = new Set(extensions.map((file) => (file.doc as { extension?: { id?: string } } | undefined)?.extension?.id));
+    // A document that needs an extension is used when the variant has all it needs.
+    const applies = (file: { doc: unknown }) => {
+      const needs = (file.doc as { extensions?: unknown } | null | undefined)?.extensions;
+      return !Array.isArray(needs) || needs.every((extension) => loaded.has(extension));
+    };
+    const behaviors = doc.behaviors
+      ? doc.behaviors.map((set) => read(`behaviors/${set}.yaml`, `the behavior set "${set}"`))
+      : this.behaviorSets(ruleset, id).map((set) => read(`behaviors/${set}.yaml`, `the behavior set "${set}"`)).filter(applies);
+    const content = this.ids(ruleset, id, 'content').map((file) => read(`content/${file}.yaml`, `the content "${file}"`)).filter(applies);
     const scenarioFile = read(`scenarios/${doc.scenario}.yaml`, `the scenario "${doc.scenario}"`);
     const maps: Record<string, unknown> = {};
     const mapFiles: Record<string, string> = {};
@@ -273,11 +296,13 @@ export class Project {
     return {
       variant,
       input: {
-        kit: kit.doc, ruleset: rules.doc, extensions: extensions.map((file) => file.doc), behaviors: behaviors.map((file) => file.doc),
+        kit: kit.doc, ruleset: rules.doc, modules: modules.map((file) => file.doc), extensions: extensions.map((file) => file.doc),
+        behaviors: behaviors.map((file) => file.doc), content: content.map((file) => file.doc),
         scenario, maps, bind: { ...doc.bind },
       },
       sources: {
-        kit: kit.path, ruleset: rules.path, extensions: extensions.map((file) => file.path), behaviors: behaviors.map((file) => file.path),
+        kit: kit.path, ruleset: rules.path, modules: modules.map((file) => file.path), extensions: extensions.map((file) => file.path),
+        behaviors: behaviors.map((file) => file.path), content: content.map((file) => file.path),
         scenario: scenarioFile.path, maps: mapFiles, variant: variantFile,
       },
       issues,
@@ -296,22 +321,45 @@ export class Project {
   /** Maps each of core's issue paths to a file and a line: `scenario.entities.3.fields.pos` to the scenario's file, and so on. */
   locate(resolved: Resolved, found: Issue[]): FileIssue[] {
     const { sources, variant } = resolved;
+    /** The last of some files to hold a path: the one that wrote what is there. */
+    const writer = (files: string[], path: string[]) => [...files].reverse().find((file) => hasNode(this.texts.get(file) ?? '', path));
+    let merged: Ownership | null | undefined;
+    const ownership = () => (merged === undefined ? merged = ownershipOf(resolved) : merged);
     return found.map((issue) => {
       const [head, ...rest] = issue.path.split('.');
       switch (head) {
         case 'kit': return this.place(sources.kit, rest, issue);
-        case 'ruleset': return this.place(sources.ruleset, rest, issue);
+        case 'ruleset': {
+          // Core names what is wrong in the rules as merged. A module or an extension may have written it.
+          const said = sources.modules.length > 0 ? inModule(resolved, ownership(), rest) : null;
+          if (said) return this.place(sources.modules[said.module], said.path, issue);
+          return this.place(hasNode(this.texts.get(sources.ruleset) ?? '', rest) ? sources.ruleset : writer(sources.extensions, rest) ?? sources.ruleset, rest, issue);
+        }
+        case 'modules': {
+          // Its structure is refused by index (`modules.0...`), and anything later by the module's id.
+          const index = /^\d+$/.test(rest[0] ?? '') ? Number(rest[0]) : idsOf(resolved).indexOf(rest[0]);
+          return this.place(sources.modules[index] ?? sources.ruleset, rest.slice(1), issue);
+        }
+        case 'content': return this.place(sources.content[Number(rest[0])] ?? sources.scenario, rest.slice(1), issue);
+        // What the behavior sets share: the last set to write it is the one in use.
+        case 'helpers': case 'considerations': case 'precedents': case 'actors':
+          return this.place(writer(sources.behaviors, [head, ...rest]) ?? writer(sources.behaviors, [head, ...rest.slice(0, 1)]) ?? sources.behaviors[0] ?? sources.ruleset, [head, ...rest], issue);
         case 'extensions': return this.place(sources.extensions[Number(rest[0])] ?? sources.ruleset, rest.slice(1), issue);
         case 'behaviors': {
           // Structure is refused by set (`behaviors.0...`); a score or goal by name, and the last set that wrote it is the one to show.
           if (/^\d+$/.test(rest[0] ?? '')) return this.place(sources.behaviors[Number(rest[0])] ?? sources.ruleset, rest.slice(1), issue);
           const path = ['behaviors', ...rest];
-          const wrote = [...sources.behaviors].reverse().find((file) => hasNode(this.texts.get(file) ?? '', path))
-            ?? [...sources.behaviors].reverse().find((file) => hasNode(this.texts.get(file) ?? '', path.slice(0, 2)));
+          const wrote = writer(sources.behaviors, path) ?? writer(sources.behaviors, path.slice(0, 2));
           return this.place(wrote ?? sources.behaviors[0] ?? sources.ruleset, path, issue);
         }
         case 'scenario': {
           if (rest[0] === 'map' && variant.doc.map !== undefined && sources.variant) return this.place(sources.variant, ['map'], issue);
+          // An entry the scenario reaches, refused where it is placed.
+          if (rest[0] === 'content') {
+            const entry = ['entries', ...rest.slice(1)];
+            const file = writer(sources.content, entry.slice(0, 2));
+            if (file) return this.place(file, entry, issue);
+          }
           // A failed kind check names the entity by id, not by its place in the list.
           if (rest[0] === 'entities' && rest[1] !== undefined && !/^\d+$/.test(rest[1])) {
             const entities = (this.doc<{ entities?: { id?: string }[] }>(sources.scenario)?.entities ?? []);
@@ -376,6 +424,42 @@ export class Project {
     if (id.startsWith('@')) throw new Error('a base variant is read-only: make a variant first');
     this.write(`${this.variantDir(ruleset, id)}/files/${rel}`, text);
   }
+}
+
+// ── Modules ───────────────────────────────────────────────────────────────
+
+const idsOf = (resolved: Resolved): (string | undefined)[] =>
+  resolved.input.modules.map((doc) => (doc as { module?: { id?: string } } | null | undefined)?.module?.id);
+
+/** Which module wrote what, once the rules are merged; null when they do not merge. */
+function ownershipOf({ input }: Resolved): Ownership | null {
+  return mergeLayers({ kit: input.kit, base: input.ruleset, modules: input.modules, extensions: input.extensions } as LayerInput, [])?.ownership ?? null;
+}
+
+/**
+ * The module that wrote what is at a path of the merged rules, and the path in
+ * its own document. Core joins the lists that several documents add to, and
+ * puts what a document's patterns add before its own, so an item's place in
+ * such a list is counted from the end of what its author wrote.
+ */
+function inModule(resolved: Resolved, ownership: Ownership | null, path: string[]): { module: number; path: string[] } | null {
+  if (!ownership) return null;
+  const module = idsOf(resolved).indexOf(authorAt(ownership, path.join('.')) || undefined);
+  if (module < 0) return null;
+  const own = [...path];
+  for (let i = 1; i < path.length; i++) {
+    const list = path.slice(0, i).join('.');
+    if (!/^\d+$/.test(path[i]) || !ownership.authors.has(`${list}.${path[i]}`)) continue;
+    const author = ownership.authors.get(`${list}.${path[i]}`);
+    const theirs: number[] = [];
+    for (let at = 0; ownership.authors.has(`${list}.${at}`); at++) if (ownership.authors.get(`${list}.${at}`) === author) theirs.push(at);
+    const written = path.slice(0, i).reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], resolved.input.modules[module]);
+    const index = theirs.indexOf(Number(path[i])) - theirs.length + (Array.isArray(written) ? written.length : 0);
+    // What a pattern added has no line of its own: the `uses` that brought it in is the nearest there is.
+    if (index < 0) return { module, path: ['uses'] };
+    own[i] = String(index);
+  }
+  return { module, path: own };
 }
 
 // ── YAML nodes ────────────────────────────────────────────────────────────

@@ -1,14 +1,29 @@
 // The debug overlay's drawing (spec 8.1): the host calls behind a candidate,
-// a gate or a param's domain, laid on the board. `cellsWithin` is a filled
-// range, `neighbors` marked cells, `lineOfSight` a ray that is green when
-// clear and red when broken, `distance` a labelled line, `cellAt` and
-// `inBounds` a marked cell.
+// a gate or a param's domain, laid on the board. `cellsInRange` is a filled
+// range, `adjacent` marked cells, `lineOfSight` a ray that is green when
+// clear and red when broken, `distance` a labelled line. The host answers
+// about the grid alone, so what blocks is laid over its answer here, as core
+// lays it over them.
 
 import * as THREE from 'three';
-import type { HostCall, Point, SpaceMap } from '../core.ts';
+import { cellKey, neighborsOf, showCell, type HostCall, type Point, type SpaceMap } from '../core.ts';
 import type { BoardKit } from '../forms/form.ts';
 
 const HEIGHT = 0.09;
+
+/**
+ * What core made of a call for cells: those a rule was given, and of the open
+ * ones those it was not, which a closed corner cuts off.
+ */
+export function cellsOf(call: HostCall, map: SpaceMap): { given: Point[]; cut: Point[] } {
+  const blocked = new Set(map.blocksMove.map(cellKey));
+  const open = (call.result as Point[]).filter((cell) => !blocked.has(cellKey(cell)));
+  if (call.fn !== 'adjacent') return { given: open, cut: [] };
+  const given = neighborsOf({
+    host: { adjacent: () => call.result as Point[] }, corners: map.corners, blocksMove: (cell: Point) => blocked.has(cellKey(cell)),
+  } as unknown as Parameters<typeof neighborsOf>[0], call.args[0] as Point);
+  return { given, cut: open.filter((cell) => !given.includes(cell)) };
+}
 
 export function drawOverlay(group: THREE.Group, calls: HostCall[], map: SpaceMap, kit: BoardKit): void {
   const theme = kit.theme();
@@ -56,28 +71,19 @@ export function drawOverlay(group: THREE.Group, calls: HostCall[], map: SpaceMap
       group.add(label);
     }
   };
-  const onMap = (cell: Point) => cell.x >= 0 && cell.y >= 0 && cell.x < map.width && cell.y < map.height;
-  const blocked = new Set(map.blocksMove.map((cell) => `${cell.x},${cell.y}`));
 
   for (const call of calls) {
     const [a, b] = call.args as [Point, Point | number];
     switch (call.fn) {
-      case 'cellsWithin':
-        for (const cell of call.result as Point[]) flat(cell, theme.accent, 0.22);
+      case 'cellsInRange':
+        for (const cell of cellsOf(call, map).given) flat(cell, theme.accent, 0.22);
         frame(a, theme.accent);
         break;
-      case 'neighbors': {
-        const found = call.result as Point[];
-        for (const cell of found) flat(cell, theme.good, 0.4, 0.18);
+      case 'adjacent': {
+        const { given, cut } = cellsOf(call, map);
+        for (const cell of given) flat(cell, theme.good, 0.4, 0.18);
+        for (const cell of cut) cross(cell, theme.bad);
         frame(a, theme.accent);
-        // An adjacent cell that is open and yet left out: a diagonal a closed corner removes.
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            const cell = { x: a.x + dx, y: a.y + dy };
-            const adjacent = (dx !== 0 || dy !== 0) && (map.adjacency === 8 || dx === 0 || dy === 0);
-            if (adjacent && onMap(cell) && !blocked.has(`${cell.x},${cell.y}`) && !found.some((other) => other.x === cell.x && other.y === cell.y)) cross(cell, theme.bad);
-          }
-        }
         break;
       }
       case 'lineOfSight':
@@ -86,20 +92,13 @@ export function drawOverlay(group: THREE.Group, calls: HostCall[], map: SpaceMap
       case 'distance':
         line(a, b as Point, theme.muted, String(call.result));
         break;
-      case 'inBounds':
-        frame(a, call.result ? theme.good : theme.bad);
-        if (!call.result) cross(a, theme.bad);
-        break;
-      case 'cellAt':
-        frame(a, theme.accent);
-        break;
     }
   }
 }
 
 /** A host call in words, for the overlay's list. */
 export function describeCall(call: HostCall): string {
-  const show = (value: Point | number) => (typeof value === 'number' ? String(value) : `(${value.x}, ${value.y})`);
-  const result = Array.isArray(call.result) ? `${call.result.length} cells` : typeof call.result === 'object' ? JSON.stringify(call.result) : String(call.result);
+  const show = (value: Point | number) => (typeof value === 'number' ? String(value) : showCell(value));
+  const result = Array.isArray(call.result) ? `${call.result.length} cells` : String(call.result);
   return `${call.fn}(${call.args.map(show).join(', ')}) → ${result}`;
 }

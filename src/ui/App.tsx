@@ -73,6 +73,7 @@ function MatchMenu() {
           <button onClick={() => void studio.openFolder()} title="Open a project folder (desktop Chromium)"><Icon name="folder" size={15} /> Open folder</button>
           <button onClick={() => void studio.openExamples()}>Examples</button>
         </div>
+        <p className="hint"><a href="./NOTICE.md" target="_blank" rel="noreferrer">Notices for the bundled rulesets</a></p>
       </div>
     </details>
   );
