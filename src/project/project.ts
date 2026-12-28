@@ -472,6 +472,9 @@ function authorOf(resolved: Resolved, ownership: Ownership | null, path: string[
   const { modules, extensions } = resolved.input;
   const author = authorAt(ownership, path.join('.'));
   const module = author === '' ? -1 : idsOf(resolved).indexOf(author);
+  // Core names an entry of a menu by its list alone. Which document wrote it
+  // is then unknown, and the ruleset's list is the one to show.
+  if (idsOf(resolved).length === 0 && Array.isArray(at(resolved.input.ruleset, path))) return null;
   const writers: Said[] = module >= 0 ? [{ from: 'modules', index: module, path }]
     : [...extensions.map((_doc, index): Said => ({ from: 'extensions', index, path })).reverse(), { from: 'ruleset', index: 0, path }];
   // The nearest thing above the path that has an author of its own.

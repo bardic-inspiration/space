@@ -51,6 +51,18 @@ describe('a raise in hold \'em', async () => {
     expect(branch(compiled, parent.log, seq, { choose: choiceOf(info, index) }, parent.snapshots).record.logHash).toBe(parent.record.logHash);
   });
 
+  test('to another amount than the parent\'s does not reuse the parent\'s random stream', () => {
+    // A seat whose choice here drew from its stream, so the log says where that left it.
+    const seq = decisionsOf(parent.log).find((at) => { const entry = parent.log[at] as Extract<GameEvent, { t: 'intent' }>; return entry.intent === 'raise' && entry.rng !== undefined; })!;
+    const { info, index } = raises(seq);
+    const [[name, range]] = Object.entries(info.options[index].ranges!);
+    const was = (parent.log[seq] as Extract<GameEvent, { t: 'intent' }>).params[name] as number;
+    const amount = was < range.max ? was + 1 : range.min;
+    const forked = branch(compiled, parent.log, seq, { choose: { ...choiceOf(info, index), values: { [name]: amount } } }, parent.snapshots);
+    expect(forked.log[seq]).toMatchObject({ t: 'intent', intent: 'raise', params: { [name]: amount } });
+    expect((forked.log[seq] as { rng?: number }).rng).toBeUndefined();
+  });
+
   test('that a fork chooses stores the amount in `values`, and regenerates to its logHash', async () => {
     const seq = decisionsOf(parent.log).find((at) => { const { info, index } = raises(at); return index >= 0 && index !== info.chosen; })!;
     const { info, index } = raises(seq);
