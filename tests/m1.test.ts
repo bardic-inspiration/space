@@ -224,6 +224,9 @@ describe('ground that changes, and decisions inside decisions', () => {
     };
     expect(terrainAt(write.seq)).toBe('open');
     expect(terrainAt(write.seq + 1)).toBe('difficult');
+    // At the end it is as the last write to the cell left it.
+    const last = played.log.filter((entry) => entry.t === 'ground' && sameCell(entry.at, write.at)).at(-1) as typeof write;
+    expect(terrainAt(played.log.length)).toBe(last.value);
     expect(terrainAt(write.seq)).toBe('open');
     // Core hands back the same map for the same ground, so the board redraws only when it changes.
     expect(compiled.scenario.mapAt(cache.at(write.seq - 1))).toBe(compiled.scenario.mapAt(cache.at(write.seq)));

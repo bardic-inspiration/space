@@ -40,6 +40,8 @@ const CITADEL_MAP = `studio/variants/${RULESET}/citadel/files/maps/citadel.yaml`
 describe('the map editor', async () => {
   const project = await fresh();
   const base = project.variant(RULESET, 'citadel')!;
+  // The shipped file has no comment beside a symbol, and a repaint must keep one.
+  project.write(CITADEL_MAP, project.text(CITADEL_MAP)!.replace("'/': { terrain: difficult }", "'/': { terrain: difficult }    # rubble: rough ground"));
   project.createVariant(RULESET, 'painted', base);
   const registry = compiledOf(project, RULESET, 'citadel').registry;
   const source = project.text(CITADEL_MAP)!;
@@ -66,6 +68,7 @@ describe('the map editor', async () => {
     // Written as a picture, keeping the file's symbols and its comments.
     expect(text).toContain("  - '#####....##...###.....####'");
     expect(text).toContain('# Two courtyards joined by an open central passage.');
+    expect(text).toContain("'/': { terrain: difficult }    # rubble: rough ground");
     expect(text).not.toContain('cells:');
     const loaded = loadMap(registry, parse(text));
     expect(loaded.places).toEqual({ gate: { x: 12, y: 6 }, camp: { x: 1, y: 9, width: 3, height: 2 } });
