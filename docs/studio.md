@@ -8,8 +8,8 @@ compares batches of matches.
 
 ## Board view
 
-The bundled examples open on The Citadel, a Pack ambush variant with its own
-map. A folder uses its own rulesets and variants. Run gives the board the
+The bundled examples open on The Citadel, a Pathfinder fight on its own map
+([examples](examples.md)). A folder uses its own rulesets and variants. Run gives the board the
 full width until the viewer opens the log or inspector. Selecting a piece or
 cell opens inspection. Stepping to a decision also opens inspection. The timeline
 stays available with either panel open. Build and Analyze keep their tools
@@ -45,7 +45,7 @@ A missing point skips only the geometry that needs it.
 
 | Recorded data | Drawing |
 |---|---|
-| `source`, `from`, `actor` or `attacker` with `target`, `to` or `at` | A line between the two. An intent with a target can also name its acting entity by kind, as in Junkyard's `bot`. A line indicates direction of play and makes no claim about a hit. |
+| `source`, `from`, `actor` or `attacker` with `target`, `to` or `at` | A line between the two. An intent that names no source starts at the agent that decided it. A line indicates direction of play and makes no claim about a hit. |
 | `at` alone | A point. |
 | `trajectory` (ordered cells), or `projectile: true` with both endpoints | A moving marker on the recorded path or straight segment. |
 | `cells`, or consecutive ground writes with the same cause | Fill just those cells through the cursor. |
@@ -56,13 +56,13 @@ A missing point skips only the geometry that needs it.
 
 ## Tracked values and signal overrides
 
-In `studio/presentation/dnd-5e-2024-slice/default.yaml`, this
+In `studio/presentation/dnd-5e-2024/default.yaml`, this
 complete look keeps the default instruments. Reopen the project and choose
 the default look. Remove `effects` to restore the stock line and keep the bar.
 
 ```yaml
 format: 1
-presentation: { ruleset: dnd-5e-2024-slice }
+presentation: { ruleset: dnd-5e-2024 }
 tracked:
   creature:
     default:

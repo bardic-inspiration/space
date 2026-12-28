@@ -1,7 +1,7 @@
 # How the 5e slice looks and reads. None of this reaches a run: it changes
 # no match, no hash and no batch.
 format: 1
-presentation: { ruleset: dnd-5e-2024-slice, title: Tabletop }
+presentation: { ruleset: dnd-5e-2024, title: Tabletop }
 
 instruments:
   ground:
@@ -48,19 +48,18 @@ sections:
 
 sentences:
   intent:
-    attack: { text: "{params.actor} → {params.weapon.name} → {params.target}", then: [attack.hit, attack.miss] }
-    opportunityAttack: { text: "{params.actor} → opportunity, {params.weapon.name} → {params.target}", then: [attack.hit, attack.miss] }
-    move: "{params.actor} moves to {params.to}"
-    dash: "{params.actor} dashes"
-    disengage: "{params.actor} disengages"
-    endTurn: "{params.actor} ends the turn"
-    holdReaction: "{params.actor} holds its reaction"
-    cast: { text: "{params.actor} casts {params.spell.name} at {params.target}", then: [spell.countered] }
-    castAt: { text: "{params.actor} casts {params.spell.name} at {params.at}", then: [spell.countered] }
-    castGround: { text: "{params.actor} casts {params.spell.name} on {params.at}", then: [spell.countered] }
-    castStep: { text: "{params.actor} casts {params.spell.name} to {params.to}", then: [spell.countered] }
-    castWard: "{params.actor} casts {params.spell.name} against a {params.total}"
-    counterspell: "{params.actor} counters with {params.spell.name}"
+    attack: { text: "{agent} → {params.weapon.name} → {params.target}", then: [attack.hit, attack.miss] }
+    opportunityAttack: { text: "{agent} → opportunity, {params.weapon.name} → {params.target}", then: [attack.hit, attack.miss] }
+    move: "{agent} moves to {params.to}"
+    dash: "{agent} dashes"
+    disengage: "{agent} disengages"
+    endTurn: "{agent} ends the turn"
+    holdReaction: "{agent} holds its reaction"
+    cast: { text: "{agent} casts {params.spell.name} at {params.target}", then: [spell.countered] }
+    castAt: { text: "{agent} casts {params.spell.name} at {params.at}", then: [spell.countered] }
+    castStep: { text: "{agent} casts {params.spell.name}", then: [spell.countered] }
+    castWard: "{agent} casts {params.spell.name}"
+    counterspell: "{agent} counters with {params.spell.name}"
   signal:
     turn.start: "{args.actor}'s turn starts"
     turn.end: "{args.actor}'s turn ends"
@@ -70,7 +69,7 @@ sentences:
     hp.gain: "{args.target} gains {args.amount} hp"
     hp.empty: "{args.target} drops"
     save.rolled: "{args.creature} {args.ability} save, DC {args.dc}{args.saved ? ': saved'}"
-    spell.cast: "{args.casting.caster} is casting {args.casting.spell.name}"
+    spell.cast: "{args.caster} is casting {args.spell.name}"
     spell.countered: "countered"
   set:
     creature.hp: "{id} hp {was} → {value}"

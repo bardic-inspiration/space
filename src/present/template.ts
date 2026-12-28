@@ -3,7 +3,7 @@
 // template is given, and `{flag ? 'text'}` writes the text when the value is
 // true. A template is not CEL and computes nothing (S11).
 
-import type { Registry, State, Value, ValueType } from '../core.ts';
+import { isCell, showCell, type Registry, type State, type Value, type ValueType } from '../core.ts';
 
 export type Part = { text: string } | { path: string[]; then?: string };
 
@@ -53,9 +53,8 @@ export function plain(value: Value | undefined): string {
   if (value === undefined || value === null) return '';
   if (Array.isArray(value)) return value.map(plain).join(', ');
   if (typeof value === 'object') {
-    const keys = Object.keys(value);
-    if (keys.length === 2 && 'x' in value && 'y' in value) return `(${value.x}, ${value.y})`;
-    return keys.map((key) => `${key} ${plain((value as Record<string, Value>)[key])}`).join(', ');
+    if (isCell(value)) return showCell(value);
+    return Object.keys(value).map((key) => `${key} ${plain((value as Record<string, Value>)[key])}`).join(', ');
   }
   return String(value);
 }

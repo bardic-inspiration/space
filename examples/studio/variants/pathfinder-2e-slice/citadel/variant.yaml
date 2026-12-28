@@ -1,0 +1,4 @@
+format: 1
+variant: { id: citadel, title: The Citadel }
+ruleset: pathfinder-2e-slice
+scenario: citadel

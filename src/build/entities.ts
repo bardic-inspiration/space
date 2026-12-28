@@ -6,12 +6,23 @@ import type { Scenario } from '../core.ts';
 import { appendItem, removeItem, setKey } from '../project/yamledit.ts';
 import { parse } from 'yaml';
 
-/** Where an entity is in a scenario's `entities` list. An entity with no id of its own is found by the id core gave it. */
+/**
+ * Where an entity is in a scenario's `entities` list, or -1 for one the list
+ * doesn't hold, such as what came with a placed one. An entity with no id of
+ * its own is found by the id core gave it: `wolf#2`, or a shared entry's own.
+ */
 export function entityIndex(scenario: Scenario, id: string): number {
-  return scenario.setup.filter((event) => event.t === 'create').findIndex((event) => event.t === 'create' && event.id === id);
+  const entities = scenario.doc.entities ?? [];
+  const named = entities.findIndex((entity) => entity.id === id);
+  if (named >= 0) return named;
+  const created = scenario.setup.flatMap((event) => (event.t === 'create' ? [event.id] : []));
+  const shared = (from: string | undefined) => from !== undefined && created.includes(from) && !entities.some((entity) => entity.id === from);
+  if (shared(id)) return entities.findIndex((entity) => entity.id === undefined && entity.from === id);
+  const unnamed = entities.flatMap((entity, index) => (entity.id === undefined && !shared(entity.from) ? [index] : []));
+  return unnamed[created.filter((made) => /^[^#]+#\d+$/.test(made)).indexOf(id)] ?? -1;
 }
 
-/** Rewrites one field of an entity: a `cell` field as `[x, y]`, or as a place's name. */
+/** Rewrites one field of an entity: a `cell` field as its coordinates, or as a place's name. */
 export function setField(text: string, index: number, field: string, value: unknown): string {
   const entity = (parse(text) as { entities?: { fields?: unknown }[] }).entities?.[index];
   if (!entity) throw new Error(`the scenario has no entity ${index}`);

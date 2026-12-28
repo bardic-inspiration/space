@@ -2,9 +2,9 @@
 // timeline scrubs it, the log tree and the inspector read the state at it.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { compileExpression, type Candidate, type GameEvent, type HostCall, type Option, type State } from '../core.ts';
+import { cellOf, compileExpression, sameCell, showCell, type Candidate, type Cell, type GameEvent, type HostCall, type Option, type State } from '../core.ts';
 import { describeCall } from '../board/overlay.ts';
-import type { DecisionInfo } from '../engine/session.ts';
+import { choiceOf, type DecisionInfo } from '../engine/session.ts';
 import { flatten, rowOf, type Row } from '../log/tree.ts';
 import { Icon } from './Icon.tsx';
 import { Inline, show } from './Inline.tsx';
@@ -248,17 +248,18 @@ function EntityInspector({ watched, id, state, before }: { watched: Watched; id:
   );
 }
 
-function CellInspector({ watched, cell, state }: { watched: Watched; cell: { x: number; y: number }; state: State }) {
+function CellInspector({ watched, cell, state }: { watched: Watched; cell: Cell; state: State }) {
   const { scenario } = watched.compiled;
   const now = scenario.mapAt(state);
   const document = scenario.map;
   if (!now || !document || now.grid !== 'square') return null;
-  const at = (map: typeof now) => map.cells.find((held) => held.x === cell.x && held.y === cell.y)?.values ?? map.defaults;
+  const shown = cell.z === undefined ? cellOf(now, cell) : cell;
+  const at = (map: typeof now) => map.cells.find((held) => sameCell(held, shown))?.values ?? map.defaults;
   const [held, written] = [at(now), at(document)];
-  const blocked = (list: { x: number; y: number }[]) => list.some((other) => other.x === cell.x && other.y === cell.y);
+  const blocked = (list: Cell[]) => list.some((other) => sameCell(other, shown));
   return (
     <>
-      <h3>Cell ({cell.x}, {cell.y})</h3>
+      <h3>Cell {showCell(shown)}</h3>
       <Fields rows={[
         ...Object.entries(held).map(([layer, value]): [string, string, boolean] => [layer, `${show(value)}${written[layer] !== value ? ` (the map has ${show(written[layer])})` : ''}`, written[layer] !== value]),
         ['blocks movement', String(blocked(now.blocksMove))], ['blocks sight', String(blocked(now.blocksSight))],
@@ -267,7 +268,7 @@ function CellInspector({ watched, cell, state }: { watched: Watched; cell: { x: 
   );
 }
 
-const optionText = (option: Option) => `${option.intent}${Object.keys(option.params).length > 0 ? ` ${Object.entries(option.params).map(([name, value]) => `${name} ${show(value)}`).join(', ')}` : ''}`;
+const optionText = (option: Pick<Option, 'intent' | 'params'> & { values?: Record<string, number> | null }) => `${option.intent}${Object.keys({ ...option.params, ...option.values }).length > 0 ? ` ${Object.entries({ ...option.params, ...option.values }).map(([name, value]) => `${name} ${show(value)}`).join(', ')}` : ''}`;
 
 /** The debug overlay's list (spec 8.1): intents, their candidates, legal ones first, each gate marked, and the host calls behind each. */
 function Overlay({ info }: { info: DecisionInfo }) {
@@ -392,16 +393,18 @@ function DecisionInspector({ watched }: { watched: Watched }) {
   return (
     <div className="decision">
       <h3>Decision <span className="hint">entry {decision.seq}</span></h3>
-      <Fields rows={[['seat', info.seat], ['driven by', info.driver], ['options', String(info.options.length)]]} />
+      <Fields rows={[['seat', info.seat], ['agent', info.agent], ['driven by', info.driver], ['options', String(info.options.length)]]} />
       <div className="options" data-testid="options">
-        {info.options.map((option, index) => (
-          <button key={index} className={`option${index === info.chosen ? ' chosen' : ''}${draft.choose && JSON.stringify(draft.choose) === JSON.stringify(option) ? ' on' : ''}`}
-            onClick={() => studio.setDraft({ ...draft, choose: draft.choose && JSON.stringify(draft.choose) === JSON.stringify(option) ? undefined : option })} title="Choose this in a fork">
+        {info.options.map((option, index) => {
+          const choice = choiceOf(info, index);
+          const on = draft.choose !== undefined && JSON.stringify(draft.choose) === JSON.stringify(choice);
+          return (<button key={index} className={`option${index === info.chosen ? ' chosen' : ''}${on ? ' on' : ''}`}
+            onClick={() => studio.setDraft({ ...draft, choose: on ? undefined : choice })} title="Choose this in a fork">
             <span className="score">{info.scores ? info.scores[index].toFixed(info.scores[index] % 1 ? 1 : 0) : '·'}</span>
-            <span className={best !== null && info.scores![index] === best ? 'best' : ''}>{optionText(option)}</span>
+            <span className={best !== null && info.scores![index] === best ? 'best' : ''}>{optionText(choice)}</span>
             {index === info.chosen && <i> chosen</i>}
-          </button>
-        ))}
+          </button>);
+        })}
       </div>
       <ForkControls info={info} watched={watched} />
       {grid ? <Overlay info={info} /> : <p className="hint">The debug overlay is unavailable: this map has no grid, so core asks no spatial question of it.</p>}

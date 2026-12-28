@@ -17,13 +17,6 @@ npx playwright install chromium
 npm run validate
 ```
 
-Core is a git dependency that the lockfile names over ssh. Without ssh access
-to GitHub, `npm install` needs it rewritten to https:
-
-```bash
-git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
-```
-
 ## The short version
 
 - **One concern per PR**, on a branch from `main`. Link its issue, or state

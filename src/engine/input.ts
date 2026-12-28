@@ -3,18 +3,21 @@
 // session worker and every batch worker each compile the same input.
 
 import {
-  CORE_COMMIT, RandomSeat, UtilitySeat, bindSeats, compile, compileBehaviors, loadScenario,
+  CORE_COMMIT, RandomSeat, UtilitySeat, bindSeats, compile, compileBehaviors, loadContent, loadScenario,
   type Behaviors, type Registry, type Scenario, type Seat,
 } from '../core.ts';
-import { createStudioHost } from '../host/studioHost.ts';
 
 /** What core takes to play a variant (spec 4.2). Appearance is never part of it (S20). */
 export interface RunInput {
   kit: unknown;
   ruleset: unknown;
+  /** The modules the ruleset lists, in its order. */
+  modules: unknown[];
   extensions: unknown[];
   /** Behavior sets, in merge order. */
   behaviors: unknown[];
+  /** Content documents: what a scenario's entities may be placed from. */
+  content: unknown[];
   /** With the variant's map and limits applied. */
   scenario: unknown;
   /** Every map document of the ruleset, by id. */
@@ -31,11 +34,12 @@ export interface Compiled {
   seats(over?: Record<string, string>): Record<string, Seat>;
 }
 
-/** Compiles an input, or throws core's `CompileError`. The same four calls in every thread. */
+/** Compiles an input, or throws core's `CompileError`. The same calls in every thread. */
 export function compileInput(input: RunInput): Compiled {
-  const registry = compile({ kit: input.kit, base: input.ruleset, extensions: input.extensions });
+  const registry = compile({ kit: input.kit, base: input.ruleset, modules: input.modules, extensions: input.extensions });
   const behaviors = compileBehaviors(registry, input.behaviors);
-  const scenario = loadScenario(registry, input.scenario, { maps: input.maps, host: createStudioHost });
+  const content = loadContent(registry, input.content);
+  const scenario = loadScenario(registry, input.scenario, { maps: input.maps, content });
   const seats = (over: Record<string, string> = {}) => {
     const bind = { ...input.bind, ...over };
     return bindSeats(scenario, behaviors, Object.fromEntries(

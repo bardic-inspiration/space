@@ -8,7 +8,7 @@
 // down the screen, so the board reads as a map document's picture does.
 
 import * as THREE from 'three';
-import type { HostCall, SpaceMap, State } from '../core.ts';
+import { cellOf, showCell, type Cell, type HostCall, type SpaceMap, type State } from '../core.ts';
 import type { BoardKit, Drawn, Theme } from '../forms/form.ts';
 import { ramp } from '../forms/form.ts';
 import type { Instrument, Presentation } from '../present/presentation.ts';
@@ -19,7 +19,7 @@ export interface BoardPointer {
   type: 'down' | 'move' | 'up';
   point: BoardPoint;
   /** The cell under the pointer, when the map has a grid and the pointer is on it. */
-  cell: { x: number; y: number } | null;
+  cell: Cell | null;
   pick: Pick | null;
   shift: boolean;
   alt: boolean;
@@ -27,12 +27,10 @@ export interface BoardPointer {
 
 export interface Selection {
   entity?: string;
-  cell?: { x: number; y: number };
+  cell?: Cell;
 }
 
-export interface Mark {
-  x: number;
-  y: number;
+export interface Mark extends Cell {
   message: string;
 }
 
@@ -91,7 +89,7 @@ export class Board {
 
   /** A tool takes the pointer when this returns true; otherwise a drag pans and a click picks. */
   onPointer: ((event: BoardPointer) => boolean) | null = null;
-  onPick: ((pick: Pick | null, cell: { x: number; y: number } | null) => void) | null = null;
+  onPick: ((pick: Pick | null, cell: Cell | null) => void) | null = null;
   onHover: ((label: string | null, entity?: string) => void) | null = null;
   onViewChange: (() => void) | null = null;
 
@@ -316,11 +314,11 @@ export class Board {
 
   // ── Picking ─────────────────────────────────────────────────────────────
 
-  private cellAt(point: BoardPoint): { x: number; y: number } | null {
+  private cellAt(point: BoardPoint): Cell | null {
     const map = this.map;
     if (!map || map.grid !== 'square') return null;
     const cell = { x: Math.floor(point.x), y: Math.floor(point.y) };
-    return cell.x >= 0 && cell.y >= 0 && cell.x < map.width && cell.y < map.height ? cell : null;
+    return cell.x >= 0 && cell.y >= 0 && cell.x < map.width && cell.y < map.height ? cellOf(map, cell) : null;
   }
 
   /** What lies at a point: the topmost component there, else something of the map. */
@@ -384,7 +382,7 @@ export class Board {
       const described = describe(event, 'move');
       if (!this.drag) {
         const cell = described?.cell;
-        this.onHover?.(described?.pick?.label ?? (cell ? `(${cell.x}, ${cell.y})` : null), described?.pick?.entity);
+        this.onHover?.(described?.pick?.label ?? (cell ? showCell(cell) : null), described?.pick?.entity);
         return;
       }
       if (Math.hypot(event.clientX - this.drag.x, event.clientY - this.drag.y) > 3) this.drag.moved = true;

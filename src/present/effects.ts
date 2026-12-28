@@ -110,12 +110,8 @@ export function effectsAt(look: Presentation, cache: StateCache, cursor: number,
   const event = log[cursor - 1];
   if (!event || event.seq <= look.scenario.setup.length) return [];
   if (event.t === 'signal') return geometry(event.args, locate, look.effects.get(event.name));
-  if (event.t === 'intent') {
-    const { params } = event;
-    const actor = params.target && look.registry.intents.get(event.intent)?.params.find(({ type, name }) =>
-      type.k === 'ref' && type.kind === name && name !== 'target');
-    return geometry(actor ? { actor: params[actor.name], ...params } : params, locate);
-  }
+  // What an intent does is done by the agent that decided it, unless its params name another source.
+  if (event.t === 'intent') return geometry({ actor: event.agent, ...event.params }, locate);
   if (event.t === 'ground') {
     const points = [cell(event.at)!];
     // Only gather writes already applied. A future write might be a different action.
