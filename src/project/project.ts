@@ -330,9 +330,9 @@ export class Project {
       switch (head) {
         case 'kit': return this.place(sources.kit, rest, issue);
         case 'ruleset': {
-          // Core names what is wrong in the rules as merged. A module or an extension may have written it.
-          const said = sources.modules.length > 0 ? authorOf(resolved, ownership(), rest) : null;
-          if (said) return this.place(sources[said.from][said.index], said.path, issue);
+          // Core names what is wrong in the rules as merged. Any of the documents may have written it.
+          const said = authorOf(resolved, ownership(), rest);
+          if (said) return this.place(said.from === 'ruleset' ? sources.ruleset : sources[said.from][said.index], said.path, issue);
           return this.place(hasNode(this.texts.get(sources.ruleset) ?? '', rest) ? sources.ruleset : writer(sources.extensions, rest) ?? sources.ruleset, rest, issue);
         }
         case 'modules': {
@@ -431,14 +431,25 @@ export class Project {
 const idsOf = (resolved: Resolved): (string | undefined)[] =>
   resolved.input.modules.map((doc) => (doc as { module?: { id?: string } } | null | undefined)?.module?.id);
 
-/** Which module wrote what, once the rules are merged; null when they do not merge. */
+/**
+ * Who wrote what, once the rules are merged; null when they do not merge. Core
+ * records that only for a ruleset with modules, so one without is merged with a
+ * module that says nothing.
+ */
 function ownershipOf({ input }: Resolved): Ownership | null {
-  return mergeLayers({ kit: input.kit, base: input.ruleset, modules: input.modules, extensions: input.extensions } as LayerInput, [])?.ownership ?? null;
+  let { ruleset: base, modules } = input;
+  if (modules.length === 0 && base && typeof base === 'object') {
+    const { format, ruleset } = base as { format?: unknown; ruleset?: { id?: unknown; version?: unknown } };
+    // A module names its ruleset by these two alone.
+    modules = [{ format, module: { id: 'none' }, ruleset: { id: ruleset?.id, version: ruleset?.version } }];
+    base = { ...base, modules: ['none'] };
+  }
+  return mergeLayers({ kit: input.kit, base, modules, extensions: input.extensions } as LayerInput, [])?.ownership ?? null;
 }
 
-/** A document that wrote some of the rules, and a path in it. */
+/** A document that wrote some of the rules, and a path in it. The ruleset document is alone of its kind, at `index` 0. */
 interface Said {
-  from: 'modules' | 'extensions';
+  from: 'ruleset' | 'modules' | 'extensions';
   index: number;
   path: string[];
 }
@@ -447,12 +458,13 @@ const at = (doc: unknown, path: string[]): unknown =>
   path.reduce<unknown>((node, key) => (node === null || typeof node !== 'object' ? undefined : (node as Record<string, unknown>)[key]), doc);
 
 /**
- * The module or extension that wrote what is at a path of the merged rules,
- * and the path in its own document. Core joins the lists that several
+ * The document that wrote what is at a path of the merged rules, and the path
+ * in it. Core joins the lists that several
  * documents add to, and puts what a document's patterns add before its own, so
  * an item's place in such a list is counted from the end of what its author
- * wrote. Core names no extension as an author, so theirs are told apart by
- * what each holds, the last first. What a pattern added has no line of its
+ * wrote. Core names neither the ruleset document nor an extension as an
+ * author, so theirs are told apart by what each holds: the extensions, the
+ * last first, and then the ruleset. What a pattern added has no line of its
  * own: the `uses` that brought it in is the nearest there is.
  */
 function authorOf(resolved: Resolved, ownership: Ownership | null, path: string[]): Said | null {
@@ -461,12 +473,13 @@ function authorOf(resolved: Resolved, ownership: Ownership | null, path: string[
   const author = authorAt(ownership, path.join('.'));
   const module = author === '' ? -1 : idsOf(resolved).indexOf(author);
   const writers: Said[] = module >= 0 ? [{ from: 'modules', index: module, path }]
-    : extensions.map((_doc, index): Said => ({ from: 'extensions', index, path })).reverse();
+    : [...extensions.map((_doc, index): Said => ({ from: 'extensions', index, path })).reverse(), { from: 'ruleset', index: 0, path }];
   // The nearest thing above the path that has an author of its own.
   let depth = path.length;
   while (depth > 0 && !ownership.authors.has(path.slice(0, depth).join('.'))) depth -= 1;
+  const documentOf = ({ from, index }: Said) => (from === 'ruleset' ? resolved.input.ruleset : from === 'modules' ? modules[index] : extensions[index]);
   for (const writer of writers) {
-    const doc = writer.from === 'modules' ? modules[writer.index] : extensions[writer.index];
+    const doc = documentOf(writer);
     const own = [...path];
     for (let i = 1; i < depth; i++) {
       const list = path.slice(0, i).join('.');
@@ -476,13 +489,15 @@ function authorOf(resolved: Resolved, ownership: Ownership | null, path: string[
       for (let next = Number(path[i]) + 1; ownership.authors.has(`${list}.${next}`); next++) if (ownership.authors.get(`${list}.${next}`) === said) after += 1;
       // Of those after it, some are a later extension's.
       const sizes = (docs: unknown[]) => docs.reduce<number>((sum, other) => sum + ((at(other, path.slice(0, i)) as unknown[] | undefined)?.length ?? 0), 0);
-      if (writer.from === 'extensions') after -= sizes(extensions.slice(writer.index + 1));
+      if (writer.from !== 'modules') after -= sizes(writer.from === 'ruleset' ? extensions : extensions.slice(writer.index + 1));
       const written = at(doc, path.slice(0, i));
       own[i] = String((Array.isArray(written) ? written.length : 0) - 1 - after);
     }
     if (at(doc, own.slice(0, depth)) !== undefined) return { ...writer, path: own };
   }
-  return module >= 0 ? { ...writers[0], path: ['uses'] } : null;
+  if (module >= 0) return { ...writers[0], path: ['uses'] };
+  // Something is above the path, and no document holds it: the ruleset's patterns added it.
+  return depth > 0 && at(resolved.input.ruleset, ['uses']) !== undefined ? { from: 'ruleset', index: 0, path: ['uses'] } : null;
 }
 
 // ── YAML nodes ────────────────────────────────────────────────────────────
@@ -500,7 +515,13 @@ function walk(doc: Document, segments: string[]): { node: Node | null; reached: 
         const pair = node.items.find((item) => isScalar(item.key) && String(item.key.value) === key);
         if (pair) next = { key: pair.key as Node, value: pair.value as Node | null, used: j };
       }
-      if (!next) break;
+      if (!next) {
+        // Core leaves `prompt` out of the path to what is done when nothing is on offer.
+        const prompt = segments[i] === 'ifNone' ? node.items.find((item) => isScalar(item.key) && item.key.value === 'prompt') : undefined;
+        if (!prompt) break;
+        node = prompt.value as Node | null;
+        continue;
+      }
       last = next.key;
       node = next.value;
       i = next.used;
