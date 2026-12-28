@@ -27,4 +27,4 @@ The order matters: the same sets in another order can play another match.
 
 ## Where an error is shown
 
-Each of core's errors is placed on a file and a line. Core checks the rules as merged, so Space works out which document wrote the part it names: the ruleset, a module, an extension or a behavior set. What a pattern added has no line of its own, and its error is shown at the `uses` that brought the pattern in.
+Each of core's errors is placed on a file and a line. Core checks the rules as merged, so Space works out which document wrote the part it names: the ruleset, a module, an extension or a behavior set. What a pattern added has no line of its own, and its error is shown at the `uses` that brought the pattern in. In a ruleset with no modules, core names a menu's bad entry by the menu alone, so its error is shown on the ruleset's menu, whichever document wrote the entry.

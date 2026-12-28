@@ -249,6 +249,37 @@ describe('ground that changes, and decisions inside decisions', () => {
     for (let at = tree.bySeq[save.seq]; at.parent; at = at.parent) depth += 1;
     expect(depth).toBeGreaterThanOrEqual(2);
   });
+
+  test('a Counterspell at a Shield at an attack is nested four decisions deep, with the save below it', async () => {
+    // The shipped behaviors never counter a Shield, so a variant stands the mages side by side and binds both to one that does.
+    const own = await Project.open(exampleProject());
+    const ruleset = 'dnd-5e-2024';
+    own.createVariant(ruleset, 'brawl', own.variant(ruleset, '@mage-duel')!);
+    const scenario = own.text(`rulesets/${ruleset}/scenarios/mage-duel.yaml`)!;
+    own.writeShadow(ruleset, 'brawl', 'scenarios/mage-duel.yaml', scenario.replace('pos: [28, 6, 0]', 'pos: [8, 6, 0]'));
+    own.writeShadow(ruleset, 'brawl', 'behaviors/brawl.yaml', `format: 4
+behaviorSet: { id: brawl }
+ruleset: { id: ${ruleset}, version: ${compiledOf(own, ruleset, '@mage-duel').registry.version} }
+behaviors:
+  brawler:
+    intents: { attack: 500, opportunityAttack: 500, counterspell: 400, castWard: 300, endTurn: 0, holdReaction: 0 }
+`);
+    own.writeVariant(ruleset, 'brawl', { ...own.variant(ruleset, 'brawl')!.doc, bind: { ember: 'brawler', rime: 'brawler' } });
+    const brawl = compiledOf(own, ruleset, 'brawl');
+    const played = play(brawl, 1);
+    const tree = buildTree(played.log, 1 + brawl.scenario.setup.length);
+    const chain = (node: TreeNode | undefined): string[] => {
+      const names: string[] = [];
+      for (let at = node; at; at = at.parent) if (at.entry?.t === 'intent') names.unshift(at.entry.intent);
+      return names;
+    };
+    const save = played.log.find((entry) => entry.t === 'intent' && chain(tree.bySeq[entry.seq]).join(' > ') === 'attack > castWard > counterspell > rollSave')!;
+    expect(save).toBeDefined();
+    // Each decision sits under the one that prompted it.
+    let depth = 0;
+    for (let at = tree.bySeq[save.seq]; at.parent; at = at.parent) depth += 1;
+    expect(depth).toBeGreaterThanOrEqual(3);
+  });
 });
 
 describe('the cursor', () => {
