@@ -2,7 +2,7 @@
 
 ## Placing creatures from content
 
-Plan: none yet.
+Plan: #33, task #44.
 
 **What.** A tester adds a worg or a hero to a D&D scenario by picking it from the ruleset's content, and drags creatures about on a map with levels. Nearly every entity of the D&D scenarios is written `from` a content entry, which the Entities tab can neither add nor show.
 

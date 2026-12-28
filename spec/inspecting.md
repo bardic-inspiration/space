@@ -2,7 +2,7 @@
 
 ## Decisions on demand
 
-Plan: none yet.
+Plan: #33, task #42.
 
 **What.** A tester opens any decision and sees at once what was offered, what was chosen and how it scored. Why an option was refused is fetched for the intent they ask about. A D&D turn offers up to 523 options, and explaining all of them at once made 43 MB and took 1.6 s.
 
@@ -22,7 +22,7 @@ Plan: none yet.
 
 ## What agents are told
 
-Plan: none yet.
+Plan: #33, task #43.
 
 **What.** Core logs what each agent is told and forgets. These entries are a third of a D&D log (2,023 of 5,738 in `sunken-crypt`), and Space can't put them in words: each row shows an error. A tester can read them, and can leave them out.
 
@@ -40,7 +40,7 @@ Plan: none yet.
 
 ## Seeing as one agent
 
-Plan: none yet.
+Plan: #33, task #46.
 
 **What.** A tester picks an agent and the studio shows what that agent may know at the cursor, to check that the rules hide what they should. In Battleship, red sees its own ships and what its shots found, and none of blue's. "Everything" stays the default, since a tester usually needs the whole truth.
 

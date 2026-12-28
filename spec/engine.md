@@ -13,7 +13,7 @@ A throwaway port at that commit measured what follows, on four cores with seed 1
 
 ## Where core comes from
 
-Plan: none yet.
+Plan: #33, task #34.
 
 **What.** Core is an npm dependency on GitHub's tarball of one commit. A git dependency no longer works: npm packs one by its `files` list, and core's leaves out its source, its rulesets and its recorded matches, all of which Space reads. A remote tarball is unpacked whole. The npm package holds v2.0.0 and no rulesets.
 
@@ -33,7 +33,7 @@ Why not a submodule: every checkout, the gate's worktrees included, would need a
 
 ## What a project holds
 
-Plan: none yet.
+Plan: #33, task #34.
 
 **What.** A project reads the two folders core's rulesets gained: `modules/`, which a ruleset is split into, and `content/`, the creatures, spells and items a scenario places from.
 
@@ -53,7 +53,7 @@ A folder in core's older formats is not migrated: core refuses each document by 
 
 ## Playing a match
 
-Plan: none yet.
+Plan: #33, task #34.
 
 **What.** Space plays, explains, forks and replays with core's current calls.
 
@@ -70,7 +70,7 @@ Plan: none yet.
 
 ## A cell's level
 
-Plan: none yet.
+Plan: #33, task #34.
 
 **What.** A cell on a map with levels has a `z`, and nothing in Space drops it. Every shipped D&D map has levels. The board draws them in [Maps with levels](board.md#maps-with-levels).
 
@@ -87,7 +87,7 @@ Plan: none yet.
 
 ## The examples that ship
 
-Plan: none yet.
+Plan: #33, task #34.
 
 **What.** The bundled examples follow core's rulesets. `dnd-5e-2024-slice` is gone from core, and `dnd-5e-2024` takes its place.
 
@@ -104,7 +104,7 @@ The choice of opening example was the spec author's.
 
 ## What the tests replay
 
-Plan: none yet.
+Plan: #33, task #34.
 
 **What.** Core records 720 matches, seeds 1 to 40 of 18 scenarios. Replaying D&D's 280 takes about nine minutes on one core, so the gate replays part of them and a command replays all.
 
@@ -121,7 +121,7 @@ Why it is not a weaker check: the old suite replayed 240 records, and this repla
 
 ## Notices
 
-Plan: none yet.
+Plan: #33, task #34.
 
 **What.** The Pathfinder slice is under the ORC License, which asks for its notice wherever the material goes, and the built site carries it.
 
@@ -133,7 +133,7 @@ Plan: none yet.
 
 ## Rules compiled once
 
-Plan: none yet.
+Plan: #33, task #41.
 
 **What.** A ruleset is compiled once, and a change to a scenario, a map or a binding reuses it. Someone placing creatures in a D&D scenario doesn't wait for 60,000 lines of rules after each move.
 

@@ -6,7 +6,7 @@ One level is one cell high. Board heights are in cells, up from the bottom of le
 
 ## Maps with levels
 
-Plan: none yet.
+Plan: #33, task #36.
 
 **What.** A map with levels is drawn as ground that rises and falls, with each piece at its height, so that a D&D fight can be followed: who is on the ledge, who is in the pit, who is flying. All seven D&D scenarios have levels, from 1 to 8.
 
@@ -25,7 +25,7 @@ Plan: none yet.
 
 ## Looking into a map
 
-Plan: none yet.
+Plan: #33, task #37.
 
 **What.** A tester looks at one level of a map: under a gallery, inside a crypt, at the floor a fight is on. Clicking, painting, and the drawing of effects and rule checks work at the right height.
 
@@ -43,7 +43,7 @@ It is a view control under `INV-1`.
 
 ## Seas and shots
 
-Plan: none yet.
+Plan: #33, task #38.
 
 **What.** Battleship shows two seas side by side, each with one fleet and the shots that fell on it. Both fleets are placed on the same 36 squares, so on one board they would cover each other. A miss is recorded nowhere but in what the shooter was told, so an instrument can draw reports.
 
@@ -76,7 +76,7 @@ instruments:
 
 ## Tables and pieces
 
-Plan: none yet.
+Plan: #33, task #39.
 
 **What.** The card games and the other board games can be followed without reading the log. Spades and gin rummy have maps with few places on them, and stud has none, so a look can bring its own table.
 
@@ -93,7 +93,7 @@ Plan: none yet.
 
 ## The looks that ship
 
-Plan: none yet.
+Plan: #33, task #40.
 
 **What.** D&D and Pathfinder read as fights, in the log and on the board, and a batch of either measures what a designer asks first.
 
