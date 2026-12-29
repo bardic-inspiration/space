@@ -42,7 +42,7 @@ export function freeId(from: string, taken: ReadonlySet<string>): string {
 }
 
 /** The fields a scenario must give: those with no value of their own that the entry doesn't give. */
-export function mustGive(kind: KindSpec, entry?: Entry): string[] {
+export function mustGive(kind: KindSpec, entry?: Pick<Entry, 'fields'>): string[] {
   return [...kind.fields.values()].filter((field) => field.default === undefined && !field.init && !(entry && field.name in entry.fields)).map((field) => field.name);
 }
 

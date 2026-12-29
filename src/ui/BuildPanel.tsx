@@ -11,10 +11,11 @@ import {
 } from '../build/mapedit.ts';
 import { isAbove } from '../board/level.ts';
 import { movedTo, refusedCell } from '../build/footing.ts';
-import { CompileError, FORMAT_VERSION, isVertical, loadContent, showType, type Cell, type FieldSpec, type SpaceMap, type MapDoc, type Registry, type ScenarioDoc, type State, type Value } from '../core.ts';
+import { CompileError, FORMAT_VERSION, isVertical, loadContent, showCell, showType, type Cell, type FieldSpec, type SpaceMap, type MapDoc, type Registry, type ScenarioDoc, type State, type Value } from '../core.ts';
 import { loadInput } from '../engine/input.ts';
 import type { TokenItem } from '../forms/token.ts';
-import type { Presentation } from '../present/presentation.ts';
+import { bindPresentation, type Presentation } from '../present/presentation.ts';
+import type { PresentationDoc } from '../present/types.ts';
 import { diffLines, type VariantDoc } from '../project/project.ts';
 import { flow } from '../project/yamledit.ts';
 import { Editor } from './Editor.tsx';
@@ -402,21 +403,57 @@ function sizeOn(presentation: Presentation | null, state: State, id: string): nu
   return (items.find((item) => item.entity === id && 'foot' in item) as TokenItem | undefined)?.foot?.size ?? 1;
 }
 
-/** The size an entity will have once the scenario reads as `text`: 1 when that doesn't compile. */
-function sizeWritten(text: string, id: string): number {
+/**
+ * The size the entity last in the list will have once the scenario reads as
+ * `text`, or null when it can't be worked out. It is found by its place there:
+ * one added with no id is given one only as it loads.
+ */
+function sizeWritten(text: string): number | null {
   const { compiled, resolved, presentation } = studio.state;
-  if (!compiled || !resolved) return 1;
+  if (!compiled || !resolved) return null;
+  const { registry, behaviors } = compiled;
+  const { entities = [], links, seats } = parseYaml(text) as ScenarioDoc;
+  const content = loadContent(registry, resolved.input.content);
+  const last = entities.length - 1;
+  const added = entities[last];
+  const entry = added.from === undefined ? undefined : content.entries.get(added.from);
+  const kind = registry.kinds.get(entry?.kind ?? added.kind ?? '');
+  if (!kind) return null;
+  // Its size doesn't wait for a seat or a side still to be chosen: it loads with a stand-in for each.
+  const stand = kind.shared ? [] : mustGive(kind, entry).filter((name) => !(name in (added.fields ?? {}))).flatMap((name) => {
+    const { type } = kind.fields.get(name)!;
+    return type.k === 'seat' ? [[name, Object.keys(seats)[0]]] : type.k === 'string' ? [[name, 'unnamed']] : [];
+  });
+  const loaded = stand.length === 0 ? entities : entities.with(last, { ...added, fields: { ...added.fields, ...Object.fromEntries(stand) } });
   try {
-    const { entities, links } = parseYaml(text) as ScenarioDoc;
-    const input = { ...resolved.input, scenario: { ...(resolved.input.scenario as ScenarioDoc), entities, links } };
-    const { registry, behaviors } = compiled;
-    const made = loadInput({ registry, behaviors, content: loadContent(registry, input.content) }, input);
-    return sizeOn(presentation, studio.startState(made), id);
+    const input = { ...resolved.input, scenario: { ...(resolved.input.scenario as ScenarioDoc), entities: loaded, links } };
+    const made = loadInput({ registry, behaviors, content }, input);
+    const id = made.scenario.setup.flatMap((event) => (event.t === 'create' ? [event.id] : [])).find((one) => entityIndex(made.scenario, one) === last);
+    return id === undefined ? null : sizeOn(presentation, studio.startState(made), id);
   } catch (error) {
     if (!(error instanceof CompileError)) throw error;
-    return 1;
   }
+  // A scenario that still doesn't load, as with a check it fails: the entity alone is measured, beside those that stand.
+  const given = { ...Object.fromEntries([...kind.fields.values()].map((field) => [field.name, field.default])), ...entry?.fields, ...added.fields };
+  const fields = Object.fromEntries(Object.entries(given).flatMap(([name, value]) => (value === undefined ? []
+    : [[name, kind.fields.get(name)?.type.k === 'cell' && Array.isArray(value) ? asCell(value as number[]) : value]])));
+  const state = studio.startState(compiled);
+  // A binding of its own, whose failures are nobody's to read.
+  const look = bindPresentation(studio.state.project!.doc<PresentationDoc>(studio.presentationPath()), compiled);
+  let failed = false;
+  look.onNote = () => { failed = true; };
+  const size = sizeOn(look, { ...state, entities: { ...state.entities, [MEASURED]: { kind: kind.name, fields: fields as State['entities'][string]['fields'] } } }, MEASURED);
+  return failed ? null : size;
 }
+
+/** No entity's id: they are letters, digits and a few marks. */
+const MEASURED = '$measured';
+
+/** Why an entity added to `text` can't stand at a cell. */
+const refusedAdded = (at: Cell, map: SpaceMap | undefined, size: number | null): string | null => refusedCell(at, map, size ?? 1);
+
+/** Said when an entity is added and only the one cell it was put at could be checked. */
+const unsized = (at: Cell): string => `Its size can’t be worked out, so only the cell ${showCell(at)} was checked for solid ground.`;
 
 /** What was just put above the level the boards are cut at is shown: the cut goes. */
 function uncut(at: Cell): void {
@@ -446,11 +483,13 @@ function Placing({ entry, registry, map, seats, sides, taken, rel, onDone }: { e
       return value === undefined ? [] : [[field.name, value]];
     }));
     const next = addFrom(text, kind.shared ? { from: entry.id } : { id, from: entry.id, fields });
-    const why = at ? refusedCell(asCell(at), map, sizeWritten(next, id)) : null;
+    const size = at ? sizeWritten(next) : 1;
+    const why = at ? refusedAdded(asCell(at), map, size) : null;
     setRefusal(why);
     if (why) return;
     if (studio.writeDocument(rel, next)) {
       if (at) uncut(asCell(at));
+      if (at && size === null) studio.set({ notice: unsized(asCell(at)) });
       studio.selectEntity(id);
     }
     onDone();
@@ -664,9 +703,13 @@ function EntitiesTab() {
       const given = Object.fromEntries([...spec.fields.values()].filter((field) => (fields[field.name] ?? '') !== '').map((field) => [field.name, parse(field.type, fields[field.name])]));
       const next = addEntity(file.text!, { id: id || undefined, kind: spec.name, fields: given });
       const cells = [...spec.fields.values()].flatMap((field) => (field.type.k === 'cell' && given[field.name] !== undefined ? [asCell(given[field.name] as number[])] : []));
-      const why = cells.map((at) => refusedCell(at, scenario.map, sizeWritten(next, id))).find(Boolean);
+      const size = cells.length > 0 ? sizeWritten(next) : 1;
+      const why = cells.map((at) => refusedAdded(at, scenario.map, size)).find(Boolean);
       if (why) return studio.set({ error: why });
-      if (studio.writeDocument(rel, next)) cells.forEach(uncut);
+      if (studio.writeDocument(rel, next)) {
+        cells.forEach(uncut);
+        if (size === null && cells.length > 0) studio.set({ notice: unsized(cells[0]) });
+      }
       setId('');
     } catch (error) {
       studio.set({ error: `That value does not parse: ${(error as Error).message}` });

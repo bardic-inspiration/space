@@ -13,7 +13,7 @@ import { secretCards, unseenIn } from '../src/log/unseen.ts';
 import { bindPresentation, type Presentation } from '../src/present/presentation.ts';
 import { sentenceOf, textOf } from '../src/present/sentences.ts';
 import type { PresentationDoc } from '../src/present/types.ts';
-import { hiddenField, leaks, viewFor } from '../src/present/view.ts';
+import { hiddenField, isLive, leaks, viewFor } from '../src/present/view.ts';
 import { MemoryFiles } from '../src/project/files.ts';
 import { Project } from '../src/project/project.ts';
 import { compiledOf, exampleFiles } from './helpers.ts';
@@ -229,6 +229,19 @@ test('pathfinder as one creature: the roll of another’s initiative reads `?`, 
   expect(attacks.length).toBeGreaterThan(0);
   for (const entry of attacks) expect([row(entry, me), unseen(entry, me).beyond]).toEqual([row(entry), false]);
   expect(cache.at(log.length).entities[me]).toBeDefined();
+});
+
+test('a creature has died when it says `dead`, or says `defeated` and has no `dead` to say', () => {
+  for (const [ruleset, defeatedKills] of [['pathfinder-2e-slice', true], ['dnd-5e-2024', false]] as const) {
+    const { compiled, log, cache } = watch(ruleset);
+    const me = (log.find((entry) => entry.t === 'intent') as Extract<GameEvent, { t: 'intent' }>).agent;
+    const at = cache.at(log.findIndex((entry) => entry.t === 'intent'));
+    const live = (fields: Record<string, unknown>) => isLive(compiled.registry, { ...at, entities: { ...at.entities, [me]: { ...at.entities[me], fields: { ...at.entities[me].fields, ...fields } as typeof at.entities[string]['fields'] } } }, me);
+    // Down is not dead.
+    expect(live({ hp: 0 }), ruleset).toBe(true);
+    expect(live({ defeated: true }), ruleset).toBe(!defeatedKills);
+    if (!defeatedKills) expect(live({ dead: true })).toBe(false);
+  }
 });
 
 test('a view raises no note, and leaves none that would hide a real one', () => {

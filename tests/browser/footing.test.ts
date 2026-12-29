@@ -76,6 +76,32 @@ test('a solid cell typed is refused with the reason, and a creature typed above 
   expect(await text('studio/variants/dnd-5e-2024/typed/files/scenarios/ravine-bridge.yaml')).toBe(before);
 });
 
+test('a large creature put half into rock is refused, with no id typed or its seat not yet chosen', async () => {
+  await entities('@ravine-bridge');
+  const listed = () => page.locator('[data-testid="entity-list"] li').count();
+  const before = await listed();
+  answer('halfrock');
+  // (8, 0, 0) is open, and two of the four cells a large creature covers from there are the bank.
+  await page.getByRole('combobox', { name: 'Kind' }).selectOption('creature');
+  await page.locator('[aria-label="pos"]').fill('8,0,0');
+  await page.locator('[aria-label="size"]').selectOption('large');
+  for (const id of ['big', '']) {
+    await page.evaluate(() => studio.set({ error: null }));
+    await page.getByRole('textbox', { name: 'Entity id' }).fill(id);
+    await page.getByRole('button', { name: 'Add the creature' }).click();
+    await expect.poll(() => page.evaluate(() => studio.state.error), { message: `with the id “${id}”` }).toContain('partly solid');
+  }
+  // From the content, with no seat chosen yet and no side filled in. The list is left open or shut by what ran before.
+  if (!(await page.locator('details.content').getAttribute('open') !== null)) await page.locator('details.content summary').click();
+  await page.getByRole('textbox', { name: 'Find content' }).fill('worg');
+  await page.locator('[data-kind="creature"] [data-entry="worg"]').click();
+  for (const [part, value] of [['x', 8], ['y', 0], ['level', 0]] as const) await page.getByRole('spinbutton', { name: `Place pos ${part}` }).fill(String(value));
+  await page.getByRole('button', { name: 'Add it' }).click();
+  await expect.poll(() => page.locator('[data-testid="placing"] [role="alert"]').innerText()).toContain('partly solid');
+  expect(await listed()).toBe(before);
+  expect(await page.evaluate(() => studio.state.variant)).toBe('@ravine-bridge');
+});
+
 test('an expression that can’t be worked out is noted, and is not an error', async () => {
   await select('dnd-5e-2024', '@worg-vs-scout');
   await page.evaluate(() => {

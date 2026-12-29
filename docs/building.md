@@ -23,6 +23,8 @@ The tab lists what the scenario writes, whether or not core accepts it. Choosing
 
 Every cell it covers must be on the map and not solid: one cell, or for a larger creature the square the board draws it over, from its lowest corner. A cell typed or clicked that fails this is refused with a reason. One put above the chosen Level sets it back to All.
 
+A creature being added is measured before the rest of it is filled in, such as its seat or side. Where its size still can't be worked out, it is added and a notice says that only the one cell was checked.
+
 ## Moving
 
 Dragging a token moves its `cell` field as far as the cell dropped on is from the cell grabbed, so that a creature larger than one cell may be grabbed anywhere. At an edge of the map it stops with all of it still on the map. A [click](board.md#looking-into-a-map) says what both cells are. On a map with levels, how much higher or lower the one dropped on is, the entity goes too; where that would put it in the ground or off the map, it takes the level of the cell dropped on. Where it can't stand there either, it stays and the reason is shown. A field of that type shows as numbers, `x`, `y` and `level`, and can be typed. With Alt held, a drop on a point place at that cell writes the place's name. A click that stays in its cell moves nothing.

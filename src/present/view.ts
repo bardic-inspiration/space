@@ -20,8 +20,16 @@ export const seenBy = (state: State): Seen | undefined => seen.get(state);
 export const isAgent = (registry: Registry, state: State, id: string): boolean =>
   Object.hasOwn(state.entities, id) && registry.kinds.get(state.entities[id].kind)!.agent !== undefined;
 
-/** Whether an agent can be seen as: it exists and has not died, which a ruleset says with a field `dead`. */
-export const isLive = (registry: Registry, state: State, id: string): boolean => isAgent(registry, state, id) && state.entities[id].fields.dead !== true;
+/**
+ * Whether an agent can be seen as: it exists and has not died. A kind says that
+ * with a field `dead`, or else with `defeated`: a ruleset with both, as D&D,
+ * can defeat what isn't dead.
+ */
+export function isLive(registry: Registry, state: State, id: string): boolean {
+  if (!isAgent(registry, state, id)) return false;
+  const { kind, fields } = state.entities[id];
+  return fields[registry.kinds.get(kind)!.fields.has('dead') ? 'dead' : 'defeated'] !== true;
+}
 
 /** The state as `agent`, a live one, may know it: what core's `match.agentView` gives. */
 export function viewFor({ registry, scenario }: { registry: Registry; scenario: Scenario }, truth: State, agent: string): State {

@@ -79,7 +79,11 @@ function judge(compiled: Compiled, tree: LogTree, entry: GameEvent, stateAt: (co
       const types: [string, ValueType][] = entry.t === 'intent'
         ? (registry.intents.get(entry.intent)?.params ?? []).map((param) => [param.name, param.type])
         : [...registry.signals.get(entry.name)?.params ?? []];
-      if (entry.t === 'intent') entity(entry.agent);
+      if (entry.t === 'intent') {
+        entity(entry.agent);
+        // How many options another had says what it holds.
+        if (entry.agent !== agent) paths.add('of');
+      }
       // Another's choice may name what only it holds: a card passed face down. It is
       // known where it then shows in something the agent sees.
       const own = entry.t === 'intent' && entry.agent === agent;

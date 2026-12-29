@@ -71,22 +71,27 @@ The Map tab shows a map with levels and doesn't edit it. The Files tab edits its
 
 ## Seeing as one agent
 
-**View as**, beside the board in Run, shows what one agent may know at the cursor, to check that the rules hide what they should. It lists **Everything**, which it starts on, **The one deciding**, and each live agent by its label and seat. It changes no record, variant hash or replay position (INV-1).
+**View as**, beside the board in Run, shows what one agent may know at the cursor, to check that the rules hide what they should. It lists **Everything**, which it starts on, **The one deciding**, and each live agent by its label and seat, with its id where two have both the same. It changes no record, variant hash or replay position (INV-1).
 
-**The one deciding** is the agent of the decision at the cursor or next after it, and past the last decision the agent that made that one. An agent that doesn't exist yet at the cursor, or has died, falls back to Everything, and the control says so. An agent has died when it is gone, or when its field `dead` is true, as a D&D creature's is.
+**The one deciding** is the agent of the decision at the cursor or next after it, and past the last decision the agent that made that one. An agent that doesn't exist yet at the cursor, or has died, falls back to Everything, and the control says so. An agent has died when it is gone, or when its field `dead` is true, as a D&D creature's is. A kind with no `dead` says it with `defeated`, as a Pathfinder creature's does: there a hero who is down is dying, and not yet defeated. D&D has both, and its `defeated` alone isn't death.
 
 **The state** is what core's `match.agentView` gives: what a ruleset's `visible` hides is left out, with the catalogue entries the agent has not been told of. The board, the tray and the inspector draw it, and with a fork open both boards do. How an instrument draws what is left out is in [`board.md`](board.md#what-cant-be-worked-out).
 
 **Private, not hidden.** Core leaves out what a `visible` hides and nothing else. A field that is not public, with no `visible` of its own or of its kind, is shown, and marked: an engine's view would leak it. The inspector marks each such field, and the board marks the chips and cards that read one. Globals are not marked.
 
-**The inspector** lists a field the agent can't see as `?`, and works out derived values as the agent would, `?` where one reads something hidden. A selected entity the agent can't see stays selected and reads *Not known to*. What another agent is told is not shown. Another's decision shows no options until **Show them, to fork** is pressed.
+**The inspector** lists a field the agent can't see as `?`, and works out derived values as the agent would, `?` where one reads something hidden. A selected entity the agent can't see stays selected and reads *Not known to*. What another agent is told is not shown. Another's decision shows no options, and neither the inspector nor the log says how many there were, until **Show them, to fork** is pressed.
 
 **The log** hides the **Told** rows of other agents and keeps the rest. A row about something the agent can't see is marked **unseen**, and what it can't see reads as `?`:
 
 - the value of a field or global left out of its view;
-- a number, list or cell that another's decision names and that shows in nothing the agent then sees, such as a card passed face down.
+- a number, list or cell that another's decision names and that shows in nothing the agent then sees, such as a card passed face down;
+- a roll, when what it led to is hidden: the card it dealt, or the number it set. A roll that a signal the agent knows of announces is shown, as an attack roll is.
 
-The log lists what comes after the cursor too. There a card the agent can't see at the cursor reads as `?`. An entry the agent doesn't know of plays no effect on the board.
+The log lists what comes after the cursor too. There a card the agent can't see at the cursor reads as `?`, by its face or its number, and so does the roll that deals it. A card it can see elsewhere, as the top of a pile or one it holds a report of, reads as itself. An entry the agent doesn't know of plays no effect on the board.
+
+**Which numbers are cards.** In a list of numbers, any may be one. A number alone is taken for a card only when its field or param is named `card`, or the look shows that field as cards: an instrument with a `face` draws it as `[self.<field>]` or `[game.<field>]`, or a sentence takes its `.face`. So stud's bet of 40 stays a bet. A card kept in a field that none of these names reads as its number.
+
+**Not hidden.** A signal's numbers are shown, core having no `visible` for them. A card that comes later tells what follows from it in public globals, such as the suit led.
 
 Forking, the debug overlay and scores are the tester's, and take no view. Build and Analyze show everything.
 

@@ -210,3 +210,45 @@ test('a look’s note goes when another ruleset is opened, though its variant do
   await expect.poll(() => site.page.evaluate(() => studio.state.issues.length)).toBeGreaterThan(0);
   expect(await site.page.getByTestId('look-note').count()).toBe(0);
 });
+
+test('another’s count of options waits for the tester to ask for them', async () => {
+  await site.select('spades', '@partnership');
+  // A decision with more than one option, seen as the player after the one deciding.
+  const [seq, me] = await site.page.evaluate(() => {
+    const { match } = studio.state;
+    const at = match!.decisions.find((held) => (match!.log[held] as { of?: number }).of! > 1 && (match!.log[held] as { intent: string }).intent === 'play')!;
+    const agent = (match!.log[at] as { agent: string }).agent;
+    return [at, Object.entries(match!.cache.at(at).entities).find(([id, entity]) => entity.kind === 'player' && id !== agent)![0]] as const;
+  });
+  await viewAs(me);
+  await seek(seq);
+  await site.page.evaluate(() => studio.set({ panel: 'log' }));
+  const count = site.page.locator(`.log-row[data-seq="${seq}"] .of`);
+  await site.page.locator(`.log-row[data-seq="${seq}"]`).waitFor();
+  expect(await count.count()).toBe(0);
+  await site.page.evaluate(() => studio.set({ panel: 'inspect' }));
+  const show = site.page.getByRole('button', { name: 'Show them, to fork' });
+  await show.waitFor();
+  expect(await site.page.locator('.inspector .decision').innerText()).not.toMatch(/options\s+\d/);
+  await show.click();
+  await expect.poll(() => site.page.locator('.inspector .decision').innerText()).toMatch(/options\s+\d/);
+  await site.page.evaluate(() => studio.set({ panel: 'log' }));
+  await expect.poll(() => count.count()).toBe(1);
+  await viewAs('all');
+  await site.page.evaluate(() => studio.set({ panel: null }));
+  expect(site.errors).toEqual([]);
+});
+
+test('agents with one name carry their ids, and the text under the pointer goes with a change of view', async () => {
+  await site.select('pathfinder-2e-slice', '@roadside');
+  await seek(await played(1));
+  const names = await site.page.locator('[aria-label="View as"] option').allInnerTexts();
+  expect(new Set(names).size).toBe(names.length);
+  expect(names.filter((name) => /^Goblin Warrior \(goblins, goblin\d\)$/.test(name)).length).toBeGreaterThan(1);
+
+  await site.page.evaluate(() => studio.set({ hover: 'hand of another' }));
+  await viewAs(await agentIn('goblins'));
+  await expect.poll(() => site.page.evaluate(() => studio.state.hover)).toBeNull();
+  await viewAs('all');
+  expect(site.errors).toEqual([]);
+});
