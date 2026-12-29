@@ -2,15 +2,18 @@
 // explains a decision, branches, and replays. A newer `play` supersedes an
 // older one, and a cancelled request is answered as cancelled.
 
-import { CompileError, type Snapshot } from '../core.ts';
+import { CompileError, type Explanation, type Snapshot } from '../core.ts';
 import { CompiledCache, HELD } from './cache.ts';
+import { answerOf, callsAt } from './inspect.ts';
 import type { SessionReply, SessionRequest } from './protocol.ts';
-import { branch, decisionAt, play, replayLog, snapshotsOf } from './session.ts';
+import { branch, decisionAt, explanationAt, play, replayLog, snapshotsOf } from './session.ts';
 
 const scope = self as unknown as { onmessage: (event: MessageEvent<SessionRequest>) => void; postMessage(message: SessionReply): void };
 const compiled = new CompiledCache(HELD);
 /** Snapshots of the logs this worker has played or been shown, by variant hash and log hash. */
 const snapshots = new Map<string, Snapshot[]>();
+/** The last decision explained, by variant hash, log hash and entry: a second question of it explains nothing. */
+let explained: { key: string; explanation: Explanation } | null = null;
 const cancelled = new Set<number>();
 const queue: Exclude<SessionRequest, { type: 'cancel' }>[] = [];
 let draining = false;
@@ -31,6 +34,14 @@ function answer(request: Exclude<SessionRequest, { type: 'cancel' }>): SessionRe
       if (!snapshots.has(key)) remember(key, snapshotsOf(input, log));
       return snapshots.get(key)!;
     };
+    const explanationOf = ({ log, logHash, seq }: { log: Parameters<typeof snapshotsOf>[1]; logHash: string; seq: number }) => {
+      const key = `${request.hash}:${logHash}:${seq}`;
+      if (explained?.key !== key) {
+        explained = null;
+        explained = { key, explanation: explanationAt(input, log, seq, known(logHash, log)) };
+      }
+      return explained.explanation;
+    };
     switch (request.type) {
       case 'play': {
         const played = play(input, request.seed);
@@ -39,6 +50,10 @@ function answer(request: Exclude<SessionRequest, { type: 'cancel' }>): SessionRe
       }
       case 'decision':
         return { id, type: 'decision', decision: decisionAt(input, request.log, request.seq, known(request.logHash, request.log), request.bind) };
+      case 'explain':
+        return { id, type: 'explained', answer: answerOf(explanationOf(request), request.intent) };
+      case 'calls':
+        return { id, type: 'calls', calls: callsAt(explanationOf(request), request.intent, request.at) };
       case 'branch': {
         const played = branch(input, request.log, request.seq, request.steps, known(request.logHash, request.log), request.binds);
         remember(`${request.hash}:${played.record.logHash}`, played.snapshots);

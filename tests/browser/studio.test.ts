@@ -201,6 +201,7 @@ describe('M1: Run', () => {
     await page.locator('.intent-head', { hasText: 'stride' }).click();
     const before = await page.locator('[data-board="main"] canvas').screenshot();
     await page.locator('.candidate.domain').first().click();
+    await page.waitForFunction(() => studio.state.overlay !== null);
     await settle();
     expect(await page.evaluate(() => studio.state.overlay!.some((call) => call.fn === 'adjacent'))).toBe(true);
     expect((await page.locator('[data-board="main"] canvas').screenshot()).equals(before)).toBe(false);

@@ -3,6 +3,8 @@
 // folder, past its closed `exports`: see `tsconfig.json` and `vite.config.ts`.
 
 export * from 'core/src/index.ts';
+export { isStepAligned } from 'core/src/runtime/range.ts';
+export type { RangeSpec } from 'core/src/runtime/match.ts';
 export { showType, parseType } from 'core/src/types.ts';
 export type { ValueType } from 'core/src/types.ts';
 export type { FieldSpec, KindSpec, IntentSpec, SignalSpec } from 'core/src/compile/program.ts';
