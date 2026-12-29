@@ -38,7 +38,7 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundTable 
     else ctx.issue(`.places.${place}`, `the map has no place called "${place}", so it needs \`at\``);
   }
   const bare: SpaceMap | undefined = size && !registry.hasSpace
-    ? { grid: 'none', adjacency: 8, corners: 'open', unit: 1, width: size[0], height: size[1], defaults: {}, cells: [], blocksMove: [], places: own }
+    ? { grid: 'none', adjacency: 8, corners: 'open', unit: 1, width: size[0], height: size[1], defaults: {}, cells: [], blocksMove: [], blocksSight: [], places: own }
     : undefined;
   // One map for one map given: the board draws the ground again only when its identity changes.
   const staged = new WeakMap<SpaceMap, SpaceMap>();
