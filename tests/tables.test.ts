@@ -80,7 +80,14 @@ describe.each(Object.keys(GAMES) as Game[])('%s', (ruleset) => {
     expect(match.presentation.issues).toEqual([]);
   });
 
-  test.runIf(ruleset !== 'international-draughts')('marks who is to decide, and no one else', () => {
+  // Draughts has no turn marker (#69): neither its players nor its globals say
+  // whose turn it is, and it reports a capture only when there is one.
+  test('marks who is to decide, and no one else, where the state says who', () => {
+    if (ruleset === 'international-draughts') {
+      expect(Object.keys(lookOfGame(ruleset).instruments!)).not.toContain('turn');
+      expect([...match.compiled.registry.globals.keys()]).not.toContain('turn');
+      return;
+    }
     for (const [index, state] of states.entries()) {
       const entry = match.log[decisionsOf(match.log)[index]] as { agent: string; intent: string };
       // A hand is laid down and laid off out of turn, and a passed card may be the partner's.

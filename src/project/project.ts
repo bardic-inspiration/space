@@ -356,7 +356,15 @@ export class Project {
         // What the behavior sets share: the last set to write it is the one in use.
         case 'helpers': case 'considerations': case 'precedents': case 'actors':
           return this.place(writer(sources.behaviors, [head, ...rest]) ?? writer(sources.behaviors, [head, ...rest.slice(0, 1)]) ?? sources.behaviors[0] ?? sources.ruleset, [head, ...rest], issue);
-        case 'extensions': return this.place(sources.extensions[Number(rest[0])] ?? sources.ruleset, rest.slice(1), issue);
+        case 'extensions': {
+          const file = sources.extensions[Number(rest[0])];
+          if (file === undefined) return this.place(sources.ruleset, rest.slice(1), issue);
+          // Core refuses what an extension adds by its path with its patterns expanded.
+          const doc = resolved.input.extensions[Number(rest[0])];
+          const path = rest.slice(1);
+          const added = !hasNode(this.texts.get(file) ?? '', path) && asWritten(doc, expanded(doc, resolved.input.kit), path) === null;
+          return this.place(file, added ? ['uses'] : path, issue);
+        }
         case 'behaviors': {
           // Structure is refused by set (`behaviors.0...`); a score or goal by name, and the last set that wrote it is the one to show.
           if (/^\d+$/.test(rest[0] ?? '')) return this.place(sources.behaviors[Number(rest[0])] ?? sources.ruleset, rest.slice(1), issue);

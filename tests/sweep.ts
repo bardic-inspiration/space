@@ -84,6 +84,36 @@ function extension(text: string, kind: string, pattern: boolean): string {
   ].join('\n') + '\n';
 }
 
+/** Every document a ruleset is made of but its behaviors, maps and scenarios: the ruleset, then its modules. */
+const layersOf = (project: Project, ruleset: string): string[] => [
+  project.text(`rulesets/${ruleset}/ruleset.yaml`)!,
+  ...project.ids(ruleset, undefined, 'modules').map((module) => project.text(`rulesets/${ruleset}/modules/${module}.yaml`)!),
+];
+
+const firstKind = (documents: string[]): string => documents.flatMap((text) => Object.keys((parse(text) as { kinds?: object }).kinds ?? {}))[0];
+
+/**
+ * Uses a pattern in an extension of a ruleset that opens no more than it ships
+ * with, so that core refuses what the pattern adds. Returns the extension's
+ * text and where core's errors about it are shown.
+ */
+export function shutOut(project: Project, ruleset: string): { text: string; shown: Shown[] } {
+  const id = 'sweep-shut';
+  project.createVariant(ruleset, id, project.variants(ruleset)[0]);
+  const documents = layersOf(project, ruleset);
+  const text = extension(documents[0], firstKind(documents), true);
+  project.writeShadow(ruleset, id, 'extensions/probe.yaml', text);
+  project.writeVariant(ruleset, id, { ...project.variant(ruleset, id)!.doc, extensions: ['probe'] });
+  const resolved = project.resolve(ruleset, id)!;
+  try {
+    compileInput(resolved.input);
+  } catch (error) {
+    if (!(error instanceof CompileError)) throw error;
+    return { text, shown: project.locate(resolved, error.issues) };
+  }
+  return { text, shown: [] };
+}
+
 /**
  * Makes a variant of a ruleset in the mode asked for, and breaks each string of
  * each document it writes, or of those `rels` names, in turn. A spot core
@@ -97,8 +127,7 @@ export function* sweep(project: Project, ruleset: string, mode: Mode): Generator
   const base = project.text(`rulesets/${ruleset}/ruleset.yaml`)!;
   texts.set('ruleset.yaml', mode === 'with an extension that uses a pattern' ? opened(base) : base);
   if (mode !== 'alone') {
-    const documents = [base, ...project.ids(ruleset, undefined, 'modules').map((module) => project.text(`rulesets/${ruleset}/modules/${module}.yaml`)!)];
-    const kind = documents.flatMap((text) => Object.keys((parse(text) as { kinds?: object }).kinds ?? {}))[0];
+    const kind = firstKind(layersOf(project, ruleset));
     texts.set('extensions/probe.yaml', extension(base, kind, mode === 'with an extension that uses a pattern'));
     project.writeVariant(ruleset, id, { ...project.variant(ruleset, id)!.doc, extensions: ['probe'] });
   }

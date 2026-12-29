@@ -28,6 +28,33 @@ instruments:
       ice:
         values:
           "true": { color: "#7fd6ea" }
+  # What lies on the ground or covers it, listed before the creatures so that
+  # they are drawn over it.
+  zone:
+    form: area
+    of: zone
+    cells: "self.cells"
+  patch:
+    form: area
+    of: patch
+    cells: "self.cells"
+  glow:
+    form: token
+    of: glow
+    at: "self.pos"
+    label: "light"
+  # The square marks what lies under a creature standing on it.
+  lying:
+    form: area
+    of: loose
+    cells: "[self.pos]"
+    color: "#e6c229"
+  loose:
+    form: token
+    of: loose
+    at: "self.pos"
+    # One of the two is empty: what lies there is a weapon or an item.
+    label: "{weapon.0.name}{item.0.name}"
   creature:
     form: token
     of: creature
@@ -88,7 +115,7 @@ effects:
     save.rolled: { kind: entity, to: creature, color: "#c9a227" }
 
 colors:
-  side: { adventurers: "#3a6fb5", monsters: "#b5483a", fiends: "#7a5bb0", raiders: "#c2762c", undead: "#5d7a4a", red: "#b5483a", blue: "#3a6fb5" }
+  side: { adventurers: "#3a6fb5", monsters: "#b5483a", fiends: "#7a5bb0", raiders: "#b04f8a", undead: "#5d7a4a", red: "#b5483a", blue: "#3a6fb5" }
 
 outcome: winner
 
