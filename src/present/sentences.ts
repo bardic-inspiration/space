@@ -157,6 +157,9 @@ function namesSecret(path: string[], found: Typed, described: Described, ctx: Se
   }
   const written = path.length === 1 && (path[0] === 'value' || path[0] === 'was');
   const name = written ? String(described.scope.field?.value) : path.at(-1)!;
+  // A report that names its cards `cards` counts in its other lists, as gin's `left` does.
+  const report = path[0] === 'fields' && ctx.registry.reports.get(String(described.scope.report?.value));
+  if (report && report.fields.has('cards') && name !== 'cards' && !ctx.presentation.drawn.has(name) && found.type?.k === 'list') return false;
   return holdsCard(name, found.type, ctx.presentation.drawn) && tells(found.value, ctx);
 }
 

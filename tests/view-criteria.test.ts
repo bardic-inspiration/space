@@ -257,6 +257,17 @@ test('a view’s log keeps what the agent may know: its own card, a card face up
   expect(stud.row(bet, first, before)).toBe(`set game.top ${bet.value}`);
 });
 
+test('a report’s other numbers read the same whatever the cards are', () => {
+  const { log, cache, row } = watch('gin-rummy');
+  const me = Object.entries(cache.at(log.length).entities).find(([, entity]) => entity.kind === 'player')![0];
+  const before = decisionsOf(log)[2];
+  const hands = log.slice(before).filter((entry) => entry.t === 'observe' && entry.agent === me && entry.report === 'hand');
+  const left = hands.map((entry) => row(entry, me, before)).filter((said) => said.includes('left '));
+  expect(left.length).toBeGreaterThan(0);
+  for (const said of left) expect(said).not.toContain('left ?');
+  expect(left.some((said) => /left \d/.test(said))).toBe(true);
+});
+
 test('pathfinder as one creature: the roll of another’s initiative reads `?`, and an attack roll doesn’t', () => {
   const { log, cache, row, unseen } = watch('pathfinder-2e-slice');
   const me = (log.find((entry) => entry.t === 'intent') as Extract<GameEvent, { t: 'intent' }>).agent;
