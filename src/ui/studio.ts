@@ -63,6 +63,8 @@ export interface StudioState {
   opening: boolean;
   error: string | null;
   notice: string | null;
+  /** What the look in use could not work out: shown with the errors, and not one of them. */
+  notes: FileIssue[];
   theme: 'light' | 'dark';
   mode: Mode;
   /** Whether the log shows what agents are told. */
@@ -134,6 +136,7 @@ const initial: StudioState = {
   opening: true,
   error: null,
   notice: null,
+  notes: [],
   theme: 'light',
   told: false,
   mode: 'run',
@@ -374,13 +377,17 @@ export class Studio {
     presentation.onIssue = (issue) => queueMicrotask(() => {
       if (this.state.presentation === presentation) this.set({ issues: [...this.state.issues, project.place(path, issue.path.split('.'), issue)] });
     });
+    presentation.onNote = (note) => queueMicrotask(() => {
+      if (this.state.presentation === presentation) this.set({ notes: [...this.state.notes, project.place(path, note.path.split('.'), note)] });
+    });
+    const notes = presentation.notes.map((note) => project.place(path, note.path.split('.'), note));
     const issues = [
       ...this.state.issues.filter((issue) => !issue.file.startsWith('studio/presentation/')), ...file.issues,
       ...presentation.issues.map((issue) => project.place(path, issue.path.split('.'), issue)),
     ];
     // A match of the variant as it now resolves is shown under the new binding; any other stays as it was played.
     const reopen = (watched: Watched | null) => (watched && watched.hash === this.state.hash ? this.watch(watched.log, watched.record, watched, compiled, presentation) : watched);
-    this.set({ presentation, issues, match: reopen(this.state.match), branch: reopen(this.state.branch) });
+    this.set({ presentation, issues, notes, match: reopen(this.state.match), branch: reopen(this.state.branch) });
   }
 
   /** What the workers are asked to play. While rules load there is nothing: what is held is another variant's. */

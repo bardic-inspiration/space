@@ -1,8 +1,8 @@
 // Readers: an instrument's bindings (`count`, `cards`, `at`, `dim`) are CEL,
 // checked with `compileExpression` like any rule and evaluated on the state
 // at the cursor (S18). They read facts and give an instrument no rules. One
-// that can't be worked out for a state reads as null, which is unknown: a look
-// never takes the page down (`docs/board.md`).
+// that can't be worked out for a state reads as null, which is unknown, and is
+// noted: a look never takes the page down (`docs/board.md`).
 
 import { CompileError, compileExpression, type State, type Value } from '../core.ts';
 import type { CheckContext, Expr, Reader } from './types.ts';
@@ -46,7 +46,8 @@ export function reader(ctx: CheckContext, source: Expr, path: string, options: O
     const [, not, field] = own;
     return { type: expression.type, read: (state, id) => {
       const value = state.entities[id!]?.fields[field] ?? null;
-      return not ? !value : value;
+      // Unknown stays unknown: its negation is not true.
+      return not && value !== null ? !value : value;
     } };
   }
   const global = /^game\.([A-Za-z_]\w*)$/.exec(text);
@@ -67,8 +68,9 @@ export function reader(ctx: CheckContext, source: Expr, path: string, options: O
         let value: Value = null;
         try {
           value = expression.evaluate(state, scenario, { vars: { ...(options.of ? { self: id } : {}), ...given } });
-        } catch {
-          // Compiling refused what is wrong with the expression itself, so this is the state's doing.
+        } catch (error) {
+          // It may be the state's doing or the expression's; an entity that is gone is neither.
+          if (id === undefined || state.entities[id]) ctx.failed?.(path, (error as Error).message, state);
         }
         held.set(key, value);
       }
