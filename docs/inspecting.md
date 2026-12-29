@@ -55,7 +55,7 @@ A presentation file may word a row by report type, under `sentences.observe`, `s
 
 ## An entity
 
-At a point of a match the inspector lists the fields that are worth reading: those away from their default, those with none, and those the last entry changed, which are marked. A D&D creature has some 460 fields, of which this lists a few dozen. The filter looks over the names of every field, and **All fields** lists every one. A field that the presentation file shows as cards shows its cards.
+At a point of a match the inspector lists the fields that are worth reading: those away from their default, those with none, and those the last entry changed, which are marked. A D&D creature has some 460 fields, of which this lists a few dozen. The filter looks over the names of every field, and **All fields** lists every one. A field that the presentation file shows as cards shows its cards. Build's inspector lists an entity as the scenario starts it in the same way, with nothing marked and each value as written.
 
 Derived values are folded, and worked out only while open.
 

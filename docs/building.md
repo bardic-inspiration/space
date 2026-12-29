@@ -16,7 +16,7 @@ The tab lists what the scenario writes, whether or not core accepts it. Choosing
 
 - For one placed `from` an entry, the entry's name, and its fields in three groups: those only the scenario gives, those it overrides, and those it inherits. Editing an inherited field writes an override. Taking it back, or typing the entry's own value, removes it from the text.
 - What core refuses about it, such as a missing seat. A refused scenario is not compiled, so the board keeps the last one that was.
-- In the inspector, its fields as they stand at the start, [as Run lists them](inspecting.md#an-entity-and-a-cell): those worth reading, a filter and **All fields**. Neither changes a variant or its hash (INV-1).
+- In the inspector, its fields as they stand at the start, [as Run lists them](inspecting.md#an-entity): those worth reading, a filter and **All fields**. Neither changes a variant or its hash (INV-1).
 - Its links. Deleting an entity removes the links that name it, or a copy made for it (`<id>/<entry>`).
 
 ## Moving
