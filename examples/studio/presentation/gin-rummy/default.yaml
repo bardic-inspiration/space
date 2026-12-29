@@ -83,3 +83,4 @@ sentences:
   global:
     hand: "hand {value}"
     top: "top of the pile: {value.face}"
+    barred: "barred from discard: {value.face}"

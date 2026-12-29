@@ -8,7 +8,8 @@ import { descendantSignal, type LogTree } from '../log/tree.ts';
 import type { Presentation } from './presentation.ts';
 import { plain, readPath, type Part, type Typed } from './template.ts';
 import type { InlineNode, SentenceGroup } from './types.ts';
-import type { Unseen } from '../log/unseen.ts';
+import { resultOf, type Unseen } from '../log/unseen.ts';
+import { holdsCard } from '../log/cards.ts';
 
 const ref = (kind: string): ValueType => ({ k: 'ref', kind });
 
@@ -144,11 +145,40 @@ const UNKNOWN: Typed = { value: '?' };
 
 /** Whether a value names a card that the agent isn't to know yet. */
 const tells = (value: Value | undefined, ctx: SentenceContext): boolean =>
-  !!ctx.secret && [value].flat().some((card) => typeof card === 'number' && ctx.secret!.has(card));
+  !!ctx.secret && [value].flat(2).some((card) => typeof card === 'number' && ctx.secret!.has(card));
+
+/** Whether what a path reads is such a card: the value is one, and its field, param or report field holds cards. */
+function namesSecret(path: string[], found: Typed, described: Described, ctx: SentenceContext): boolean {
+  if (!ctx.secret) return false;
+  // A report kept per card is keyed by its number.
+  if (path.length === 1 && path[0] === 'key') {
+    const report = described.scope.report && ctx.registry.reports.get(String(described.scope.report.value));
+    return !!report?.fields.has('card') && typeof found.value === 'string' && tells(Number(found.value), ctx);
+  }
+  const written = path.length === 1 && (path[0] === 'value' || path[0] === 'was');
+  const name = written ? String(described.scope.field?.value) : path.at(-1)!;
+  return holdsCard(name, found.type, ctx.presentation.drawn) && tells(found.value, ctx);
+}
+
+/** A roll that dealt a card reading as `?` would give its number. */
+function dealtSecret(seq: number, ctx: SentenceContext): boolean {
+  const led = ctx.secret && resultOf(ctx.registry, ctx.tree, seq);
+  if (!led || (led.t !== 'set' && led.t !== 'global')) return false;
+  const declared = led.t === 'global' ? ctx.registry.globals.get(led.field)?.type
+    : ctx.registry.kinds.get(ctx.stateAt(led.seq).entities[led.id]?.kind ?? '')?.fields.get(led.field)?.type;
+  return holdsCard(led.field, declared, ctx.presentation.drawn) && tells(led.value, ctx);
+}
 
 /** What one agent may read at a path: `?` for what it doesn't know. */
 function read(path: string[], described: Described, ctx: SentenceContext): Typed {
-  if (path.at(-1) === 'face' && tells(read(path.slice(0, -1), described, ctx).value, ctx)) return UNKNOWN;
+  // A face is as secret as the number under it.
+  if (path.at(-1) === 'face' && read(path.slice(0, -1), described, ctx) === UNKNOWN) return UNKNOWN;
+  const found = readKnown(path, described, ctx);
+  return namesSecret(path, found, described, ctx) ? UNKNOWN : found;
+}
+
+/** What the agent's view of the entry's own moment has at a path. */
+function readKnown(path: string[], described: Described, ctx: SentenceContext): Typed {
   const { unseen } = described;
   if (!unseen) return readAt(path, described, ctx, described.state);
   const holder = path[0] === 'values' ? 'fields' : path[0];
@@ -176,7 +206,7 @@ function fillInline(parts: Part[], described: Described, ctx: SentenceContext): 
     // A value written to a field an instrument is bound to is drawn as that instrument draws it.
     if (part.path.length === 1 && part.path[0] === 'value' && found !== UNKNOWN) {
       const bound = written(described, ctx, found.value);
-      if (bound) return [tells(found.value, ctx) && typeof bound !== 'string' && bound.class.startsWith('i-cards') ? '?' : bound];
+      if (bound) return [bound];
     }
     return show(found, described, ctx);
   });
@@ -201,7 +231,7 @@ function told(entry: Extract<GameEvent, { t: 'observe' | 'withdraw' | 'memory' }
   const verb = entry.t === 'observe' ? 'is told' : entry.t === 'withdraw' ? 'no longer holds' : MEMORY[entry.op];
   // A key that only repeats the report's name says nothing.
   const what = entry.key === undefined || entry.key === entry.report ? entry.report : `${entry.report} ${entry.key}`;
-  const head: InlineNode[] = [...show(described.scope.agent, described, ctx), ` ${verb} ${what}`];
+  const head: InlineNode[] = [...show(described.scope.agent, described, ctx), ` ${verb} ${namesSecret(['key'], described.scope.key, described, ctx) ? `${entry.report} ?` : what}`];
   const fields = described.scope.fields.value as Record<string, Value> | undefined;
   const names = described.changed ?? Object.keys(fields ?? {});
   if (names.length === 0) return entry.t === 'observe' ? [...head, ', as before'] : head;
@@ -211,8 +241,8 @@ function told(entry: Extract<GameEvent, { t: 'observe' | 'withdraw' | 'memory' }
 /** The sentence an entry gets with no template: built from its own fields, e.g. *set worg.hp 12*. */
 function generic(entry: GameEvent, described: Described, ctx: SentenceContext): InlineNode[] {
   const value = () => {
-    if (described.unseen?.paths.has('value')) return ['?'];
-    const found = described.scope.value;
+    const found = read(['value'], described, ctx);
+    if (found === UNKNOWN) return ['?'];
     return written(described, ctx, found.value) ? [written(described, ctx, found.value)!] : show(found, described, ctx);
   };
   switch (entry.t) {
@@ -224,7 +254,10 @@ function generic(entry: GameEvent, described: Described, ctx: SentenceContext): 
     case 'ground': return [`ground ${showCell(entry.at)} ${entry.layer} ${plain(entry.value)}`];
     case 'link': case 'unlink':
       return [`${entry.t} ${entry.rel} `, ...show(described.scope.from, described, ctx), ' → ', ...show(described.scope.to, described, ctx)];
-    case 'roll': return [`roll ${entry.n}d${entry.d}: ${entry.values.join(' + ')}${entry.values.length > 1 ? ` = ${described.scope.total.value}` : ''}`];
+    case 'roll': {
+      if (described.unseen?.paths.has('values') || dealtSecret(entry.seq, ctx)) return [`roll ${entry.n}d${entry.d}: ?`];
+      return [`roll ${entry.n}d${entry.d}: ${entry.values.join(' + ')}${entry.values.length > 1 ? ` = ${described.scope.total.value}` : ''}`];
+    }
     case 'intent': return [`${entry.seat}: ${entry.intent}`, ...pairs(entry.params, 'params', described, ctx)];
     case 'signal': return [entry.name, ...pairs(entry.args, 'args', described, ctx)];
     case 'observe': case 'withdraw': case 'memory': return told(entry, described, ctx);

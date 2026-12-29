@@ -3,6 +3,7 @@
 // signal names, from what the entry went on to show the agent.
 
 import type { GameEvent, Registry, Scenario, State, Value, ValueType } from '../core.ts';
+import { holdsCard } from './cards.ts';
 import { isAgent, viewFor } from '../present/view.ts';
 import type { LogTree, TreeNode } from './tree.ts';
 
@@ -98,9 +99,38 @@ function judge(compiled: Compiled, tree: LogTree, entry: GameEvent, stateAt: (co
       }
       break;
     }
+    case 'roll': {
+      // A roll gives away what it led to: the card it dealt, or the number it set. A signal the agent knows of
+      // announces it.
+      const led = registry.secrets ? resultOf(registry, tree, entry.seq) : undefined;
+      if (led && unseenIn(compiled, tree, led, stateAt, agent).beyond) {
+        paths.add('values');
+        beyond = true;
+      }
+      break;
+    }
     default:
   }
   return { beyond, paths, view };
+}
+
+/**
+ * What a roll led to: the first signal or write after it, before the next roll
+ * or decision. A global no agent ever sees is passed over, as a deck is.
+ */
+export function resultOf(registry: Registry, tree: LogTree, seq: number): GameEvent | undefined {
+  let rolled = true;
+  for (let next = seq + 1; next < tree.bySeq.length; next++) {
+    const entry = tree.bySeq[next]?.entry;
+    if (!entry) continue;
+    // Dice thrown together share what they lead to.
+    if (entry.t === 'roll' && rolled) continue;
+    rolled = false;
+    if (entry.t === 'roll' || entry.t === 'intent') return undefined;
+    if (entry.t === 'global' && registry.globals.get(entry.field)?.visible?.constant === false) continue;
+    if (entry.t === 'signal' || entry.t === 'set' || entry.t === 'global' || entry.t === 'create' || entry.t === 'destroy') return entry;
+  }
+  return undefined;
 }
 
 /** The values the agent comes to see in what an entry caused. */
@@ -128,17 +158,26 @@ function shownBy(compiled: Compiled, tree: LogTree, seq: number, stateAt: (count
 
 /**
  * The card numbers a view leaves out: those of the lists of them it doesn't
- * have. The log lists what comes after the cursor too, where a card the agent
- * can't see yet may be played.
+ * have, but for the cards it shows elsewhere, as the top of a pile. The log
+ * lists what comes after the cursor too, where a card the agent can't see yet
+ * may be played.
  */
-export function secretCards(registry: Registry, view: State, truth: State): ReadonlySet<number> {
+export function secretCards({ drawn }: { drawn: ReadonlySet<string> }, registry: Registry, view: State, truth: State, agent: string): ReadonlySet<number> {
   const secret = new Set<number>();
-  const add = (value: Value | undefined, held: Value | undefined, type: ValueType) => {
-    if (held === undefined && type.k === 'list' && type.of.k === 'int') for (const card of (value ?? []) as number[]) secret.add(card);
+  const shown: Value[] = [];
+  const add = (name: string, value: Value | undefined, held: Value | undefined, type: ValueType) => {
+    if (!holdsCard(name, type, drawn)) return;
+    if (held !== undefined) shown.push(held);
+    else if (type.k === 'list') for (const card of [value ?? []].flat()) secret.add(card as number);
   };
   for (const [id, entity] of Object.entries(truth.entities)) {
-    for (const [name, spec] of registry.kinds.get(entity.kind)!.fields) add(entity.fields[name], view.entities[id]?.fields[name], spec.type);
+    for (const [name, spec] of registry.kinds.get(entity.kind)!.fields) add(name, entity.fields[name], view.entities[id]?.fields[name], spec.type);
   }
-  for (const [name, spec] of registry.globals) add(truth.game[name], view.game[name], spec.type);
+  for (const [name, spec] of registry.globals) add(name, truth.game[name], view.game[name], spec.type);
+  // What it holds a report of, it knows.
+  for (const reports of Object.values(view.experience[agent] ?? {})) {
+    for (const { current } of Object.values(reports)) shown.push(current?.fields.card ?? [], current?.fields.cards ?? []);
+  }
+  for (const card of shown.flat()) secret.delete(card as number);
   return secret;
 }
