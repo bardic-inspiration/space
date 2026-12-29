@@ -1,41 +1,8 @@
 # Spec: the board
 
-Battleship, spades and gin rummy show an empty board, and stud shows none.
+Spades and gin rummy show an empty board, and stud shows none.
 
 How a map with levels is drawn and looked into is in [`docs/board.md`](../docs/board.md). Board heights are in cells, up from the bottom of level 0.
-
-## Seas and shots
-
-Plan: #33, task #38.
-
-**What.** Battleship shows two seas side by side, each with one fleet and the shots that fell on it. Both fleets are placed on the same 36 squares, so on one board they would cover each other. A miss is recorded nowhere but in what the shooter was told, so an instrument can draw reports.
-
-**Shape.** Two forms, and one key for a presentation file:
-
-```yaml
-format: 1
-presentation: { ruleset: battleship, title: Two seas }
-boards: { red: Red's sea, blue: Blue's sea }
-instruments:
-  sea: { form: map }
-  fleet: { form: area, of: ship, cells: self.cells, board: self.owner, color: { by: owner }, dim: self.sunk }
-  shots:
-    form: mark
-    report: shot
-    at: at
-    board: "agent.seat == 'red' ? 'blue' : 'red'"
-    glyph: { by: hit, values: { "true": cross, "false": dot } }
-```
-
-- **`boards`** draws the map once for each entry, side by side with its title above. `board` on an instrument is an expression that gives a key. Without `board` an instrument is on every one. A key that isn't listed draws nothing and is an issue once.
-- **`area`** covers the cells of a `list<cell>` with one outlined shape. A click on it selects the entity. With no look, a kind with one `list<cell>` field and no `cell` field gets one.
-- **`mark`** draws a glyph for each report of a type that agents hold: `report` names the type, `at` the field that is its cell, and `glyph` a glyph, or one by a field's value. `agent` is the agent told, in `board` and `color`. The glyphs are `cross`, `dot` and `ring`.
-- A cell picked on any of the boards is the same cell of the map, and the selection shows on all of them.
-- Heatmaps, effects and the overlay draw on the first board, unless their entity is on another.
-
-**Not changing.** A fork beside its parent is still two boards of the page, each with its seas.
-
-**Makes false.** Nothing in `docs/`.
 
 ## Tables and pieces
 

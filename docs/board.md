@@ -1,6 +1,6 @@
 # The board
 
-How a map with levels is drawn, and how pieces stand on it. The rest of the board is in [`studio.md`](studio.md#board-view).
+How a map with levels is drawn, how pieces stand on it, and how a map is drawn more than once. The rest of the board is in [`studio.md`](studio.md#board-view).
 
 ## Maps with levels
 
@@ -45,3 +45,42 @@ instruments:
 ```
 
 With no look, a token takes the color of its kind's one field of type `seat`, whatever the field is called. Where a look colors only some values of a field, the others take colors from the palette that it has not used.
+
+## Boards side by side
+
+A presentation file's `boards` draws the map once for each entry, side by side, with its title above. Battleship has two seas, since both fleets are placed on the same squares:
+
+```yaml
+boards: { red: Red's sea, blue: Blue's sea }
+instruments:
+  sea: { form: map }
+  fleet: { form: area, of: ship, cells: self.cells, board: self.owner, color: { by: owner }, dim: self.sunk }
+  shots:
+    form: mark
+    report: shot
+    at: at
+    board: "agent.seat == 'red' ? 'blue' : 'red'"
+    glyph: { by: hit, values: { "true": cross, "false": dot } }
+```
+
+`board` on an instrument is an expression that gives a key of `boards`. Without it, the instrument is on every board. What has a key that isn't listed is not drawn, and the key is an issue once, when a state first gives it.
+
+A cell picked on any board is the same cell of the map, and a selected cell shows on all of them. A selected entity shows where it lies. Heatmaps and effects are drawn on the first board, unless their entity is on another. So is the debug overlay, whose entity is the one that decides.
+
+A fork beside its parent is two boards of the page, each with all of these.
+
+## Areas
+
+`area` covers the cells of a `list<cell>` with one outlined shape, in its `color` and faded when `dim`. A click on any of its cells selects the entity, which is then outlined.
+
+With no look, a kind with a `list<cell>` field and no `cell` field gets one. Of several such lists, it takes the one field with no default: a Battleship ship's `cells`, not its `hits`.
+
+## Marks
+
+`mark` draws a glyph for each report of one type that an agent holds, so that what is recorded only in what an agent was told can be seen. Rewinding takes marks away with the reports.
+
+- `report` names the report type, and `at` its field that is a cell.
+- `glyph` is `cross`, `dot` or `ring`, or one of them by the value of a field: `{ by, values }`. A report whose value has none is not drawn.
+- `board` and `color` see the agent told as `agent`. Without `color`, a mark is in the theme's ink.
+
+A click goes through a mark to what it lies on.
