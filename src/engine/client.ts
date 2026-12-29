@@ -1,9 +1,10 @@
 // The page's side of the workers: the session worker as promises, and the
 // batch pool as a queue of seeds.
 
-import type { GameEvent, MatchRecord } from '../core.ts';
+import type { GameEvent, HostCall, MatchRecord } from '../core.ts';
 import type { BatchRecord, MetricsDoc } from '../analyze/metrics.ts';
 import { HELD, type Run } from './cache.ts';
+import type { CallsAt, IntentAnswer } from './inspect.ts';
 import type { BatchReply, BatchRequest, Issue, SessionReply, SessionRequest } from './protocol.ts';
 import type { DecisionInfo, ForkSteps } from './session.ts';
 
@@ -74,6 +75,18 @@ export class SessionClient {
     const reply = await this.ask(run, { type: 'decision', log, logHash, seq, bind });
     if (reply.type !== 'decision') throw new Error(`unexpected ${reply.type}`);
     return reply.decision;
+  }
+
+  async explain(run: Run, log: GameEvent[], logHash: string, seq: number, intent: string): Promise<IntentAnswer | null> {
+    const reply = await this.ask(run, { type: 'explain', log, logHash, seq, intent });
+    if (reply.type !== 'explained') throw new Error(`unexpected ${reply.type}`);
+    return reply.answer;
+  }
+
+  async calls(run: Run, log: GameEvent[], logHash: string, seq: number, intent: string, at: CallsAt): Promise<HostCall[]> {
+    const reply = await this.ask(run, { type: 'calls', log, logHash, seq, intent, at });
+    if (reply.type !== 'calls') throw new Error(`unexpected ${reply.type}`);
+    return reply.calls;
   }
 
   async branch(run: Run, log: GameEvent[], logHash: string, seq: number, steps: ForkSteps, binds?: Record<string, string>): Promise<{ log: GameEvent[]; record: MatchRecord }> {

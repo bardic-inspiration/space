@@ -16,6 +16,7 @@ import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, typ
 import { CompiledCache, HELD } from '../engine/cache.ts';
 import { rulesHash, variantHash, type Compiled } from '../engine/input.ts';
 import type { DecisionInfo, ForkSteps } from '../engine/session.ts';
+import type { CallsAt, IntentAnswer } from '../engine/inspect.ts';
 import { StateCache, decisionsOf } from '../log/cursor.ts';
 import { buildTree, type LogTree } from '../log/tree.ts';
 import { bindPresentation, type Presentation } from '../present/presentation.ts';
@@ -528,6 +529,42 @@ export class Studio {
         if (ask === this.asked && !(error instanceof Cancelled)) this.set({ decision: { seq: cursor, info: null, error: (error as Error).message } });
       });
     }, 60);
+  }
+
+  // ── A decision, asked about ─────────────────────────────────────────────
+
+  /** The latest drawing asked for: an earlier answer that comes after it is dropped. */
+  private drawing = 0;
+
+  /** The decision in hand and what the session worker is asked about it with; null when there is none to ask about. */
+  private inHand() {
+    const { decision } = this.state;
+    const watched = this.watched;
+    const run = this.run;
+    if (!decision?.info || !watched || !run || run.hash !== watched.hash) return null;
+    return { info: decision.info, args: [run, watched.log, watched.record.logHash, decision.seq] as const };
+  }
+
+  /** One intent of the decision in hand: null when it isn't offered, undefined when the decision is gone meanwhile. */
+  async explain(intent: string): Promise<IntentAnswer | null | undefined> {
+    const held = this.inHand();
+    if (!held) return undefined;
+    const answer = await this.sessionClient.explain(...held.args, intent);
+    return this.state.decision?.info === held.info ? answer : undefined;
+  }
+
+  /** Draws the host calls behind one domain, candidate or gate on the board. */
+  async drawCalls(intent: string, at: CallsAt): Promise<void> {
+    const held = this.inHand();
+    if (!held) return;
+    const turn = ++this.drawing;
+    const calls = await this.sessionClient.calls(...held.args, intent, at);
+    if (turn === this.drawing && this.state.decision?.info === held.info) this.set({ overlay: calls });
+  }
+
+  clearOverlay(): void {
+    this.drawing += 1;
+    this.set({ overlay: null });
   }
 
   selectEntity(entity: string | undefined, cell?: Cell): void {

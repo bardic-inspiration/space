@@ -3,9 +3,10 @@
 // The input goes once per variant hash: a worker keeps the last few, and
 // answers `need-input` for one it doesn't hold.
 
-import type { GameEvent, MatchRecord } from '../core.ts';
+import type { GameEvent, HostCall, MatchRecord } from '../core.ts';
 import type { BatchRecord, MetricsDoc } from '../analyze/metrics.ts';
 import type { RunInput } from './input.ts';
+import type { CallsAt, IntentAnswer } from './inspect.ts';
 import type { DecisionInfo, ForkSteps } from './session.ts';
 
 export interface Issue {
@@ -25,6 +26,8 @@ interface Base {
 export type SessionRequest =
   | (Base & { type: 'play'; seed: string })
   | (Base & { type: 'decision'; log: GameEvent[]; logHash: string; seq: number; bind?: Record<string, string> })
+  | (Base & { type: 'explain'; log: GameEvent[]; logHash: string; seq: number; intent: string })
+  | (Base & { type: 'calls'; log: GameEvent[]; logHash: string; seq: number; intent: string; at: CallsAt })
   | (Base & { type: 'branch'; log: GameEvent[]; logHash: string; seq: number; steps: ForkSteps; binds?: Record<string, string> })
   | (Base & { type: 'replay'; log: GameEvent[] })
   | { type: 'cancel'; id: number };
@@ -32,6 +35,8 @@ export type SessionRequest =
 export type SessionReply = { id: number } & (
   | { type: 'played'; log: GameEvent[]; record: MatchRecord }
   | { type: 'decision'; decision: DecisionInfo }
+  | { type: 'explained'; answer: IntentAnswer | null }
+  | { type: 'calls'; calls: HostCall[] }
   | { type: 'replayed'; ok: boolean; error?: string }
   | { type: 'errors'; errors: Issue[] }
   | { type: 'error'; error: string }

@@ -4,7 +4,7 @@
 
 import {
   Match, RuleError, UtilitySeat, fork, hashLog, replay, summarize,
-  type Authored, type Decision, type Explanation, type GameEvent, type MatchRecord, type Option, type Seat, type Snapshot, type Value,
+  type Authored, type Decision, type Explanation, type GameEvent, type MatchRecord, type Option, type ScoreParts, type Seat, type Snapshot, type Value,
 } from '../core.ts';
 import { driverOf, type Compiled } from './input.ts';
 
@@ -40,11 +40,14 @@ export interface DecisionInfo {
   options: readonly Option[];
   /** The bound behavior's utility for each option; null for a seat that plays at random. */
   scores: number[] | null;
+  /** How each score comes about: its terms and goals. Null where `scores` is. */
+  parts: Pick<ScoreParts, 'combine' | 'terms' | 'goals'>[] | null;
   /** For each option with ranges, a value for each: the log's for the option it chose, else the behavior's, else the least. */
   values: (Record<string, number> | null)[];
   /** The index of the option the log chose, or -1 when the entry is a referee's ruling. */
   chosen: number;
-  explanation: Explanation;
+  /** The intents with a legal option, in the order offered, and how many each has. */
+  intents: { intent: string; legal: number }[];
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -84,12 +87,30 @@ function forkAt(compiled: Compiled, log: readonly GameEvent[], seq: number, snap
   return fork(compiled.registry, compiled.scenario, log, seq, { from: before(snapshots, seq) });
 }
 
-/** The decision at `seq` of a log: its options, how the seat's behavior scores them, and why they are what they are. */
-export function decisionAt(compiled: Compiled, log: readonly GameEvent[], seq: number, snapshots: Snapshot[] = [], bind?: Record<string, string>): DecisionInfo {
-  const entry = log[seq];
+/** The intents of some options, in the order first offered. */
+function intentsOf(options: readonly Option[]): DecisionInfo['intents'] {
+  const found = new Map<string, number>();
+  for (const { intent } of options) found.set(intent, (found.get(intent) ?? 0) + 1);
+  return [...found].map(([intent, legal]) => ({ intent, legal }));
+}
+
+/** The match at the decision of entry `seq`, and that decision. */
+function pendingAt(compiled: Compiled, log: readonly GameEvent[], seq: number, snapshots: Snapshot[]): { match: Match; decision: Decision } {
   const match = forkAt(compiled, log, seq, snapshots);
   const decision = match.advance();
   if (!decision) throw new RuleError('no-decision', `the match had ended by entry ${seq}`);
+  return { match, decision };
+}
+
+/** Why the decision at `seq` offers what it does, every candidate of every intent. */
+export function explanationAt(compiled: Compiled, log: readonly GameEvent[], seq: number, snapshots: Snapshot[] = []): Explanation {
+  return pendingAt(compiled, log, seq, snapshots).match.explain();
+}
+
+/** The decision at `seq` of a log: its options, and how the seat's behavior scores them. */
+export function decisionAt(compiled: Compiled, log: readonly GameEvent[], seq: number, snapshots: Snapshot[] = [], bind?: Record<string, string>): DecisionInfo {
+  const entry = log[seq];
+  const { match, decision } = pendingAt(compiled, log, seq, snapshots);
   const seat = compiled.seats(bind)[decision.seat];
   const chosen = entry.t === 'intent' && entry.of !== undefined ? decision.options.findIndex((option) => made(option, entry.params, entry.intent)) : -1;
   const explained = seat instanceof UtilitySeat ? match.explainChoice(seat.behavior).options : null;
@@ -99,11 +120,12 @@ export function decisionAt(compiled: Compiled, log: readonly GameEvent[], seq: n
     driver: driverOf(seat),
     options: decision.options,
     scores: explained && explained.map((option) => option.score),
+    parts: explained && explained.map(({ combine, terms, goals }) => ({ combine, terms, goals })),
     values: decision.options.map((option, index) => (!option.ranges ? null
       : index === chosen && entry.t === 'intent' ? rangesOf(option, entry.params)
         : explained?.[index].chosenValues ?? Object.fromEntries(Object.entries(option.ranges).map(([name, range]) => [name, range.min])))),
     chosen,
-    explanation: match.explain(),
+    intents: intentsOf(decision.options),
   };
 }
 

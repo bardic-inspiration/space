@@ -1,26 +1,5 @@
 # Spec: inspecting a match
 
-## Decisions on demand
-
-Plan: #33, task #42.
-
-**What.** A tester opens any decision and sees at once what was offered, what was chosen and how it scored. Why an option was refused is fetched for the intent they ask about. A D&D turn offers up to 523 options, and explaining all of them at once made 43 MB and took 1.6 s.
-
-**Shape.**
-
-- `DecisionInfo` has no `explanation`. It has `intents: { intent: string; legal: number }[]`, those with a legal option, in the order offered.
-- A new request to the session worker, `explain`, takes a decision and an intent and answers with that one `IntentExplanation`. The worker keeps the last decision's explanation, so a second intent costs nothing.
-- An answer holds the first 200 candidates, legal ones first, with counts of the rest. The panel already listed no more than 200.
-- An answer leaves out the host calls and gives their number for each domain and gate. Drawing a domain, a candidate or a gate on the board asks the worker for its calls. Why: they are nearly all of the 43 MB. One intent of that turn, `castAt`, has 515,891 of them, so an answer for it alone would be 42 MB.
-- **Options are grouped by intent,** folded when there are more than 30, with the chosen one's group open. A filter matches the intent and the params.
-- **A score opens** to its terms and goals, from `explainChoice`: each term's input, curve, weight and contribution.
-- **An option with ranges** shows each range and the values chosen, and a fork that picks it asks for the values within the range.
-- The debug overlay lists the intents asked about, and any intent can be typed in, offered or not. A gate's result is drawn as one of `pass`, `fail` and `error`. Core's plan 464 removes `hidden`, which nothing gives.
-
-**Not changing.** What a click on an option does. The overlay's drawing.
-
-**Makes false.** Nothing in `docs/`.
-
 ## What agents are told
 
 Plan: #33, task #43.

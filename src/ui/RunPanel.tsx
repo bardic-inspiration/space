@@ -2,10 +2,10 @@
 // timeline scrubs it, the log tree and the inspector read the state at it.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { cellOf, compileExpression, sameCell, showCell, type Candidate, type Cell, type GameEvent, type HostCall, type Option, type State } from '../core.ts';
-import { describeCall } from '../board/overlay.ts';
-import { choiceOf, type DecisionInfo } from '../engine/session.ts';
+import { cellOf, compileExpression, sameCell, showCell, type Cell, type GameEvent, type State } from '../core.ts';
+import { type DecisionInfo } from '../engine/session.ts';
 import { flatten, rowOf, type Row } from '../log/tree.ts';
+import { Amounts, OptionList, Overlay, draftedIndex, optionText, refusalsOf } from './Decision.tsx';
 import { Icon } from './Icon.tsx';
 import { Inline, show } from './Inline.tsx';
 import { studio, useStudio, type Watched } from './studio.ts';
@@ -268,59 +268,6 @@ function CellInspector({ watched, cell, state }: { watched: Watched; cell: Cell;
   );
 }
 
-const optionText = (option: Pick<Option, 'intent' | 'params'> & { values?: Record<string, number> | null }) => `${option.intent}${Object.keys({ ...option.params, ...option.values }).length > 0 ? ` ${Object.entries({ ...option.params, ...option.values }).map(([name, value]) => `${name} ${show(value)}`).join(', ')}` : ''}`;
-
-/** The debug overlay's list (spec 8.1): intents, their candidates, legal ones first, each gate marked, and the host calls behind each. */
-function Overlay({ info }: { info: DecisionInfo }) {
-  const [open, setOpen] = useState<string | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
-  const draw = (key: string, calls: HostCall[]) => {
-    setPicked(key);
-    studio.set({ overlay: calls });
-  };
-  return (
-    <div className="overlay-list">
-      <h4>Debug overlay <button onClick={() => { setPicked(null); studio.set({ overlay: null }); }}>Clear</button></h4>
-      {info.explanation.intents.map((intent) => {
-        const legal = intent.candidates.filter((candidate) => candidate.legal);
-        const candidates: Candidate[] = [...legal, ...intent.candidates.filter((candidate) => !candidate.legal)];
-        return (
-          <div key={intent.intent} className="intent">
-            <button className="intent-head" onClick={() => setOpen(open === intent.intent ? null : intent.intent)}>
-              {open === intent.intent ? '▾' : '▸'} {intent.intent} <span className="hint">{legal.length} legal of {candidates.length}</span>
-            </button>
-            {open === intent.intent && (
-              <>
-                {intent.domains.filter((domain) => domain.calls.length > 0).slice(0, 30).map((domain, index) => (
-                  <button key={`d${index}`} className={`candidate domain${picked === `${intent.intent}:d${index}` ? ' on' : ''}`} onClick={() => draw(`${intent.intent}:d${index}`, domain.calls)}>
-                    domain of <b>{domain.param}</b> · {domain.size} values · {domain.calls.length} host calls
-                  </button>
-                ))}
-                {candidates.slice(0, 200).map((candidate, index) => {
-                  const key = `${intent.intent}:${index}`;
-                  return (
-                    <div key={key} className={`candidate${candidate.legal ? ' legal' : ''}${picked === key ? ' on' : ''}`}>
-                      <button onClick={() => draw(key, candidate.gates.flatMap((gate) => gate.calls))}>
-                        {candidate.legal ? '✓' : '✗'} {Object.entries(candidate.params).map(([name, value]) => `${name} ${show(value)}`).join(', ') || '(no params)'}
-                      </button>
-                      {picked?.startsWith(key) && candidate.gates.map((gate, at) => (
-                        <button key={at} className={`gate ${gate.result}${picked === `${key}/${at}` ? ' on' : ''}`} onClick={() => draw(`${key}/${at}`, gate.calls)} title={gate.error ?? gate.calls.map(describeCall).join('\n')}>
-                          <i>{gate.result}</i> <code>{gate.source}</code>
-                        </button>
-                      ))}
-                    </div>
-                  );
-                })}
-                {candidates.length > 200 && <p className="hint">{candidates.length - 200} more candidates are not listed.</p>}
-              </>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /** At a decision: pick another option, change a binding, or make a referee's change. The branch opens beside its parent. */
 function ForkControls({ info, watched }: { info: DecisionInfo; watched: Watched }) {
   const draft = useStudio((state) => state.draft);
@@ -339,6 +286,7 @@ function ForkControls({ info, watched }: { info: DecisionInfo; watched: Watched 
   }, [tool]);
   const changes = draft.author?.changes ?? [];
   const touched = Boolean(draft.choose || changes.length > 0 || Object.keys(draft.bind ?? {}).length > 0);
+  const refused = refusalsOf(info, draft.choose).length > 0;
   return (
     <div className="fork">
       <h4>Fork here</h4>
@@ -373,41 +321,31 @@ function ForkControls({ info, watched }: { info: DecisionInfo; watched: Watched 
               {tool && <p className="hint">Click cells on the board to write them.</p>}
             </div>
           )}
-      <div className="row">
-        <button className="primary" disabled={!touched} onClick={() => void studio.runFork()}>Run the fork</button>
-        {draft.choose ? <span className="hint">chooses {optionText(draft.choose)}</span> : <span className="hint">the seat’s behavior chooses, unless you pick an option above</span>}
-      </div>
+      <form className="row" noValidate onSubmit={(event) => { event.preventDefault(); if (touched && !refused) void studio.runFork(); }}>
+        {draft.choose && <Amounts key={draftedIndex(info, draft.choose)} info={info} choose={draft.choose} />}
+        <button type="submit" className="primary" disabled={!touched || refused}>Run the fork</button>
+        {draft.choose ? !refused && <span className="hint">chooses {optionText(draft.choose)}</span> : <span className="hint">the seat’s behavior chooses, unless you pick an option above</span>}
+      </form>
     </div>
   );
 }
 
 function DecisionInspector({ watched }: { watched: Watched }) {
   const decision = useStudio((state) => state.decision);
-  const draft = useStudio((state) => state.draft);
   if (!decision) return null;
   const entry = watched.log[decision.seq] as Extract<GameEvent, { t: 'intent' }>;
   const info = decision.info;
   if (!info) return <div className="decision"><h3>Decision</h3><p className="hint">{decision.error ?? `${entry.seat} chose among ${entry.of} options…`}</p></div>;
   const grid = watched.compiled.scenario.map?.grid === 'square';
-  const best = info.scores ? Math.max(...info.scores) : null;
+  // What the list and the overlay hold is this decision's, of this log.
+  const at = `${watched.record.logHash}:${decision.seq}`;
   return (
     <div className="decision">
       <h3>Decision <span className="hint">entry {decision.seq}</span></h3>
       <Fields rows={[['seat', info.seat], ['agent', info.agent], ['driven by', info.driver], ['options', String(info.options.length)]]} />
-      <div className="options" data-testid="options">
-        {info.options.map((option, index) => {
-          const choice = choiceOf(info, index);
-          const on = draft.choose !== undefined && JSON.stringify(draft.choose) === JSON.stringify(choice);
-          return (<button key={index} className={`option${index === info.chosen ? ' chosen' : ''}${on ? ' on' : ''}`}
-            onClick={() => studio.setDraft({ ...draft, choose: on ? undefined : choice })} title="Choose this in a fork">
-            <span className="score">{info.scores ? info.scores[index].toFixed(info.scores[index] % 1 ? 1 : 0) : '·'}</span>
-            <span className={best !== null && info.scores![index] === best ? 'best' : ''}>{optionText(choice)}</span>
-            {index === info.chosen && <i> chosen</i>}
-          </button>);
-        })}
-      </div>
+      <OptionList key={at} info={info} />
       <ForkControls info={info} watched={watched} />
-      {grid ? <Overlay info={info} /> : <p className="hint">The debug overlay is unavailable: this map has no grid, so core asks no spatial question of it.</p>}
+      {grid ? <Overlay key={at} info={info} intents={new Set(watched.compiled.registry.intents.keys())} /> : <p className="hint">The debug overlay is unavailable: this map has no grid, so core asks no spatial question of it.</p>}
     </div>
   );
 }

@@ -324,3 +324,22 @@ progress { width: 160px; }
   .mode-run:not(.presenting) .work[data-panel] { grid-template-columns: 52% 48%; grid-template-rows: 100%; }
   .mode-run .close-panel { top: 12px; }
 }
+
+/* A decision's options under their intents, and a score opened. */
+.options { max-height: min(380px, 50vh); }
+.option-filter { display: block; width: 100%; margin-bottom: 4px; }
+.group-head { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 12px; }
+.group-head i { color: var(--accent); font-weight: normal; }
+.option-row { display: flex; border-bottom: 1px solid var(--line); }
+.option-row .score { width: 52px; flex: none; border: 0; border-radius: 0; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.option-row .option { flex: 1; min-width: 0; flex-wrap: wrap; border-bottom: 0; overflow-wrap: anywhere; }
+.score-parts { padding: 4px 8px 6px 12px; border-bottom: 1px solid var(--line); font-size: 12px; overflow-x: auto; }
+.score-parts table { width: 100%; border-collapse: collapse; }
+.score-parts th, .score-parts td { text-align: right; padding: 1px 4px; font-weight: normal; }
+.score-parts th:first-child { text-align: left; }
+.score-parts thead th { color: var(--muted); }
+.score-parts .idle { color: var(--muted); }
+.amount { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+.amount input { width: 90px; }
+.refusal { color: var(--bad); font-size: 12px; }
+.ask input { flex: 1; min-width: 0; }

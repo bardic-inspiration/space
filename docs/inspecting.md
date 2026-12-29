@@ -6,11 +6,25 @@ What Run tells about a decision and a cell.
 
 The inspector names the seat, the agent (the entity that decides), what drives the seat, and each option with its score. Scores are what core's `explainChoice` gives for the behavior bound to the seat. A seat that plays at random has none.
 
-An option may have ranges, such as how much to raise. It is listed once, with a value for each: the amount in the log for the option the match chose, else what the behavior would choose, else the least.
+Options are grouped under their intents, in the order offered. With more than 30 options the groups start folded, but for the chosen one's. The filter matches an option's intent and params: every word typed has to be in it.
 
-The debug overlay lists the calls each option made to core's grid host. A host knows only the grid, so the overlay lays over its answer what blocks movement and what a closed corner cuts off, as core does. A cut cell has a cross.
+A score opens to its terms, each with its input, what the curve makes of it, its weight and what it adds, and to the goals that scale the intent. Under `sum` the score is what the terms add; under `product`, the curves multiplied, each to its share of the weight; a plain expression is one term. Each active goal then multiplies it.
+
+An option may have ranges, such as how much to raise. It is listed once, with each range and a value for each: the amount in the log for the option the match chose, else what the behavior would choose, else the least.
+
+## Why an option was or wasn't offered
+
+The debug overlay lists the intents that have a legal option, and any other intent of the ruleset can be asked about by name. An intent is explained when it is asked about: its candidates, legal ones first, each with its gates marked `pass`, `fail` or `error`, and how many are legal and how many not. The first 200 are listed. The overlay is only on a map with a grid.
+
+A domain, a candidate or a gate draws the calls it made to core's grid host. A host knows only the grid, so the overlay lays over its answer what blocks movement and what a closed corner cuts off, as core does. A cut cell has a cross.
+
+## What the session worker sends
+
+A decision is its options, their scores and what each comes of. An explanation is made when the first intent of a decision is asked about, and kept until another decision is explained. An answer is for one intent, and gives a number in place of each set of host calls, which are nearly all of an explanation: for a D&D turn with 523 options, 43 MB. The calls of one domain, candidate or gate are sent when it is drawn.
 
 ## Forks
+
+A fork picks an option in the list. One with ranges asks for a value within each, on the range's step, starting at the value the list shows.
 
 A step that chooses an option holds its `intent`, its `params` and, for an option with ranges, `values`:
 

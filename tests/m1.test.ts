@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { cellsOf } from '../src/board/overlay.ts';
 import { hashLog, sameCell, type GameEvent } from '../src/core.ts';
 import type { Compiled } from '../src/engine/input.ts';
-import { choiceOf, decisionAt, play, type Played } from '../src/engine/session.ts';
+import { choiceOf, decisionAt, explanationAt, play, type Played } from '../src/engine/session.ts';
 import { StateCache, decisionsOf } from '../src/log/cursor.ts';
 import { buildTree, flatten, type TreeNode } from '../src/log/tree.ts';
 import { bindPresentation, type Presentation } from '../src/present/presentation.ts';
@@ -200,7 +200,7 @@ describe('the Citadel', () => {
     const map = compiled.scenario.map!;
     // The fighter's first turn that starts against a wall.
     const seq = decisionsOf(played.log).find((at) => at >= 183 && (played.log[at] as { intent: string }).intent === 'stride')!;
-    const calls = decisionAt(compiled, played.log, seq, played.snapshots).explanation.intents.flatMap((intent) => [
+    const calls = explanationAt(compiled, played.log, seq, played.snapshots).intents.flatMap((intent) => [
       ...intent.domains.flatMap((domain) => domain.calls), ...intent.candidates.flatMap((candidate) => candidate.gates.flatMap((gate) => gate.calls)),
     ]);
     const cornered = calls.find((call) => call.fn === 'adjacent' && cellsOf(call, map).cut.length > 0)!;
@@ -316,7 +316,7 @@ describe('the inspector\'s decision', () => {
       expect(info.seat).toBe(entry.seat);
       if (info.scores) expect(info.scores).toHaveLength(entry.of!);
       // The legal candidates of the explanation are the options, in order.
-      const legal = info.explanation.intents.flatMap((intent) => intent.candidates.filter((candidate) => candidate.legal));
+      const legal = explanationAt(compiled, played.log, seq, played.snapshots).intents.flatMap((intent) => intent.candidates.filter((candidate) => candidate.legal));
       expect(legal).toHaveLength(entry.of!);
     }
   });
