@@ -204,7 +204,10 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     if (!keys) return items;
     const { board } = instrument.bound as Bound & { board?: Reader };
     return items.flatMap((item) => {
-      const key = board ? String(board(state, item.entity)) : item.board;
+      const read = board?.(state, item.entity);
+      // What can't be said to be on a board is on none.
+      if (read === null) return [];
+      const key = board ? String(read) : item.board;
       if (key === undefined) return [item];
       if (keys.includes(key)) return [{ ...item, board: key }];
       const path = `instruments.${instrument.name}.board`;

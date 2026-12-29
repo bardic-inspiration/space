@@ -13,6 +13,7 @@ export { expandPatterns, layer as mergeLayers, type LayerInput } from 'core/src/
 export { authorAt, listedModules, type Ownership } from 'core/src/compile/modules.ts';
 export { cellKey, neighborsOf } from 'core/src/lib/functions.ts';
 export { evidenceOf, type Evidence } from 'core/src/runtime/request.ts';
+export { agentViewOf } from 'core/src/runtime/session.ts';
 
 import type { SpaceMap } from 'core/src/index.ts';
 

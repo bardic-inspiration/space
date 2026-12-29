@@ -210,6 +210,10 @@ export class Studio {
     // A hidden referee tool must never intercept the board's next click.
     const closeTool = ('panel' in patch && patch.panel !== 'inspect') || ('mode' in patch && patch.mode !== 'run');
     this.state = { ...this.state, ...patch, ...(closeTool ? { refereeTool: null } : {}) };
+    // Another scenario or map may have fewer levels than the one the level was chosen on.
+    const { level, compiled, preview, mode } = this.state;
+    const map = (mode === 'build' && preview) || compiled?.scenario.map;
+    if (level !== null && compiled && level >= (map?.levels ?? 0)) this.state = { ...this.state, level: null };
     for (const listener of this.listeners) listener();
   }
 
@@ -692,9 +696,16 @@ export class Studio {
     this.atCursor();
   }
 
-  /** The state a scenario starts in: its setup, before anything is played. */
+  private readonly starts = new WeakMap<Compiled, State>();
+
+  /**
+   * The state a scenario starts in: its setup, before anything is played. One
+   * object for each compiled variant, so a component that selects it settles.
+   */
   startState(compiled: Compiled): State {
-    return compiled.scenario.setup.reduce<State>((state, event) => apply(state, event), emptyState());
+    let start = this.starts.get(compiled);
+    if (!start) this.starts.set(compiled, start = compiled.scenario.setup.reduce<State>((state, event) => apply(state, event), emptyState()));
+    return start;
   }
 
   /** Another variant of the ruleset, compiled on the page to draw its map: a batch's heatmap lies over its own variant's map. */

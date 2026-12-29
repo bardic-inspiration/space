@@ -1,6 +1,8 @@
 // Readers: an instrument's bindings (`count`, `cards`, `at`, `dim`) are CEL,
 // checked with `compileExpression` like any rule and evaluated on the state
-// at the cursor (S18). They read facts and give an instrument no rules.
+// at the cursor (S18). They read facts and give an instrument no rules. One
+// that can't be worked out for a state reads as null, which is unknown: a look
+// never takes the page down (`docs/board.md`).
 
 import { CompileError, compileExpression, type State, type Value } from '../core.ts';
 import type { CheckContext, Expr, Reader } from './types.ts';
@@ -61,7 +63,15 @@ export function reader(ctx: CheckContext, source: Expr, path: string, options: O
         held = new Map();
       }
       const key = given ? `${id}|${JSON.stringify(given)}` : id ?? '';
-      if (!held.has(key)) held.set(key, expression.evaluate(state, scenario, { vars: { ...(options.of ? { self: id } : {}), ...given } }));
+      if (!held.has(key)) {
+        let value: Value = null;
+        try {
+          value = expression.evaluate(state, scenario, { vars: { ...(options.of ? { self: id } : {}), ...given } });
+        } catch {
+          // Compiling refused what is wrong with the expression itself, so this is the state's doing.
+        }
+        held.set(key, value);
+      }
       return held.get(key)!;
     },
   };

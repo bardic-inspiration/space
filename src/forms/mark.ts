@@ -89,7 +89,9 @@ function layout(bound: BoundMark, frame: Frame): MarkItem[] {
     const read = bound.boardFor?.get(entity.kind);
     // An agent the expression says nothing of has no board to mark.
     if (bound.boardFor && !read) return [];
-    const board = read ? String(read(state, undefined, { agent })) : undefined;
+    const of = read?.(state, undefined, { agent });
+    if (of === null) return [];
+    const board = of === undefined ? undefined : String(of);
     const color = !bound.color ? undefined : 'fixed' in bound.color ? bound.color.fixed : frame.colorBy(bound.color.by, entity.fields[bound.color.by] as Value);
     return Object.entries(state.experience[agent][bound.report] ?? {}).flatMap(([key, held]): MarkItem[] => {
       const fields = held.current?.fields;
