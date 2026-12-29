@@ -6,13 +6,31 @@ It opens on **The Citadel**, a variant of `pathfinder-2e-slice`: the roadside am
 
 | Ruleset | Variants | Looks | Metrics |
 |---|---|---|---|
-| `pathfinder-2e-slice` | `citadel` | `default` | |
+| `pathfinder-2e-slice` | `citadel` | `default` | yes |
 | `dnd-5e-2024` | `pack-hunters`, `open-field` | `default` | yes |
 | `holdem` | | `default`, `ledger` | yes |
 | `checkers` | | `default` | |
 | `junkyard` | | | yes |
 
 A ruleset with no look gets the default instruments. An intent's sentence can name who acts as `{agent}`.
+
+## The fights: D&D and Pathfinder
+
+Both `default` looks give each creature an icon for its role and its side's color, dim one that is out of the fight, and give it an HP bar, which shows on hover, focus or selection. The log is cut into rounds and turns.
+
+- **D&D** looks its layers apart: difficult ground, stairs, ladders, water, bars, low walls, obscurement, dim light and darkness, and ice. Effects mark a weapon's hit and miss, a spell on its target, the aim of an area spell and those caught in it, and a saving throw.
+- **Pathfinder** marks a loss of Hit Points and a check.
+
+The log has a sentence for every intent chosen in seeds 1 to 3 of the two rulesets' scenarios, and for every signal emitted ten times or more, but for those that only wire rules together. `tests/looks.test.ts` lists those, with why.
+
+**Metrics.** `rounds`, `standing`, `damage`, and `deaths`, which is where creatures fell, as a heatmap. `standing`, `damage` and hits are also split by side: `First` is the side of the first creature the scenario lists, which in core's scenarios is the party (red in the duel), and `Other` is the rest. In Pathfinder no signal says who dealt damage, so a side's damage and hits are what the other side lost, and the times it did. D&D also counts `bloodied` and `bigHits`.
+
+## What a form can't do
+
+- An intent's `target` is a string, so a sentence shows the entity's id and not its chip.
+- A sentence can't put words to a number: a Pathfinder check gives its degree as 0 to 3.
+- A solid cell takes the color of one layer only, and rock comes first, so dim light or darkness on solid rock doesn't show.
+- An effect can't draw a spell's area: no D&D signal carries its cells.
 
 ## Notices
 
