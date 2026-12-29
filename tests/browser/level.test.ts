@@ -129,9 +129,12 @@ test('a line of sight, a replay effect from above and the selection ring are dra
   }, [found!.attacker, { x: 13, y: 2, z: 3 }, { x: 1, y: 4, z: 2 }] as const);
   await settle();
   const scene = await page.evaluate(() => {
-    const { layers } = boards.get('main') as unknown as { layers: Record<'selection' | 'overlay', { children: { position: { x: number; y: number; z: number } }[] }> };
-    const points = (group: 'selection' | 'overlay') => layers[group].children.map(({ position }) => ({ x: position.x, y: position.z, h: position.y }));
-    return { ring: points('selection')[0], ends: points('overlay').slice(1, 3) };
+    type Mesh = { name: string; position: { x: number; y: number; z: number }; instanceMatrix: { array: ArrayLike<number> } };
+    const { layers } = boards.get('main') as unknown as { layers: Record<'selection' | 'overlay', { children: Mesh[] }> };
+    const [{ position }] = layers.selection.children;
+    // The two dots are instances of one mesh: each one's place is the last column of its matrix.
+    const dots = layers.overlay.children.find((child) => child.name === 'dot')!.instanceMatrix.array;
+    return { ring: { x: position.x, y: position.z, h: position.y }, ends: [0, 16].map((at) => ({ x: dots[at + 12], y: dots[at + 14], h: dots[at + 13] })) };
   });
   const screen = async (point: BoardPoint, on: BoardPoint) => {
     const [got, want] = [await client(point), await client(on)];

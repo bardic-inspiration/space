@@ -4,9 +4,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cellOf, compileExpression, sameCell, showCell, type Cell, type GameEvent, type State, type Value } from '../core.ts';
 import { type DecisionInfo } from '../engine/session.ts';
-import { isTold, toldOf, worthReading, type ToldReport } from '../log/told.ts';
+import { isTold, toldOf, type ToldReport } from '../log/told.ts';
 import { flatten, rowOf, type Row } from '../log/tree.ts';
 import { Amounts, OptionList, Overlay, draftedIndex, optionText, refusalsOf } from './Decision.tsx';
+import { EntityFields, Fields } from './EntityFields.tsx';
 import { Icon } from './Icon.tsx';
 import { Inline, show } from './Inline.tsx';
 import { studio, useStudio, type Watched } from './studio.ts';
@@ -217,14 +218,6 @@ export function LogPanel() {
 
 // ── The inspector ───────────────────────────────────────────────────────────
 
-function Fields({ rows }: { rows: [string, ReactNode, boolean?][] }) {
-  return (
-    <table className="fields"><tbody>
-      {rows.map(([name, value, changed]) => <tr key={name} className={changed ? 'changed' : ''}><th>{name}</th><td>{value}</td></tr>)}
-    </tbody></table>
-  );
-}
-
 /** A stored value of an entity: cards as their faces, where the presentation shows the field as cards. */
 function fieldValue(watched: Watched, entity: string, kind: string, field: string, value: Value, state: State): ReactNode {
   const drawn = watched.presentation.inlineValue({ kind, field, entity }, value, state);
@@ -281,28 +274,13 @@ function Told({ watched, id, state, before }: { watched: Watched; id: string; st
 function EntityInspector({ watched, id, state, before }: { watched: Watched; id: string; state: State; before: State }) {
   const entity = state.entities[id];
   const { registry } = watched.compiled;
-  const [filter, setFilter] = useState('');
-  const [all, setAll] = useState(false);
   if (!entity) return <p className="hint"><b>{id}</b> does not exist at this point of the match.</p>;
   const kind = registry.kinds.get(entity.kind)!;
-  const fields = worthReading(kind, entity, before.entities[id]);
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  // A filter looks over every field, whether or not it is worth reading.
-  const listed = fields.filter((field) => (words.length > 0 ? words.every((word) => field.name.toLowerCase().includes(word)) : all || field.worth));
   const links = Object.entries(state.links).flatMap(([rel, pairs]) => pairs.filter(([from, to]) => from === id || to === id).map(([from, to]) => `${rel}: ${from} → ${to}`));
   return (
     <div className="entity">
       <h3>{id} <span className="hint">{entity.kind}</span></h3>
-      <div className="row">
-        <input
-          type="search" className="field-filter" aria-label="Filter fields" placeholder={`Filter ${fields.length} fields`} value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          onKeyDown={(event) => { if (event.key === 'Escape' && filter) { event.stopPropagation(); setFilter(''); } }}
-        />
-        <label><input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /> All fields</label>
-      </div>
-      {listed.length > 0 ? <Fields rows={listed.map(({ name, value, changed }) => [name, fieldValue(watched, id, entity.kind, name, value, state), changed])} />
-        : <p className="hint">{words.length > 0 ? 'No field matches.' : 'Every field is at its default.'}</p>}
+      <EntityFields kind={kind} entity={entity} before={before.entities[id]} show={(name, value) => fieldValue(watched, id, entity.kind, name, value, state)} />
       <Derived key={id} watched={watched} id={id} kind={entity.kind} state={state} />
       {links.length > 0 && <><h4>Links</h4><ul className="plain">{links.map((link) => <li key={link}>{link}</li>)}</ul></>}
       {kind.agent && <Told watched={watched} id={id} state={state} before={before} />}
@@ -453,11 +431,15 @@ export function Inspector() {
   if (!watched) {
     if (!compiled) return <div className="panel"><h2>Inspector</h2></div>;
     const start = studio.startState(compiled);
+    const chosen = selection?.entity ? start.entities[selection.entity] : undefined;
     return (
       <div className="panel inspector">
         <h2>Inspector</h2>
-        {selection?.entity && start.entities[selection.entity] && (
-          <Fields rows={[['id', selection.entity], ['kind', start.entities[selection.entity].kind], ...Object.entries(start.entities[selection.entity].fields).map(([name, value]): [string, string] => [name, show(value)])]} />
+        {selection?.entity && chosen && (
+          <div className="entity" key={selection.entity}>
+            <h3>{selection.entity} <span className="hint">{chosen.kind}</span></h3>
+            <EntityFields kind={compiled.registry.kinds.get(chosen.kind)!} entity={chosen} before={chosen} show={(_, value) => show(value)} />
+          </div>
         )}
         {!selection?.entity && <p className="hint">Select a token on the board.</p>}
       </div>

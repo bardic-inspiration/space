@@ -13,13 +13,11 @@ test('a cell that a closed corner cuts off has a cross, in the color of what is 
   expect(cellsOf(call, map).cut).toContainEqual({ x: 2, y: 2 });
   const group = new THREE.Group();
   drawOverlay(group, [call], map, { theme: () => ({ accent: '#000001', good: '#000002', bad: '#ff0000', muted: '#000003', background: '#ffffff' }) } as unknown as BoardKit);
-  const crosses = group.children.filter((child): child is THREE.LineSegments => child.type === 'LineSegments');
-  expect(crosses).toHaveLength(cellsOf(call, map).cut.length);
-  const middles = crosses.map((cross) => {
-    cross.geometry.computeBoundingBox();
-    const middle = cross.geometry.boundingBox!.getCenter(new THREE.Vector3());
-    return { x: Math.floor(middle.x), y: Math.floor(middle.z) };
-  });
+  // Crosses of one color share an object: each is two strokes, about the middle of its cell.
+  const crosses = group.children.filter((child): child is THREE.LineSegments => child.name === 'cross');
+  const points = crosses.flatMap((cross) => [...(cross.geometry.getAttribute('position').array as Float32Array)]);
+  expect(points).toHaveLength(cellsOf(call, map).cut.length * 4 * 3);
+  const middles = Array.from({ length: points.length / 12 }, (_, at) => ({ x: Math.floor(points[at * 12]), y: Math.floor(points[at * 12 + 2]) }));
   expect(middles).toContainEqual({ x: 2, y: 2 });
   expect((crosses[0].material as THREE.LineBasicMaterial).color.getHexString()).toBe('ff0000');
 });

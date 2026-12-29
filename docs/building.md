@@ -6,7 +6,7 @@ The Build mode's Entities tab: who stands in a scenario, and where. Each edit re
 
 **Add from content** lists the entries of the loaded content documents by kind, with a filter by name and id.
 
-- A chosen entry asks for what the scenario must give: the kind's fields that have no default and that the entry doesn't fill. For a D&D creature those are `seat`, `side` and `pos`. A click on the board sets the cell and adds `{ id, from, fields }`. Its id is the entry's, with a number when that is taken.
+- A chosen entry asks for what the scenario must give: the kind's fields that have no default and that the entry doesn't fill. For a D&D creature those are `seat`, `side` and `pos`. A click on the board sets the cell and adds `{ id, from, fields }`. So do `x`, `y` and, on a map with levels, `level` typed into the form, and its button; a cell the map doesn't have is refused with a reason. Its id is the entry's, with a number when that is taken.
 - An entry of a kind with no such cell is added with a button. A shared entry, such as a stat block, is added as `{ from }` alone: core takes no id and no fields for it.
 - Choosing and filtering change no file, match record, variant hash or replay position (INV-1).
 
@@ -16,10 +16,11 @@ The tab lists what the scenario writes, whether or not core accepts it. Choosing
 
 - For one placed `from` an entry, the entry's name, and its fields in three groups: those only the scenario gives, those it overrides, and those it inherits. Editing an inherited field writes an override. Taking it back, or typing the entry's own value, removes it from the text.
 - What core refuses about it, such as a missing seat. A refused scenario is not compiled, so the board keeps the last one that was.
+- In the inspector, its fields as they stand at the start, [as Run lists them](inspecting.md#an-entity-and-a-cell): those worth reading, a filter and **All fields**. Neither changes a variant or its hash (INV-1).
 - Its links. Deleting an entity removes the links that name it, or a copy made for it (`<id>/<entry>`).
 
 ## Moving
 
-Dragging a token writes the cell a [click there picks](board.md#looking-into-a-map) into its `cell` field: on a map with levels, the level too. A field of that type shows as numbers, `x`, `y` and `level`, and can be typed. With Alt held, a drop on a point place at that cell writes the place's name. A click that stays in its cell moves nothing.
+Dragging a token moves its `cell` field as far as the cell dropped on is from the cell grabbed, so that a creature larger than one cell may be grabbed anywhere. A [click](board.md#looking-into-a-map) says what both cells are. On a map with levels, how much higher or lower the one dropped on is, the entity goes too; where that would put it in the ground or off the map, it takes the level of the cell dropped on. A field of that type shows as numbers, `x`, `y` and `level`, and can be typed. With Alt held, a drop on a point place at that cell writes the place's name. A click that stays in its cell moves nothing.
 
 On a map with levels, the Map tab says that the map is edited as text, and opens it in the Files tab.

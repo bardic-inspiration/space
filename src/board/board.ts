@@ -94,6 +94,7 @@ export class Board {
   /** World units across the height of the view. */
   private span = 10;
   private tilted = false;
+  private overlaid: { calls: HostCall[]; entity?: string } | null = null;
   private frame = 0;
   private dirty = true;
   private disposed = false;
@@ -191,10 +192,11 @@ export class Board {
 
   /** Draws the host calls of a candidate, a gate or a domain (spec 8.1). */
   setOverlay(calls: HostCall[] | null, entity?: string): void {
+    this.overlaid = calls && { calls, entity };
     this.clear(this.layers.overlay);
     // On the first board, unless the entity it is about is on another.
     this.layers.overlay.position.x = this.offset(entity === undefined ? 0 : this.boardOf(entity));
-    if (calls && this.map) drawOverlay(this.layers.overlay, calls, this.map, this.kit(this.layers.overlay));
+    if (calls && this.map) drawOverlay(this.layers.overlay, calls, this.map, this.kit(this.layers.overlay), this.tilted);
     this.invalidate();
   }
 
@@ -327,6 +329,8 @@ export class Board {
 
   setTilt(tilted: boolean): void {
     this.tilted = tilted;
+    // What the overlay shares an object with is ordered for the camera.
+    if (this.overlaid) this.setOverlay(this.overlaid.calls, this.overlaid.entity);
     if (!this.manual) this.fit();
     else this.onViewChange?.();
     this.invalidate();
@@ -446,7 +450,9 @@ export class Board {
       }
       // Seen through the ground, as the piece under it is.
       const point = item.point!;
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.54, 40), new THREE.MeshBasicMaterial({ color: this.theme.accent, side: THREE.DoubleSide, depthTest: point.h === undefined, transparent: point.h !== undefined }));
+      // Round the cells it covers, when it is a piece larger than one.
+      const radius = ((item as { foot?: { size: number } }).foot?.size ?? 1) / 2;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(radius - 0.04, radius + 0.04, 40 * radius * 2), new THREE.MeshBasicMaterial({ color: this.theme.accent, side: THREE.DoubleSide, depthTest: point.h === undefined, transparent: point.h !== undefined }));
       ring.renderOrder = 5;
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(point.x + along, (point.h ?? 0) + 0.07, point.y);
@@ -609,6 +615,7 @@ export class Board {
       child.traverse((object) => {
         const mesh = object as THREE.Mesh;
         mesh.geometry?.dispose();
+        if (object instanceof THREE.InstancedMesh) object.dispose();
         const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
         if (Array.isArray(material)) material.forEach((one) => one.dispose());
         else material?.dispose();

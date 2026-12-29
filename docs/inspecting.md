@@ -18,6 +18,8 @@ The debug overlay lists the intents that have a legal option, and any other inte
 
 A domain, a candidate or a gate draws the calls it made to core's grid host. A host knows only the grid, so the overlay lays over its answer what blocks movement and what a closed corner cuts off, as core does. A cut cell has a cross.
 
+A domain can make thousands of calls, so marks of one shape are drawn as one object: how many the board holds doesn't grow with the calls.
+
 ## What the session worker sends
 
 A decision is its options, their scores and what each comes of. An explanation is made when the first intent of a decision is asked about, and kept until another decision is explained. An answer is for one intent, and gives a number in place of each set of host calls, which are nearly all of an explanation: for a D&D turn with 523 options, 43 MB. The calls of one domain, candidate or gate are sent when it is drawn.
