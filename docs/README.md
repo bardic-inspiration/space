@@ -7,7 +7,7 @@ What Spatial Test Studio is and does on `main`, in the present tense. What comes
 | [`studio.md`](studio.md) | The modes, the board, token symbols, replay effects, tracked values and signal overrides. A test reads its YAML example. |
 | [`board.md`](board.md) | How a map with levels is drawn and looked into, the size and color of pieces, and which layers and values are shown. |
 | [`project.md`](project.md) | Where core comes from, what a project folder holds, what a variant is given, and where an error is shown. |
-| [`inspecting.md`](inspecting.md) | What a decision tells, forks, and how a cell reads on a map with levels. |
+| [`inspecting.md`](inspecting.md) | What a decision tells, forks, how a cell reads on a map with levels, and what is compiled and hashed once. |
 | [`examples.md`](examples.md) | The bundled examples, their looks and metrics, and the notices they need. |
 | [`testing.md`](testing.md) | How the tests are laid out, and the rules they follow. |
 | [`archive/`](archive/README.md) | The v1 design and spec: background, not contract. Nothing new goes there. |

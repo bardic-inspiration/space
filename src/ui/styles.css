@@ -49,6 +49,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .match-menu summary { gap: 9px; padding: 4px 8px; border-radius: 5px; font-size: 15px; }
 .match-menu summary strong { letter-spacing: -.025em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seed-number { font: 12px var(--mono); white-space: nowrap; color: var(--muted); margin-left: 5px; }
+.loading-rules { white-space: nowrap; }
 .popover { position: absolute; background: var(--panel); border-radius: 10px; border: 1px solid var(--line); padding: 20px; box-shadow: 0 12px 36px #1112; z-index: 8; max-height: calc(100dvh - 100px); overflow: auto; }
 .match-menu .popover { width: min(344px, calc(100vw - 28px)); margin-top: 12px; }
 .match-menu label { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; margin: 10px 0; color: var(--muted); }
@@ -284,6 +285,8 @@ progress { width: 160px; }
   .match-menu { margin-left: 8px; padding-left: 2px; }
   .match-menu summary { font-size: 14px; gap: 3px; }
   .match-menu .popover { left: 14px; }
+  /* No room for both, and the variant has just been picked. */
+  .match-menu summary strong:has(~ .loading-rules) { display: none; }
   .modes { grid-area: 2 / 1 / 3 / -1; justify-content: center; gap: 14px; }
   .modes button { height: 40px; font-size: 13px; }
   .top .actions { height: 50px; gap: 0; }

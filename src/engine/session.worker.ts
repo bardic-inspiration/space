@@ -3,12 +3,12 @@
 // older one, and a cancelled request is answered as cancelled.
 
 import { CompileError, type Snapshot } from '../core.ts';
-import { CompiledCache } from './cache.ts';
+import { CompiledCache, HELD } from './cache.ts';
 import type { SessionReply, SessionRequest } from './protocol.ts';
 import { branch, decisionAt, play, replayLog, snapshotsOf } from './session.ts';
 
 const scope = self as unknown as { onmessage: (event: MessageEvent<SessionRequest>) => void; postMessage(message: SessionReply): void };
-const compiled = new CompiledCache(4);
+const compiled = new CompiledCache(HELD);
 /** Snapshots of the logs this worker has played or been shown, by variant hash and log hash. */
 const snapshots = new Map<string, Snapshot[]>();
 const cancelled = new Set<number>();
@@ -24,7 +24,8 @@ const remember = (key: string, taken: Snapshot[]) => {
 function answer(request: Exclude<SessionRequest, { type: 'cancel' }>): SessionReply {
   const { id } = request;
   try {
-    const input = compiled.get(request.hash, request.input);
+    if (!request.input && !compiled.has(request.hash)) return { id, type: 'need-input' };
+    const input = compiled.get(request);
     const known = (logHash: string, log: Parameters<typeof snapshotsOf>[1]) => {
       const key = `${request.hash}:${logHash}`;
       if (!snapshots.has(key)) remember(key, snapshotsOf(input, log));

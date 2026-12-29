@@ -285,14 +285,7 @@ export class Project {
       mapFiles[named] = file.path;
     }
     // The variant's map and limits are laid on the scenario before it is loaded.
-    let scenario = scenarioFile.doc;
-    if (scenario && typeof scenario === 'object' && (doc.map !== undefined || doc.limits)) {
-      const { space, ...rest } = scenario as Record<string, unknown>;
-      scenario = {
-        ...(doc.map === undefined ? { ...rest, ...(space === undefined ? {} : { space }) } : { ...rest, map: doc.map }),
-        ...(doc.limits ? { limits: { ...(rest.limits as object | undefined), ...doc.limits } } : {}),
-      };
-    }
+    const scenario = laidOn(scenarioFile.doc, doc);
     return {
       variant,
       input: {
@@ -307,6 +300,25 @@ export class Project {
       },
       issues,
     };
+  }
+
+  /**
+   * Whether the documents a variant's rules are compiled from have been parsed
+   * from the text that now stands, so that resolving it parses none of them.
+   */
+  rulesRead(ruleset: string, id: string): boolean {
+    const variant = this.variant(ruleset, id);
+    if (!variant) return true;
+    const read = (path: string) => !this.has(path) || this.parsed.get(path)?.text === this.texts.get(path);
+    const at = (rel: string) => this.effective(ruleset, id, rel);
+    if (!read('kit/patterns.yaml') || !read(at('ruleset.yaml'))) return false;
+    const held = Object.fromEntries(this.ids(ruleset, id, 'modules').map((module) => [module, module]));
+    return [
+      ...(listedModules(this.doc(at('ruleset.yaml')), held) as string[]).map((module) => `modules/${module}`),
+      ...(variant.doc.extensions ?? []).map((extension) => `extensions/${extension}`),
+      ...(variant.doc.behaviors ?? this.ids(ruleset, id, 'behaviors')).map((set) => `behaviors/${set}`),
+      ...this.ids(ruleset, id, 'content').map((file) => `content/${file}`),
+    ].every((name) => read(at(`${name}.yaml`)));
   }
 
   // ── Errors (spec 4.3) ───────────────────────────────────────────────────
@@ -424,6 +436,26 @@ export class Project {
     if (id.startsWith('@')) throw new Error('a base variant is read-only: make a variant first');
     this.write(`${this.variantDir(ruleset, id)}/files/${rel}`, text);
   }
+}
+
+// ── Scenarios ─────────────────────────────────────────────────────────────
+
+const laid = new WeakMap<object, Map<string, unknown>>();
+
+/** A scenario with a variant's map and limits on it: one object for as long as both stand, so that it is hashed once. */
+function laidOn(scenario: unknown, { map, limits }: VariantDoc): unknown {
+  if (!scenario || typeof scenario !== 'object' || (map === undefined && !limits)) return scenario;
+  let held = laid.get(scenario);
+  if (!held) laid.set(scenario, held = new Map());
+  const key = JSON.stringify([map, limits]);
+  if (!held.has(key)) {
+    const { space, ...rest } = scenario as Record<string, unknown>;
+    held.set(key, {
+      ...(map === undefined ? { ...rest, ...(space === undefined ? {} : { space }) } : { ...rest, map }),
+      ...(limits ? { limits: { ...(rest.limits as object | undefined), ...limits } } : {}),
+    });
+  }
+  return held.get(key);
 }
 
 // ── Modules ───────────────────────────────────────────────────────────────

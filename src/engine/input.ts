@@ -1,10 +1,14 @@
 // From a resolved variant to a compiled run. A `RunInput` is plain data, so
 // it crosses `postMessage`; a registry and a match do not, so the page, the
-// session worker and every batch worker each compile the same input.
+// session worker and every batch worker each compile the same input, in two
+// steps: the rules, which scenarios share, and then the scenario.
+//
+// The documents of an input are never changed in place: an edit gives a new
+// one. A document's hash is kept with it.
 
 import {
   CORE_COMMIT, RandomSeat, UtilitySeat, bindSeats, compile, compileBehaviors, loadContent, loadScenario,
-  type Behaviors, type Registry, type Scenario, type Seat,
+  type Behaviors, type ContentLibrary, type Registry, type Scenario, type Seat,
 } from '../core.ts';
 
 /** What core takes to play a variant (spec 4.2). Appearance is never part of it (S20). */
@@ -34,11 +38,23 @@ export interface Compiled {
   seats(over?: Record<string, string>): Record<string, Seat>;
 }
 
-/** Compiles an input, or throws core's `CompileError`. The same calls in every thread. */
-export function compileInput(input: RunInput): Compiled {
+/** What the first step gives: everything that a scenario is loaded against. */
+export interface Rules {
+  registry: Registry;
+  behaviors: Behaviors;
+  content: ContentLibrary;
+}
+
+/** The kit, ruleset, modules, extensions, behavior sets and content, compiled. Throws core's `CompileError`. */
+export function compileRules(input: RunInput): Rules {
   const registry = compile({ kit: input.kit, base: input.ruleset, modules: input.modules, extensions: input.extensions });
   const behaviors = compileBehaviors(registry, input.behaviors);
   const content = loadContent(registry, input.content);
+  return { registry, behaviors, content };
+}
+
+/** The second step: the scenario on its map, and who drives each seat. Throws core's `CompileError`. */
+export function loadInput({ registry, behaviors, content }: Rules, input: RunInput): Compiled {
   const scenario = loadScenario(registry, input.scenario, { maps: input.maps, content });
   const seats = (over: Record<string, string> = {}) => {
     const bind = { ...input.bind, ...over };
@@ -49,6 +65,9 @@ export function compileInput(input: RunInput): Compiled {
   seats();
   return { registry, behaviors, scenario, seats };
 }
+
+/** Both steps at once, keeping nothing. The same calls as in every thread. */
+export const compileInput = (input: RunInput): Compiled => loadInput(compileRules(input), input);
 
 /** JSON with every object's keys sorted, so equal data gives equal text. */
 export function canonical(value: unknown): string {
@@ -66,12 +85,42 @@ export async function digest(text: string): Promise<string> {
   return [...bytes.slice(0, 8)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+const documents = new WeakMap<object, Promise<string>>();
+
+/** A document's hash, worked out once for as long as the document stands. */
+function documentHash(doc: unknown): Promise<string> {
+  if (!doc || typeof doc !== 'object') return digest(canonical(doc ?? null));
+  let held = documents.get(doc);
+  if (!held) documents.set(doc, held = digest(canonical(doc)));
+  return held;
+}
+
+const each = (docs: unknown[]) => Promise.all(docs.map(documentHash));
+
+/** The hashes of the documents the rules are compiled from. */
+async function ruleHashes(input: RunInput) {
+  const [kit, ruleset, modules, extensions, behaviors, content] = await Promise.all([
+    documentHash(input.kit), documentHash(input.ruleset), each(input.modules), each(input.extensions), each(input.behaviors), each(input.content),
+  ]);
+  return { kit, ruleset, modules, extensions, behaviors, content };
+}
+
+/** A name for what `compileRules` reads of an input: two scenarios of one ruleset share it. */
+export const rulesHash = async (input: RunInput): Promise<string> => digest(canonical(await ruleHashes(input)));
+
 /**
  * The variant hash (S8): a name for everything that decides how a match
  * plays, the core commit included. It names a batch, and a record carries it.
+ * It is taken over the hashes of the documents, and the bindings.
  */
-export const variantHash = (input: RunInput, core: string = CORE_COMMIT): Promise<string> =>
-  digest(canonical({ core, input }));
+export async function variantHash(input: RunInput, core: string = CORE_COMMIT): Promise<string> {
+  const [rules, scenario, maps] = await Promise.all([
+    ruleHashes(input),
+    documentHash(input.scenario),
+    Promise.all(Object.entries(input.maps).map(async ([id, doc]) => [id, await documentHash(doc)] as const)),
+  ]);
+  return digest(canonical({ core, input: { ...rules, scenario, maps: Object.fromEntries(maps), bind: input.bind } }));
+}
 
 /** What drives a seat, for display: a behavior's name, or `random`. */
 export const driverOf = (seat: Seat | undefined): string => (seat instanceof UtilitySeat ? seat.behavior.name : seat?.name ?? 'random');
