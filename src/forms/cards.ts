@@ -60,22 +60,27 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundCards 
 }
 
 function faceOf(bound: BoundCards, frame: Frame, id: string | undefined, card: Value): Face {
-  if (bound.text) return { text: String(bound.text(frame.state, id, { card })) };
-  if (!bound.rank && !bound.suit) return { text: String(card) };
-  return {
-    rank: bound.rank ? rankText(bound.rank(frame.state, id, { card })) : undefined,
-    suit: bound.suit ? suitName(bound.suit(frame.state, id, { card })) : undefined,
+  if (!bound.text && !bound.rank && !bound.suit) return { text: String(card) };
+  const part = (read: Reader | undefined, show: (value: Value) => string) => {
+    if (!read) return undefined;
+    const value = read(frame.state, id, { card });
+    return value === null ? '?' : show(value);
   };
+  if (bound.text) return { text: part(bound.text, String) };
+  return { rank: part(bound.rank, rankText), suit: part(bound.suit, suitName) };
 }
 
-const layout = (bound: BoundCards, frame: Frame): CardsItem[] => subjects(bound, frame).map((id) => {
-  const count = bound.count ? Number(bound.count(frame.state, id) ?? 0) : undefined;
-  const cards = (bound.cards?.(frame.state, id) ?? []) as Value[];
-  return {
+const layout = (bound: BoundCards, frame: Frame): CardsItem[] => subjects(bound, frame).flatMap((id) => {
+  const read = (bound.count ?? bound.cards)!(frame.state, id);
+  // A list or a count that is unknown is not an empty one: nothing is drawn.
+  if (read === null) return [];
+  const count = bound.count ? Number(read) : undefined;
+  const cards = (bound.cards ? read : []) as Value[];
+  return [{
     key: `${bound.name}:${id ?? ''}`, instrument: bound.name, entity: id, point: pointOf(bound, frame, id),
     label: `${bound.name}${id === undefined ? '' : ` of ${id}`}${count === undefined ? '' : `: ${count} cards`}`, dim: isDim(bound, frame, id),
     faces: cards.map((card) => faceOf(bound, frame, id, card)), count, back: bound.back, hidden: bound.hidden,
-  };
+  }];
 });
 
 /** The cards an item draws side by side: a counted pile is one. */

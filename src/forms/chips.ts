@@ -36,13 +36,16 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundChips 
   return count && { ...common, count: count.read, unit: doc.unit ?? 1, hidden: hiddenBinding(ctx, common.of, doc.count) };
 }
 
-const layout = (bound: BoundChips, frame: Frame): ChipsItem[] => subjects(bound, frame).map((id) => {
-  const count = Number(bound.count(frame.state, id) ?? 0);
-  return {
+const layout = (bound: BoundChips, frame: Frame): ChipsItem[] => subjects(bound, frame).flatMap((id) => {
+  const read = bound.count(frame.state, id);
+  // A count that is unknown is not one of zero: nothing is drawn.
+  if (read === null) return [];
+  const count = Number(read);
+  return [{
     key: `${bound.name}:${id ?? ''}`, instrument: bound.name, entity: id, point: pointOf(bound, frame, id),
     label: `${bound.name}${id === undefined ? '' : ` of ${id}`}: ${count}`, dim: isDim(bound, frame, id),
     count, discs: Math.min(MOST, Math.max(0, Math.ceil(count / bound.unit))), color: colorOf(bound, frame, id, '#c28a2c'), hidden: bound.hidden,
-  };
+  }];
 });
 
 const RADIUS = 0.3;

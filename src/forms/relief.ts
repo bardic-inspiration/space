@@ -97,7 +97,8 @@ const made = new WeakMap<SpaceMap, { level: number; full: SpaceMap }>();
  * the map as it is. The same cut of the same map is the same object.
  */
 export function cutAt(map: SpaceMap, level: number | null): SpaceMap {
-  if (level === null || map.levels === undefined) return map;
+  // A level the map lacks, as another variant's board may be given, cuts nothing.
+  if (level === null || map.levels === undefined || level >= map.levels) return map;
   let held = cuts.get(map);
   if (!held) cuts.set(map, held = new Map());
   let cut = held.get(level);

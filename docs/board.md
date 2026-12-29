@@ -25,7 +25,7 @@ The selection ring, map marks, replay effects, the debug overlay's host calls an
 
 The board's tools have **Level** on a map with levels: All, or one of them. Choosing one cuts the map there. What is above is left out, and solid cells at that level are drawn as cut, in ink. Pieces above are counted beside the control, such as "2 above". An effect or an overlay line that reaches above the level is left out whole.
 
-Following a match doesn't change the level. Selecting an entity that stands above it, from the log for instance, sets it back to All. So does opening another variant. It is a view control: it changes no record, variant hash or replay position (INV-1).
+Following a match doesn't change the level. Selecting an entity that stands above it, from the log for instance, sets it back to All. So does opening another variant, and so does changing the variant's scenario or map to one that doesn't have the level. A second board whose map lacks it, such as another variant's heatmap, is drawn whole. It is a view control: it changes no record, variant hash or replay position (INV-1).
 
 **Picking.** A click takes the nearest piece under the pointer, at its height, tilted or not. Otherwise it takes a cell: the cell of the level chosen, or, with All, the cell that rests on the top of the column the line of sight meets. A referee paints the cell a click picks.
 
@@ -68,6 +68,17 @@ instruments:
 A cell picked on any board is the same cell of the map, and a selected cell shows on all of them. A selected entity shows where it lies. Heatmaps and effects are drawn on the first board, unless their entity is on another. So is the debug overlay, whose entity is the one that decides.
 
 A fork beside its parent is two boards of the page, each with all of these.
+
+## What can't be worked out
+
+A look's expression is checked against the ruleset when the look is read, and one that names what isn't there is an issue. It can still fail on a particular state: before setup has written a global it reads, or on what one agent may know, where a field is hidden. Then its value is unknown, with no issue, and the rest of the board is drawn as usual.
+
+| Unknown | What is shown |
+|---|---|
+| `at`, `cells`, `board`, `cards` or `count` | That instrument draws nothing for that entity. An unknown count is not zero. |
+| `size`, `dim` | One cell; not faded. |
+| A card's `rank`, `suit` or `text` | `?` on the card. |
+| A tracked `value` or `max` | A dash; the value without a bar. |
 
 ## Areas
 
