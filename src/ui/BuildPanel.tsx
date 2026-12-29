@@ -2,13 +2,16 @@
 // editing on a base variant first asks for a new variant's name. Painting the
 // ground in play is not Build: that is a referee change in a fork.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { addEntity, addLink, deleteEntity, entityIndex, linksOf, removeLink, setField } from '../build/entities.ts';
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { parse as parseYaml } from 'yaml';
+import { contentEntries, fieldsOf, findEntries, freeId, listed, mustGive, refusalsOf, sameValue, type Entry, type Listed } from '../build/content.ts';
+import { addEntity, addFrom, addLink, deleteEntity, entityIndex, linksOf, removeField, removeLink, setField } from '../build/entities.ts';
 import {
   blankMap, checkModel, cloneModel, fill, paintRect, readMap, requiredPlace, resize, setCell, valueAt, writeMap, type Edge, type MapModel,
 } from '../build/mapedit.ts';
-import { FORMAT_VERSION, isVertical, showType, type Cell, type MapDoc, type ScenarioDoc, type Value } from '../core.ts';
+import { FORMAT_VERSION, isVertical, showType, type FieldSpec, type MapDoc, type Registry, type ScenarioDoc, type Value } from '../core.ts';
 import { diffLines, type VariantDoc } from '../project/project.ts';
+import { flow } from '../project/yamledit.ts';
 import { Editor } from './Editor.tsx';
 import { show } from './Inline.tsx';
 import { studio, useStudio } from './studio.ts';
@@ -242,7 +245,8 @@ function MapTab() {
     return (
       <div>
         {map && <div className="row"><b>{map.id ?? 'The scenario’s own map'}</b><span className="hint">{file ? `${file.path} · ` : ''}{map.width} by {map.height}, {map.levels} {map.levels === 1 ? 'level' : 'levels'}</span></div>}
-        <div className="readonly" data-testid="map-readonly">Read-only: a map with levels is edited as text, in the Files tab.</div>
+        <div className="readonly" data-testid="map-readonly">Read-only: the map editor paints a single picture, and a map with levels has one for each level. It is edited as text, in the Files tab.</div>
+        <div className="row"><button onClick={() => window.dispatchEvent(new CustomEvent('studio:goto', { detail: { file: file?.path ?? studio.document(`scenarios/${resolved.variant.scenario}.yaml`).path } }))}>Edit {file ? 'the map' : 'the scenario'} as text</button></div>
         {map && Object.keys(map.places).length > 0 && <><h4>Places</h4><ul className="plain places">{Object.entries(map.places).map(([name, spot]) => <li key={name}><b>{name}</b> <span className="hint">at ({spot.x}, {spot.y}, {spot.z})</span></li>)}</ul></>}
       </div>
     );
@@ -329,6 +333,172 @@ function MapTab() {
   );
 }
 
+// ── Content and fields ──────────────────────────────────────────────────────
+
+const shownAs = (value: unknown): string => (value === undefined ? '' : typeof value === 'string' ? value : flow(value));
+
+/** One field's value in a control of its type. `onSet` gets `undefined` for a control left empty. */
+function FieldValue({ field, label, value, registry, seats, onSet }: { field: FieldSpec; label: string; value: unknown; registry: Registry; seats: string[]; onSet(value: unknown): void }) {
+  const type = field.type;
+  const cell = type.k === 'cell' && typeof value !== 'string';
+  const parts = isVertical(registry) ? ['x', 'y', 'level'] : ['x', 'y'];
+  const held = () => {
+    const at = value as unknown[] | { x: number; y: number; z?: number } | undefined;
+    return at === undefined ? parts.map(() => '') : (Array.isArray(at) ? at : [at.x, at.y, at.z]).slice(0, parts.length).map(String);
+  };
+  const [typed, setTyped] = useState(() => (cell ? held() : [shownAs(value)]));
+  const options = type.k === 'enum' ? registry.enums.get(type.name)!.map(String) : type.k === 'seat' ? seats : type.k === 'bool' ? ['true', 'false'] : null;
+  if (options) {
+    return (
+      <select aria-label={label} value={shownAs(value)} onChange={(event) => onSet(event.target.value === '' ? undefined : type.k === 'bool' ? event.target.value === 'true' : event.target.value)}>
+        <option value="">…</option>{options.map((option) => <option key={option}>{option}</option>)}
+      </select>
+    );
+  }
+  const commit = () => {
+    if (cell) {
+      // A cell is written only whole.
+      if (typed.every((part) => part.trim() !== '' && Number.isInteger(Number(part))) && typed.join() !== held().join()) onSet(typed.map(Number));
+      return;
+    }
+    const text = typed[0];
+    if (text === shownAs(value)) return;
+    if (text === '') return onSet(undefined);
+    try {
+      onSet(type.k === 'int' || type.k === 'number' ? Number(text) : type.k === 'list' || type.k === 'map' ? parseYaml(text) : text);
+    } catch (error) {
+      studio.set({ error: `That value does not parse: ${(error as Error).message}` });
+    }
+  };
+  const onKeyDown = (event: KeyboardEvent) => event.key === 'Enter' && commit();
+  if (cell) {
+    return (
+      <span className="cell-value">
+        {parts.map((part, at) => (
+          <Fragment key={part}>
+            <small>{part}</small>
+            <input aria-label={`${label} ${part}`} type="number" value={typed[at]}
+              onChange={(event) => setTyped(typed.map((old, index) => (index === at ? event.target.value : old)))} onBlur={commit} onKeyDown={onKeyDown} />
+          </Fragment>
+        ))}
+      </span>
+    );
+  }
+  return <input aria-label={label} type={type.k === 'int' || type.k === 'number' ? 'number' : 'text'} value={typed[0]} placeholder={showType(type)}
+    onChange={(event) => setTyped([event.target.value])} onBlur={commit} onKeyDown={onKeyDown} />;
+}
+
+/** An entry chosen from the content, before the board is clicked for where it goes. */
+function Placing({ entry, registry, seats, sides, taken, rel, onDone }: { entry: Entry; registry: Registry; seats: string[]; sides: string[]; taken: Set<string>; rel: string; onDone(): void }) {
+  const [given, setGiven] = useState<Record<string, unknown>>({});
+  const kind = registry.kinds.get(entry.kind)!;
+  const needed = kind.shared ? [] : mustGive(kind, entry).map((name) => kind.fields.get(name)!);
+  const cell = needed.find((field) => field.type.k === 'cell');
+  const put = (at?: number[]) => {
+    const text = studio.document(rel).text!;
+    const id = kind.shared ? entry.id : freeId(entry.id, taken);
+    const fields = Object.fromEntries(needed.flatMap((field) => {
+      const value = field === cell ? at : given[field.name];
+      return value === undefined ? [] : [[field.name, value]];
+    }));
+    if (studio.writeDocument(rel, addFrom(text, kind.shared ? { from: entry.id } : { id, from: entry.id, fields }))) studio.selectEntity(id);
+    onDone();
+  };
+  // The next click on the board says where it goes.
+  useEffect(() => {
+    if (!cell) return undefined;
+    const tool: NonNullable<typeof studio.tool> = (event) => {
+      if (event.type === 'up' && event.cell) put([event.cell.x, event.cell.y, ...(event.cell.z === undefined ? [] : [event.cell.z])]);
+      return true;
+    };
+    studio.tool = tool;
+    return () => { if (studio.tool === tool) studio.tool = null; };
+  });
+  return (
+    <div className="placing" data-testid="placing">
+      <h4>{entry.name} <span className="hint">{entry.id} · {entry.kind}</span></h4>
+      <div className="form">
+        {needed.filter((field) => field !== cell).map((field) => (
+          <label key={field.name}><span>{field.name}</span>
+            {field.name === 'side'
+              ? <><input aria-label={`Place ${field.name}`} list="placing-sides" value={String(given[field.name] ?? '')} onChange={(event) => setGiven({ ...given, [field.name]: event.target.value || undefined })} />
+                <datalist id="placing-sides">{sides.map((side) => <option key={side} value={side} />)}</datalist></>
+              : <FieldValue field={field} label={`Place ${field.name}`} value={given[field.name]} registry={registry} seats={seats} onSet={(value) => setGiven((old) => ({ ...old, [field.name]: value }))} />}
+          </label>
+        ))}
+      </div>
+      <div className="row">
+        {cell ? <span className="hint">Click the board to place it.</span> : <button className="primary" onClick={() => put()}>Add it</button>}
+        <button onClick={onDone}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/** The entries of the loaded content, by kind. */
+function ContentList({ entries, chosen, onChoose }: { entries: Entry[]; chosen: string | null; onChoose(id: string): void }) {
+  const [open, setOpen] = useState(false);
+  const [sought, setSought] = useState('');
+  const [opened, setOpened] = useState<string[]>([]);
+  const groups = useMemo(() => (open ? findEntries(entries, sought) : []), [entries, sought, open]);
+  return (
+    <details className="content" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Add from content</summary>
+      <input aria-label="Find content" placeholder="name or id" value={sought} onChange={(event) => setSought(event.target.value)} />
+      <div className="files">
+        {groups.map(([kind, found]) => {
+          const shown = sought.trim() !== '' || opened.includes(kind);
+          return (
+            <div key={kind} data-kind={kind}>
+              <button className="group" aria-expanded={shown} onClick={() => setOpened(opened.includes(kind) ? opened.filter((held) => held !== kind) : [...opened, kind])}>{kind} ({found.length})</button>
+              {shown && found.map((entry) => <button key={entry.id} data-entry={entry.id} className={chosen === entry.id ? 'on' : ''} onClick={() => onChoose(entry.id)}>{entry.name} <span className="hint">{entry.id}</span></button>)}
+            </div>
+          );
+        })}
+        {open && groups.length === 0 && <p className="hint">No entry has that name or id.</p>}
+      </div>
+    </details>
+  );
+}
+
+/** An entity's fields as its scenario writes them, apart from what its content entry gives. */
+function EntityFields({ row, entry, registry, seats, rel }: { row: Listed; entry: Entry | undefined; registry: Registry; seats: string[]; rel: string }) {
+  const kind = registry.kinds.get(entry?.kind ?? row.entity.kind ?? '');
+  if (!kind || kind.shared) return null;
+  const own = row.entity.fields ?? {};
+  const sorted = fieldsOf(kind, entry, own);
+  const set = (name: string, value: unknown) => {
+    const text = studio.document(rel).text!;
+    // The entry's own value is no override.
+    const back = value === undefined || (entry && name in entry.fields && sameValue(value, entry.fields[name]));
+    studio.writeDocument(rel, back ? removeField(text, row.index, name) : setField(text, row.index, name, value));
+  };
+  const group = (title: string, names: string[], id: 'given' | 'overridden' | 'inherited') => names.length > 0 && (
+    <div className="form" data-testid={`fields-${id}`}>
+      <h4>{title}</h4>
+      {names.map((name) => {
+        const field = kind.fields.get(name);
+        const value = name in own ? own[name] : entry?.fields[name];
+        return (
+          <label key={name} title={field && showType(field.type)}><span>{name}</span>
+            <span className="field-value">
+              {field ? <FieldValue key={`${row.index}:${JSON.stringify(value)}`} field={field} label={`${row.id} ${name}`} value={value} registry={registry} seats={seats} onSet={(next) => set(name, next)} /> : shownAs(value)}
+              {id === 'overridden' && <button aria-label={`Take back ${name}`} title={entry && name in entry.fields ? `The entry gives ${shownAs(entry.fields[name])}` : 'Leave it at its default'} onClick={(event) => { event.preventDefault(); set(name, undefined); }}>Take back</button>}
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+  return (
+    <>
+      {group('Given by the scenario', sorted.given, 'given')}
+      {group('Overridden', sorted.overridden, 'overridden')}
+      {group('Inherited', sorted.inherited, 'inherited')}
+    </>
+  );
+}
+
 // ── Entities ────────────────────────────────────────────────────────────────
 
 function EntitiesTab() {
@@ -348,39 +518,62 @@ function EntitiesTab() {
   const scenario = compiled?.scenario;
   const doc = file ? project.doc<ScenarioDoc>(file.path) : undefined;
   const start = useMemo(() => (compiled ? studio.startState(compiled) : null), [compiled]);
+  const content = resolved?.input.content;
+  // By document, so an edit to the scenario does not build the list anew.
+  const entries = useMemo(() => contentEntries(content ?? []), [content]);
+  const [placing, setPlacing] = useState<string | null>(null);
+  const chosenEntry = entries.find((entry) => entry.id === placing && registry?.kinds.has(entry.kind));
+  const written = useMemo(() => {
+    if (!scenario || !start || !doc) return [];
+    const made = new Map(Object.keys(start.entities).map((made) => [entityIndex({ ...scenario, doc }, made), made]));
+    return listed(doc.entities ?? [], made);
+  }, [scenario, start, doc]);
   const tokens = useMemo(() => new Map((registry ? [...registry.kinds.values()] : []).flatMap((spec) => {
     const cells = [...spec.fields.values()].filter((field) => field.type.k === 'cell');
     return cells.length === 1 ? [[spec.name, cells[0].name] as const] : [];
   })), [registry]);
 
-  // Drag a token to move it: its cell field is rewritten, or set to a place's name when dropped on a point place with Alt held.
+  // Drag a token to move it: its cell field is rewritten with the cell it is dropped on, or with a place's name when Alt is held over a point place.
   useEffect(() => {
-    if (!scenario || !start || !file?.text) return undefined;
+    if (!scenario || !start || !file?.text || chosenEntry) return undefined;
     let dragging: string | null = null;
-    studio.tool = (event) => {
+    let from = '';
+    const tool: NonNullable<typeof studio.tool> = (event) => {
       if (event.type === 'down') {
         dragging = event.pick?.entity ?? null;
+        from = JSON.stringify(event.cell);
         if (dragging) studio.selectEntity(dragging);
         return dragging !== null;
       }
-      if (event.type === 'up' && dragging && event.cell) {
+      const cell = event.cell;
+      if (event.type === 'up' && dragging && cell) {
         const entity = start.entities[dragging];
         const field = entity && tokens.get(entity.kind);
-        const index = entityIndex(scenario, dragging);
-        // Dragging moves it over the map, and leaves it on the level it was on.
-        const level = field && (entity.fields[field] as Cell | null)?.z;
-        const place = Object.entries(scenario.map?.places ?? {}).find(([, spot]) => spot.width === undefined && spot.x === event.cell!.x && spot.y === event.cell!.y)?.[0];
-        if (field && index >= 0) studio.writeDocument(rel, setField(file.text!, index, field, event.alt && place ? place : [event.cell.x, event.cell.y, ...(level === undefined ? [] : [level])]));
+        const row = written.find((held) => held.id === dragging);
+        const place = Object.entries(scenario.map?.places ?? {}).find(([, spot]) => spot.width === undefined && spot.x === cell.x && spot.y === cell.y && spot.z === cell.z)?.[0];
+        // A click that stays in its cell only selects: it must not bring a creature that is aloft down to the ground.
+        if (field && row && (event.alt || JSON.stringify(cell) !== from)) studio.writeDocument(rel, setField(file.text!, row.index, field, event.alt && place ? place : [cell.x, cell.y, ...(cell.z === undefined ? [] : [cell.z])]));
         dragging = null;
       }
       return true;
     };
-    return () => { studio.tool = null; };
-  }, [scenario, start, file?.text, rel, tokens]);
+    studio.tool = tool;
+    return () => { if (studio.tool === tool) studio.tool = null; };
+  }, [scenario, start, file?.text, rel, tokens, written, chosenEntry?.id]);
 
   if (!registry || !scenario || !file?.text || !start || !doc) return null;
   const spec = registry.kinds.get(kind) ?? [...registry.kinds.values()][0];
-  const selected = selection?.entity && start.entities[selection.entity] ? selection.entity : undefined;
+  const entryOf = (row: Listed | undefined) => (row?.entity.from === undefined ? undefined : entries.find((entry) => entry.id === row.entity.from));
+  const kindOf = (id: string): string | undefined => {
+    const row = written.find((held) => held.id === id);
+    return start.entities[id]?.kind ?? entryOf(row)?.kind ?? row?.entity.kind;
+  };
+  const selected = selection?.entity && kindOf(selection.entity) ? selection.entity : undefined;
+  const row = written.find((held) => held.id === selected);
+  const entry = entryOf(row);
+  const seats = Object.keys(doc.seats);
+  const everyId = new Set([...Object.keys(start.entities), ...written.map((held) => held.id)]);
+  const sides = [...new Set(Object.values(start.entities).map((held) => held.fields.side).filter((side): side is string => typeof side === 'string'))];
   const parse = (type: { k: string }, text: string): unknown => {
     if (type.k === 'int' || type.k === 'number') return Number(text);
     if (type.k === 'bool') return text === 'true';
@@ -397,20 +590,33 @@ function EntitiesTab() {
       studio.set({ error: `That value does not parse: ${(error as Error).message}` });
     }
   };
-  const relations = [...registry.relations].filter(([, relation]) => selected && (relation.from === start.entities[selected].kind || relation.to === start.entities[selected].kind));
+  const relations = [...registry.relations].filter(([, relation]) => selected && (relation.from === kindOf(selected) || relation.to === kindOf(selected)));
   const chosen = relations.find(([name]) => name === link.rel) ?? relations[0];
-  const forward = chosen && selected ? chosen[1].from === start.entities[selected].kind : true;
-  const others = chosen ? Object.keys(start.entities).filter((other) => start.entities[other].kind === (forward ? chosen[1].to : chosen[1].from)) : [];
+  const forward = chosen && selected ? chosen[1].from === kindOf(selected) : true;
+  const others = chosen ? [...everyId].filter((other) => kindOf(other) === (forward ? chosen[1].to : chosen[1].from)) : [];
   const refused = issues.filter((issue) => issue.file === file.path);
   return (
     <div>
       <p className="hint">{file.path} · Drag a token on the board to move it. Hold Alt and drop it on a point place to stand it there by name.</p>
       <div className="row"><button disabled={!studio.canUndo(studio.shadowPath(rel))} onClick={() => studio.undo(studio.shadowPath(rel))}>Undo</button><button disabled={!studio.canRedo(studio.shadowPath(rel))} onClick={() => studio.undo(studio.shadowPath(rel), true)}>Redo</button></div>
       {refused.length > 0 && <ul className="plain" data-testid="entity-issues">{refused.map((issue, index) => <li key={index} className="stale">{issue.path}: {issue.message}</li>)}</ul>}
+      {entries.length > 0 && <ContentList entries={entries} chosen={placing} onChoose={setPlacing} />}
+      {chosenEntry && <Placing key={chosenEntry.id} entry={chosenEntry} registry={registry} seats={seats} sides={sides} taken={everyId} rel={rel} onDone={() => setPlacing(null)} />}
+      <h4>In this scenario</h4>
+      <ul className="plain entities" data-testid="entity-list">
+        {written.map((held) => {
+          const wrong = refusalsOf(refused, held).length;
+          const name = entryOf(held)?.name;
+          return <li key={held.index}><button className={held.id === selected ? 'on' : ''} data-entity={held.id} onClick={() => studio.selectEntity(held.id)}>{held.id}{name && <span className="hint"> {name}</span>}{wrong > 0 && <span className="stale"> refused</span>}</button></li>;
+        })}
+      </ul>
       {selected && (
-        <>
-          <h4>{selected} <span className="hint">{start.entities[selected].kind}</span></h4>
-          <div className="row"><button onClick={() => { studio.writeDocument(rel, deleteEntity(file.text!, entityIndex(scenario, selected), selected)); studio.selectEntity(undefined); }}>Delete this entity</button></div>
+        <div data-testid="entity">
+          <h4>{selected} <span className="hint">{kindOf(selected)}</span></h4>
+          {entry && <p><b>{entry.name}</b> <span className="hint">from the content entry {entry.id}</span></p>}
+          {row && refusalsOf(refused, row).length > 0 && <ul className="plain" data-testid="entity-refusals">{refusalsOf(refused, row).map((issue, index) => <li key={index} className="stale">{issue.message}</li>)}</ul>}
+          {row && <EntityFields row={row} entry={entry} registry={registry} seats={seats} rel={rel} />}
+          {row && <div className="row"><button onClick={() => { studio.writeDocument(rel, deleteEntity(file.text!, row.index, selected)); studio.selectEntity(undefined); }}>Delete this entity</button></div>}
           <ul className="plain">
             {linksOf(doc).filter((held) => held.from === selected || held.to === selected).map((held, index) => (
               <li key={index}>{held.rel}: {held.from} → {held.to} <button onClick={() => studio.writeDocument(rel, removeLink(file.text!, held))}>Remove</button></li>
@@ -424,7 +630,7 @@ function EntitiesTab() {
               <button disabled={!link.other} onClick={() => studio.writeDocument(rel, addLink(file.text!, { rel: chosen[0], from: forward ? selected : link.other, to: forward ? link.other : selected }))}>Add the link</button>
             </div>
           )}
-        </>
+        </div>
       )}
       <h4>Add an entity</h4>
       <div className="form">
@@ -441,7 +647,7 @@ function EntitiesTab() {
               {options
                 ? <select aria-label={field.name} value={fields[field.name] ?? ''} onChange={(event) => set(event.target.value)}><option value="">{required ? '…' : `default: ${show(field.default) || 'computed'}`}</option>{options.map((option) => <option key={option}>{option}</option>)}</select>
                 : <input aria-label={field.name} type={type.k === 'int' || type.k === 'number' ? 'number' : 'text'} value={fields[field.name] ?? ''} onChange={(event) => set(event.target.value)}
-                    placeholder={type.k === 'cell' ? 'x, y' : type.k === 'list' || type.k === 'map' ? `${showType(type)} as JSON` : required ? showType(type) : `default: ${field.init ? 'computed' : show(field.default)}`} />}
+                    placeholder={type.k === 'cell' ? (isVertical(registry) ? 'x, y, level' : 'x, y') : type.k === 'list' || type.k === 'map' ? `${showType(type)} as JSON` : required ? showType(type) : `default: ${field.init ? 'computed' : show(field.default)}`} />}
             </label>
           );
         })}
@@ -493,6 +699,7 @@ function FilesTab({ open, line }: { open: string | null; line?: number }) {
 }
 
 export function BuildPanel() {
+  const ruleset = useStudio((state) => state.ruleset);
   const [tab, setTab] = useState<Tab>('Variant');
   const [goto, setGoto] = useState<{ file: string; line?: number; at: number } | null>(null);
   useEffect(() => {
@@ -510,7 +717,7 @@ export function BuildPanel() {
       <div className="tabs">{TABS.map((name) => <button key={name} className={tab === name ? 'on' : ''} onClick={() => setTab(name)}>{name}</button>)}</div>
       {tab === 'Variant' && <VariantTab />}
       {tab === 'Map' && <MapTab />}
-      {tab === 'Entities' && <EntitiesTab />}
+      {tab === 'Entities' && <EntitiesTab key={ruleset} />}
       {tab === 'Files' && <FilesTab open={goto?.file ?? null} line={goto?.line} />}
     </div>
   );

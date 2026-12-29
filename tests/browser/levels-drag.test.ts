@@ -8,7 +8,7 @@ declare const studio: Studio;
 
 const { page, errors, answer, select, cell } = await openSite();
 
-test('a creature dragged on a map with levels stays on its level', async () => {
+test('a creature dragged across the yard stays at the yard’s level', async () => {
   await select('dnd-5e-2024', '@gatehouse');
   await page.evaluate(() => studio.set({ mode: 'build' }));
   await page.locator('.tabs button', { hasText: 'Entities' }).click();
