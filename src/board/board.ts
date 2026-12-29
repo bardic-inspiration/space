@@ -159,7 +159,7 @@ export class Board {
     if (!this.presentation) return;
     this.state = state;
     this.given = options.map ?? undefined;
-    this.map = this.given ?? this.presentation.scenario.mapAt(state);
+    this.map = this.presentation.stage(this.given ?? this.presentation.scenario.mapAt(state));
     this.laid = shownOn(options.layout ?? this.presentation.layout(state, this.given), this.map);
     // The camera keeps to the whole map's ground, so that cutting it doesn't move the view.
     this.base = (this.map && reliefOf(cutOf(this.map)?.full ?? this.map)?.base) ?? 0;

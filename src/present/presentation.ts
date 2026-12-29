@@ -47,6 +47,8 @@ export interface Presentation {
   onIssue?: (issue: Issue) => void;
   /** `map` stands in for the scenario's own: a map being edited, drawn before it is saved or sound. */
   frame(state: State, map?: SpaceMap): Frame;
+  /** The map the board draws, given the scenario's: the container may add places to it, or be one where there is none. */
+  stage(map: SpaceMap | undefined): SpaceMap | undefined;
   /** Every instrument's items for one state: the container first. */
   layout(state: State, map?: SpaceMap): { instrument: Instrument; items: ItemBase[] }[];
   /** An entity as its instrument draws it inline: a token as a chip in its color. */
@@ -178,8 +180,9 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     }
   }
 
+  const stage = (map: SpaceMap | undefined): SpaceMap | undefined => (container?.form.stage ? container.form.stage(container.bound, map) : map);
   const frame = (state: State, given?: SpaceMap): Frame => {
-    const map = given ?? scenario.mapAt(state);
+    const map = stage(given ?? scenario.mapAt(state));
     return {
       registry, scenario, state, map, colorBy,
       locate: (where: Where) => (container && map ? container.form.locate(container.bound, map, where) : null),
@@ -216,7 +219,7 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     hasTracked: !!doc?.tracked,
     tracked: bindTracked({ registry, scenario, issue }, doc?.tracked),
     effects: bindEffects({ registry, scenario, issue }, doc?.effects),
-    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, issues, frame,
+    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, issues, frame, stage,
     layout(state, map) {
       const at = frame(state, map);
       return (container ? [container, ...components] : components).map((instrument) => ({ instrument, items: onBoards(instrument, instrument.form.layout(instrument.bound, at), state) }));

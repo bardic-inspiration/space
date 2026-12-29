@@ -92,7 +92,8 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundMap | 
     return { name: spec.name, type: numeric ? 'number' : 'values', mutable: spec.mutable, default: spec.default, values, ramp: given?.ramp ?? RAMP, domain: given?.domain };
   });
   const places = ctx.scenario.map?.places;
-  for (const place of Object.keys(doc.places ?? {})) {
+  for (const [place, look] of Object.entries(doc.places ?? {})) {
+    if (look.at || look.size) ctx.issue(`.places.${place}`, 'a map\'s places are where the map has them: `at` and `size` are for a table');
     if (places && !(place in places) && !(registry.space.places ?? []).includes(place)) ctx.issue(`.places.${place}`, `the map has no place called "${place}"`);
   }
   return { name, doc, layers, places: doc.places ?? {}, checker: doc.checker };
@@ -198,6 +199,8 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
     const unit = map.grid === 'square' ? 1 : 0;
     for (const [name, place] of Object.entries(map.places)) {
       const look = bound.places[name];
+      // A place whose label is empty is somewhere to put things, and is not drawn.
+      if (look?.label === '') continue;
       const color = look?.color ?? theme.accent;
       const [w, h] = [place.width ?? unit, place.height ?? unit];
       const [x0, y0, x1, y1] = w === 0 ? [place.x - 0.25, place.y - 0.25, place.x + 0.25, place.y + 0.25] : [place.x, place.y, place.x + w, place.y + h];
@@ -283,6 +286,7 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
     pick(point) {
       if (!drawn) return null;
       for (const [name, place] of Object.entries(drawn.places)) {
+        if (bound.places[name]?.label === '') continue;
         const unit = drawn.grid === 'square' ? 1 : 0;
         const [w, h] = [place.width ?? unit, place.height ?? unit];
         const [x0, y0, x1, y1] = w === 0 ? [place.x - 0.25, place.y - 0.25, place.x + 0.25, place.y + 0.25] : [place.x, place.y, place.x + w, place.y + h];

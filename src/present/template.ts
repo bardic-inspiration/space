@@ -1,9 +1,11 @@
 // Templates: an instrument's label, a place's name, a section's title, and
 // the log's sentences. `{path}` is replaced by a value read from what the
 // template is given, and `{flag ? 'text'}` writes the text when the value is
-// true. A template is not CEL and computes nothing (S11).
+// true. A template is not CEL and computes nothing (S11). A last step `face`
+// writes a card, or a list of them, as its rank and suit.
 
 import { isCell, showCell, type Registry, type State, type Value, type ValueType } from '../core.ts';
+import { SUITS, SUIT_SIGNS, rankText } from '../forms/icons.ts';
 
 export type Part = { text: string } | { path: string[]; then?: string };
 
@@ -41,12 +43,17 @@ export function readPath(path: string[], scope: Record<string, Typed>, registry:
     } else if (value && typeof value === 'object' && !Array.isArray(value)) {
       const inner: ValueType | undefined = type?.k === 'map' ? type.val : type?.k === 'cell' ? { k: 'int' } : undefined;
       at = { value: (value as Record<string, Value>)[step], type: inner };
+    } else if (step === 'face' && (typeof value === 'number' || (Array.isArray(value) && value.every((card) => typeof card === 'number')))) {
+      at = { value: [value].flat().map((card) => cardFace(card as number)).join(' ') };
     } else if (Array.isArray(value) && /^\d+$/.test(step)) {
       at = { value: value[Number(step)], type: type?.k === 'list' ? type.of : undefined };
     } else at = undefined;
   }
   return at ?? { value: undefined };
 }
+
+/** A card of core's deck, 0 to 51: rank `card / 4 + 2`, suit `card % 4`. */
+const cardFace = (card: number): string => (card >= 0 && card < 52 ? `${rankText(Math.floor(card / 4) + 2)}${SUIT_SIGNS[SUITS[card % 4]]}` : '');
 
 /** A value as plain words. */
 export function plain(value: Value | undefined): string {
