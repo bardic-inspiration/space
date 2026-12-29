@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { castShadow, plan, shadows } from './plan.ts';
 import { cellKey, type SpaceMap, type Value } from '../core.ts';
 import { drawRelief } from './reliefdraw.ts';
-import { reliefOf, type Relief } from './relief.ts';
+import { cutOf, reliefOf, type Relief } from './relief.ts';
 import type { BoardPoint, CheckContext, Frame, InstrumentDoc, ItemBase, Where } from '../present/types.ts';
 import { PALETTE, RAMP, ramp, type BoardKit, type Bound, type ContainerForm, type Drawn } from './form.ts';
 
@@ -203,6 +203,7 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
       const outline = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color, dashSize: 0.16, gapSize: 0.1 }));
       outline.geometry.setAttribute('position', new THREE.Float32BufferAttribute([x0, 0.02, y0, x1, 0.02, y0, x1, 0.02, y1, x0, 0.02, y1, x0, 0.02, y0], 3));
       const floor = place.z ?? 0;
+      if (floor > (cutOf(map)?.level ?? floor)) continue;
       outline.position.y = floor;
       outline.computeLineDistances();
       places.add(outline);
@@ -267,7 +268,7 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
         return;
       }
       const theme = kit.theme();
-      const now = `${map.grid}|${map.width}|${map.height}|${JSON.stringify(map.places)}|${theme.plane}|${theme.grid}`;
+      const now = `${map.grid}|${map.width}|${map.height}|${JSON.stringify(map.places)}|${theme.plane}|${theme.grid}|${cutOf(map)?.level}`;
       const off = bound.layers.filter((layer) => kit.layerHidden(layer.name)).map((layer) => layer.name).join();
       if (now !== shape) drawGround(map);
       // The ground is drawn again only when the map's identity changes: core hands back the same object for the same ground.

@@ -2,10 +2,12 @@
 // tab leaves the map alone.
 
 import { describe, expect, test } from 'vitest';
+import type { Board } from '../../src/board/board.ts';
 import type { Studio } from '../../src/ui/studio.ts';
 import { openSite } from './site.ts';
 
 declare const studio: Studio;
+declare const boards: Map<string, Board>;
 
 const { page, errors, select, settle, cell } = await openSite();
 
@@ -20,13 +22,13 @@ describe('a map with levels', () => {
     });
     await settle();
     expect(await page.locator('.inspector').innerText()).toContain(`Cell (${written.x}, ${written.y}, ${written.z})`);
-    // The square under the pointer is its column's highest cell that blocks movement, or level 0.
+    // The square under the pointer is the cell that rests on the top of its column.
     const top = await page.evaluate(() => {
       const map = studio.state.compiled!.scenario.map!;
       const column = map.blocksMove.filter((held) => held.x === map.blocksMove[0].x && held.y === map.blocksMove[0].y);
-      return { x: column[0].x, y: column[0].y, z: Math.max(...column.map((held) => held.z!)) };
+      return { x: column[0].x, y: column[0].y, z: Math.min(Math.max(...column.map((held) => held.z!)) + 1, map.levels! - 1) };
     });
-    const spot = await cell(top.x, top.y);
+    const spot = await page.evaluate((at) => boards.get('main')!.toClient({ x: at.x + 0.5, y: at.y + 0.5, h: at.z }), top);
     await page.mouse.move(spot.x, spot.y);
     await expect.poll(() => page.evaluate(() => studio.state.hover)).toBe(`(${top.x}, ${top.y}, ${top.z})`);
 

@@ -2,6 +2,7 @@
 // the WebGL forms. Only advancing the replay can start another animation.
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import type { Board } from '../board/board.ts';
+import { effectOn, isAbove } from '../board/level.ts';
 import { effectsAt, type Effect } from '../present/effects.ts';
 import type { BoardPoint, ItemBase } from '../present/types.ts';
 import type { Presentation } from '../present/presentation.ts';
@@ -27,9 +28,8 @@ function Drawing({ effect, project }: { effect: Effect; project: Project }) {
   }
   const { points } = effect;
   if (effect.kind === 'cells') return points.map(({ x, y }, i) =>
-    <polygon key={i} fillOpacity=".32" points={path([
-      { x: x - .5, y: y - .5 }, { x: x + .5, y: y - .5 }, { x: x + .5, y: y + .5 }, { x: x - .5, y: y + .5 },
-    ])} />);
+    <polygon key={i} fillOpacity=".32" points={path([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]]
+      .map(([dx, dy]) => ({ ...points[i], x: x + dx, y: y + dy })))} />);
   if (effect.kind === 'area') return <polygon points={path(points)} fillOpacity=".24" strokeWidth="2" />;
   const route = path(points);
   const start = project(points[0]);
@@ -77,6 +77,7 @@ export function Replay({ board, scene, layout, active, interactive }: {
   board: Board; scene: Scene; layout: ReturnType<Presentation['layout']>; active?: string; interactive?: boolean;
 }) {
   const enabled = useStudio((state) => state.replayEffects);
+  const level = useStudio((state) => state.level);
   const { cache, cursor } = scene.replay!;
   const last = useRef<Scene['replay']>(undefined);
   const sequence = useRef(0);
@@ -101,13 +102,13 @@ export function Replay({ board, scene, layout, active, interactive }: {
   const project = board.projector();
   return <div className="replay">
     {frame && <svg className="replay-effects" key={frame.id} aria-hidden="true" onAnimationEnd={() => setFrame(null)}>
-      {frame.effects.map((effect, i) => (
+      {frame.effects.map((effect) => effectOn(effect, level)).map((effect, i) => effect && (
         <g key={i} data-effect={effect.kind} color={effect.color ?? 'var(--accent)'} fill="currentColor" stroke="currentColor">
           <Drawing effect={effect} project={project} />
         </g>
       ))}
     </svg>}
-    {scene.presentation.hasTracked && layout.map(({ instrument, items }) => instrument.form.id === 'token' && items.map((item) => item.entity && item.point &&
+    {scene.presentation.hasTracked && layout.map(({ instrument, items }) => instrument.form.id === 'token' && items.map((item) => item.entity && item.point && !isAbove(item.point.h, level) &&
       <Token key={item.key} item={item} scene={scene} project={project} active={item.entity === active} interactive={interactive} />))}
   </div>;
 }

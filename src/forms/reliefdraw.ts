@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { cellKey, type Cell, type SpaceMap } from '../core.ts';
 import { mix, type BoardKit, type Theme } from './form.ts';
 import { domainOf, lookOf, patternLines, type BoundMap, type ValueLook } from './map.ts';
-import { GROUND_ORDER, type Relief, type Side } from './relief.ts';
+import { cutOf, GROUND_ORDER, reliefOf, type Relief, type Side } from './relief.ts';
 
 /** A floor lies this far over the cell it covers, and what is on it a little higher. */
 const LIFT = 0.012;
@@ -46,7 +46,7 @@ export function valuesOn(bound: BoundMap, map: SpaceMap, hidden: (layer: string)
   const orders = new Map<string, number>();
   for (const layer of bound.layers) {
     if (hidden(layer.name)) continue;
-    const domain = layer.type === 'number' ? domainOf(layer, map) : undefined;
+    const domain = layer.type === 'number' ? domainOf(layer, cutOf(map)?.full ?? map) : undefined;
     const values = new Map(map.cells.map((cell) => [cellKey(cell), cell.values[layer.name]]));
     for (const cell of map.cells) {
       const value = cell.values[layer.name];
@@ -74,6 +74,9 @@ const upright = new THREE.Quaternion();
 export function drawRelief(group: THREE.Group, bound: BoundMap, map: SpaceMap, relief: Relief, kit: BoardKit): void {
   const theme = kit.theme();
   const { floors, tints } = valuesOn(bound, map, kit.layerHidden);
+  // A cut keeps the shades of the whole map, and draws what it cut through in ink.
+  const cut = cutOf(map);
+  const whole = cut ? reliefOf(cut.full)! : relief;
   const matrix = new THREE.Matrix4();
   const lines = (points: number[], color: string, opacity: number) => {
     if (points.length === 0) return;
@@ -98,7 +101,8 @@ export function drawRelief(group: THREE.Group, bound: BoundMap, map: SpaceMap, r
   const hatch: number[] = [];
   const cells = relief.blocks.flatMap(({ x, y, from, to }) => Array.from({ length: to - from }, (_, index) => ({ x, y, z: from + index, top: from + index === to - 1 })));
   const tinted = (x: number, y: number, z: number): string => {
-    const shade = shadeOf(z + 1, relief, theme);
+    if (z === cut?.level) return theme.ink;
+    const shade = shadeOf(z + 1, whole, theme);
     const look = tints.get(cellKey({ x, y, z }));
     // The look's color goes over the shade, so that the ground still rises and falls.
     return look && /^#[0-9a-f]{6}$/i.test(look.color) ? mix(shade, look.color, 0.3) : shade;
@@ -118,13 +122,13 @@ export function drawRelief(group: THREE.Group, bound: BoundMap, map: SpaceMap, r
   const tops = [
     ...cells.filter((cell) => cell.top).map(({ x, y, z }) => ({ x, y, h: z + 1, color: tinted(x, y, z) })),
     ...relief.columns.filter(({ x, y }) => !grounded.has(cellKey({ x, y })))
-      .map(({ x, y }) => ({ x, y, h: 0, color: shadeOf(0, relief, theme) })),
+      .map(({ x, y }) => ({ x, y, h: 0, color: shadeOf(0, whole, theme) })),
   ];
   sheets(tops.map((top) => ({ ...top, w: 1, d: 1, h: top.h + 0.002 })));
   const grid: number[] = [];
   for (const { x, y, h } of tops) grid.push(x, h + 0.006, y, x + 1, h + 0.006, y, x, h + 0.006, y, x, h + 0.006, y + 1);
   lines(grid, theme.ink, 0.16);
-  for (const cell of cells) if (cell.top) patternLines(hatch, tints.get(cellKey(cell))?.pattern, cell.x, cell.z + 1.009, cell.y);
+  for (const cell of cells) if (cell.top && cell.z !== cut?.level) patternLines(hatch, tints.get(cellKey(cell))?.pattern, cell.x, cell.z + 1.009, cell.y);
 
   // Each value after the first in a cell is drawn inside the one before, so that all of them show.
   const square = ({ cell, look, order }: Floor) => {

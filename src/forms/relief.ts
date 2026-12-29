@@ -87,3 +87,34 @@ export function standing(map: SpaceMap, relief: Relief, corner: Cell, size: numb
   const over = relief.blocks.some((block) => block.to > h && under.some(({ x, y }) => x === block.x && y === block.y));
   return { up: Math.max(0, h - top), covered: over };
 }
+
+const cuts = new WeakMap<SpaceMap, Map<number, SpaceMap>>();
+const made = new WeakMap<SpaceMap, { level: number; full: SpaceMap }>();
+
+/**
+ * A map with levels cut at one of them: the cells above are left out, so the
+ * forms draw what is left as they draw any map. A flat map, or no level, gives
+ * the map as it is. The same cut of the same map is the same object.
+ */
+export function cutAt(map: SpaceMap, level: number | null): SpaceMap {
+  if (level === null || map.levels === undefined) return map;
+  let held = cuts.get(map);
+  if (!held) cuts.set(map, held = new Map());
+  let cut = held.get(level);
+  if (!cut) {
+    const under = (cell: { z?: number }) => (cell.z ?? 0) <= level;
+    cut = { ...map, blocksMove: map.blocksMove.filter(under), blocksSight: map.blocksSight.filter(under), cells: map.cells.filter(under) };
+    held.set(level, cut);
+    made.set(cut, { level, full: map });
+  }
+  return cut;
+}
+
+/** The level a map was cut at and the whole map it was cut from, when it is a cut. */
+export const cutOf = (map: SpaceMap): { level: number; full: SpaceMap } | undefined => made.get(map);
+
+/** The height of the ground over a square: the top of its column, 0 on a flat map and off the map. */
+export function heightOf(map: SpaceMap, x: number, y: number): number {
+  if (x < 0 || y < 0 || x >= map.width || y >= map.height) return 0;
+  return reliefOf(map)?.columns[y * map.width + x].h ?? 0;
+}

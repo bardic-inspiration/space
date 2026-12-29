@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { Board } from '../board/board.ts';
+import { aboveOf } from '../board/level.ts';
 import { legendOf, surfaceColor, type BoundMap } from '../forms/map.ts';
 import { Icon } from './Icon.tsx';
 import type { State } from '../core.ts';
@@ -125,6 +126,7 @@ function BoardTools() {
   const presentation = useStudio((state) => state.presentation);
   const hidden = useStudio((state) => state.hiddenLayers);
   const tilt = useStudio((state) => state.tilt);
+  const level = useStudio((state) => state.level);
   const hover = useStudio((state) => state.hover);
   const look = useStudio((state) => state.look);
   const layers = (presentation?.container?.bound as BoundMap | undefined)?.layers ?? [];
@@ -139,6 +141,13 @@ function BoardTools() {
     if (watched) return watched.presentation.scenario.mapAt(watched.cache.at(cursor));
     return (mode === 'build' && preview) || state.presentation.scenario.map;
   });
+  // The state the main board shows, for counting the pieces above the level.
+  const shown = useStudio((state) => {
+    if (state.level === null || !state.compiled) return undefined;
+    const watched = state.mode !== 'run' ? null : state.focus === 'branch' && state.branch ? state.branch : state.match;
+    return watched ? watched.cache.at(state.cursor) : studio.startState(state.compiled);
+  });
+  const above = useMemo(() => (presentation && shown && level !== null ? aboveOf(presentation.layout(shown, map), level) : 0), [presentation, shown, map, level]);
   const legend = useMemo(() => (presentation?.container && map ? legendOf(presentation.container.bound as BoundMap, map) : []), [presentation, map]);
   return (
     <div className="board-tools">
@@ -179,6 +188,15 @@ function BoardTools() {
             <option value="none">no presentation file</option>
           </select>
         </label>
+        {map?.levels !== undefined && (
+          <label className="level">Level
+            <select value={level ?? 'all'} onChange={(event) => studio.set({ level: event.target.value === 'all' ? null : Number(event.target.value) })}>
+              <option value="all">All</option>
+              {Array.from({ length: map.levels }, (_, z) => <option key={z} value={z}>{z}</option>)}
+            </select>
+            {level !== null && <span className="above">{above} above</span>}
+          </label>
+        )}
         <button aria-pressed={tilt} onClick={() => studio.set({ tilt: !tilt })} title="Tilt"><Icon name="tilt" /></button>
         <i className="divider" />
         <button onClick={() => both((board) => board.zoom(1.2))} title="Zoom out"><Icon name="minus" /></button>

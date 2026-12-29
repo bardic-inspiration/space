@@ -7,15 +7,17 @@
 // from `(x, y)` to `(x + 1, y + 1)` on the ground plane, with `y` running
 // down the screen, so the board reads as a map document's picture does. On a
 // map with levels one level is one unit of height, and a point with no height
-// of its own is taken to lie on the ground most columns share.
+// of its own is taken to lie on the ground most columns share. A map cut at a
+// level (`cutAt`) is drawn as any other, without what is above.
 
 import * as THREE from 'three';
-import { cellOf, showCell, type Cell, type HostCall, type SpaceMap, type State } from '../core.ts';
-import type { BoardKit, Drawn, Theme } from '../forms/form.ts';
+import { showCell, type Cell, type HostCall, type SpaceMap, type State } from '../core.ts';
+import type { BoardKit, Drawn, Sight, Theme } from '../forms/form.ts';
 import { ramp } from '../forms/form.ts';
-import { reliefOf } from '../forms/relief.ts';
+import { cutOf, heightOf, reliefOf } from '../forms/relief.ts';
 import type { Instrument, Presentation } from '../present/presentation.ts';
 import type { BoardPoint, ItemBase, Pick } from '../present/types.ts';
+import { cellUnder, isAbove, shownOn } from './level.ts';
 import { drawOverlay } from './overlay.ts';
 
 export interface BoardPointer {
@@ -34,6 +36,7 @@ export interface Selection {
 }
 
 export interface Mark extends Cell {
+  /** Without a `z` it lies on top of its column. */
   message: string;
 }
 
@@ -142,9 +145,10 @@ export class Board {
     if (!this.presentation) return;
     this.state = state;
     this.given = options.map ?? undefined;
-    this.laid = options.layout ?? this.presentation.layout(state, this.given);
     this.map = this.given ?? this.presentation.scenario.mapAt(state);
-    this.base = (this.map && reliefOf(this.map)?.base) ?? 0;
+    this.laid = shownOn(options.layout ?? this.presentation.layout(state, this.given), this.map);
+    // The camera keeps to the whole map's ground, so that cutting it doesn't move the view.
+    this.base = (this.map && reliefOf(cutOf(this.map)?.full ?? this.map)?.base) ?? 0;
     for (const { instrument, items } of this.laid) {
       this.mounted.find((mounted) => mounted.instrument === instrument)?.drawn.update(items, { animate: options.animate === true });
     }
@@ -185,7 +189,8 @@ export class Board {
       const matrix = new THREE.Matrix4();
       entries.forEach(([key, count], index) => {
         const [x, y] = key.split(',').map(Number);
-        mesh.setMatrixAt(index, matrix.compose(new THREE.Vector3(x + 0.5, 0.03, y + 0.5), flat, new THREE.Vector3(1, 1, 1)));
+        const up = this.map ? heightOf(this.map, x, y) : 0;
+        mesh.setMatrixAt(index, matrix.compose(new THREE.Vector3(x + 0.5, up + 0.03, y + 0.5), flat, new THREE.Vector3(1, 1, 1)));
         mesh.setColorAt(index, new THREE.Color(ramp(HEAT, top === 0 ? 0 : count / top)));
       });
       this.layers.heat.add(mesh);
@@ -203,9 +208,11 @@ export class Board {
   setMarks(marks: Mark[]): void {
     this.clear(this.layers.marks);
     for (const mark of marks) {
-      this.layers.marks.add(this.outline(mark.x, mark.y, mark.x + 1, mark.y + 1, this.theme.bad, 0.08));
+      if (this.cutAway(mark)) continue;
+      const up = this.floorOf(mark);
+      this.layers.marks.add(this.outline(mark.x, mark.y, mark.x + 1, mark.y + 1, this.theme.bad, up + 0.08));
       const label = this.kit(this.layers.marks).label('!', { size: 0.5, color: this.theme.bad });
-      label.position.set(mark.x + 0.5, 0.3, mark.y + 0.5);
+      label.position.set(mark.x + 0.5, up + 0.3, mark.y + 0.5);
       this.layers.marks.add(label);
     }
     this.invalidate();
@@ -290,14 +297,19 @@ export class Board {
     return this.ortho;
   }
 
-  /** The point of the ground under a pointer position. */
-  private ground(clientX: number, clientY: number): BoardPoint | null {
+  /** The line of sight under a pointer position. */
+  private sight(clientX: number, clientY: number): Sight | null {
     const bounds = this.renderer.domElement.getBoundingClientRect();
     const pointer = new THREE.Vector2(((clientX - bounds.left) / bounds.width) * 2 - 1, -((clientY - bounds.top) / bounds.height) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(pointer, this.camera());
-    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.base), new THREE.Vector3());
-    return hit ? { x: hit.x, y: hit.z } : null;
+    const { origin, direction } = ray.ray;
+    // The camera looks down, so the ray meets every level.
+    if (direction.y === 0) return null;
+    return (height) => {
+      const along = ((height ?? this.base) - origin.y) / direction.y;
+      return { x: origin.x + direction.x * along, y: origin.z + direction.z * along, ...(height === undefined ? {} : { h: height }) };
+    };
   }
 
   /** Project a layer of board points into local CSS pixels using one camera update. */
@@ -320,20 +332,17 @@ export class Board {
 
   // ── Picking ─────────────────────────────────────────────────────────────
 
-  private cellAt(point: BoardPoint): Cell | null {
-    const map = this.map;
-    if (!map || map.grid !== 'square') return null;
-    const cell = { x: Math.floor(point.x), y: Math.floor(point.y) };
-    return cell.x >= 0 && cell.y >= 0 && cell.x < map.width && cell.y < map.height ? cellOf(map, cell) : null;
-  }
-
-  /** What lies at a point: the topmost component there, else something of the map. */
-  pickAt(point: BoardPoint): Pick | null {
+  /**
+   * What lies under the pointer: the nearest component, which is the highest,
+   * and of those on one level the topmost; else something of the map.
+   */
+  pickAt(point: BoardPoint, sight?: Sight): Pick | null {
+    let best: Pick | null = null;
     for (let i = this.mounted.length - 1; i >= 0; i--) {
-      const pick = this.mounted[i].drawn.pick(point);
-      if (pick) return pick;
+      const pick = this.mounted[i].drawn.pick(point, sight);
+      if (pick && (!best || (pick.height ?? -Infinity) > (best.height ?? -Infinity))) best = pick;
     }
-    return null;
+    return best;
   }
 
   /** Where an entity's instrument lies, for the selection ring. */
@@ -349,14 +358,30 @@ export class Board {
     this.clear(this.layers.selection);
     const selection = this.selection;
     if (!selection) return;
-    if (selection.cell) this.layers.selection.add(this.outline(selection.cell.x, selection.cell.y, selection.cell.x + 1, selection.cell.y + 1, this.theme.accent, 0.07));
+    const { cell } = selection;
+    if (cell && !this.cutAway(cell)) this.layers.selection.add(this.outline(cell.x, cell.y, cell.x + 1, cell.y + 1, this.theme.accent, this.floorOf(cell) + 0.07));
     const point = selection.entity === undefined ? null : this.pointOf(selection.entity);
     if (point) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.54, 40), new THREE.MeshBasicMaterial({ color: this.theme.accent, side: THREE.DoubleSide }));
+      // Seen through the ground, as the piece under it is.
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.54, 40), new THREE.MeshBasicMaterial({ color: this.theme.accent, side: THREE.DoubleSide, depthTest: point.h === undefined, transparent: point.h !== undefined }));
+      ring.renderOrder = 5;
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(point.x, 0.07, point.y);
+      ring.position.set(point.x, (point.h ?? 0) + 0.07, point.y);
       this.layers.selection.add(ring);
     }
+  }
+
+  private cutAway(cell: Cell): boolean {
+    return isAbove(cell.z, this.map && cutOf(this.map)?.level);
+  }
+
+  /** The height a cell is marked at: its floor, or its top when it is solid. */
+  private floorOf(cell: Cell): number {
+    const map = this.map;
+    if (!map || map.levels === undefined) return 0;
+    if (cell.z === undefined) return heightOf(map, cell.x, cell.y);
+    const solid = map.blocksMove.some((held) => held.x === cell.x && held.y === cell.y && held.z === cell.z);
+    return cell.z + (solid ? 1 : 0);
   }
 
   private outline(x0: number, y0: number, x1: number, y1: number, color: string, height: number): THREE.Object3D {
@@ -375,8 +400,10 @@ export class Board {
   private listen(): void {
     const canvas = this.renderer.domElement;
     const describe = (event: PointerEvent, type: BoardPointer['type']): BoardPointer | null => {
-      const point = this.ground(event.clientX, event.clientY);
-      return point && { type, point, cell: this.cellAt(point), pick: this.pickAt(point), shift: event.shiftKey, alt: event.altKey };
+      const sight = this.sight(event.clientX, event.clientY);
+      if (!sight) return null;
+      const { point, cell } = this.map ? cellUnder(this.map, sight) : { point: sight(undefined), cell: null };
+      return { type, point, cell, pick: this.pickAt(sight(undefined), sight), shift: event.shiftKey, alt: event.altKey };
     };
     canvas.addEventListener('pointerdown', (event) => {
       canvas.setPointerCapture(event.pointerId);
@@ -415,10 +442,10 @@ export class Board {
     canvas.addEventListener('pointerleave', () => this.onHover?.(null));
     canvas.addEventListener('wheel', (event) => {
       event.preventDefault();
-      const before = this.ground(event.clientX, event.clientY);
+      const before = this.sight(event.clientX, event.clientY)?.(undefined);
       this.zoom(Math.exp(event.deltaY * 0.0012));
       // Zoom about the pointer: the ground under it stays under it.
-      const after = this.ground(event.clientX, event.clientY);
+      const after = this.sight(event.clientX, event.clientY)?.(undefined);
       if (before && after) this.center = { x: this.center.x + before.x - after.x, y: this.center.y + before.y - after.y };
       this.onViewChange?.();
       this.invalidate();

@@ -2,25 +2,7 @@
 
 Battleship, spades and gin rummy show an empty board, and stud shows none.
 
-How a map with levels is drawn is in [`docs/board.md`](../docs/board.md). Board heights are in cells, up from the bottom of level 0.
-
-## Looking into a map
-
-Plan: #33, task #37.
-
-**What.** A tester looks at one level of a map: under a gallery, inside a crypt, at the floor a fight is on. Clicking, painting, and the drawing of effects and rule checks work at the right height.
-
-**Shape.**
-
-- **Level** in the board's tools, on a map with levels: All, or one of them. Choosing one cuts the map there: what is above is left out, and solid cells at that level are drawn as cut, in ink. Pieces above are left out and counted beside the control ("2 above").
-- **Picking.** A click takes the nearest piece under the pointer, at its height, tilted or not. Otherwise it takes a cell: at the level chosen, or, with All, the cell that rests on the top of the column.
-- A referee paints the cell a click picks.
-- **At their height:** the selection ring, map marks, the debug overlay's host calls, and replay effects. A line joins two heights. A circle or a cone lies on its center's level. A heatmap lies on the top of each column.
-- Following a match doesn't change the level. Selecting an entity from the log or the tray, on a level that is cut away, sets it to All.
-
-It is a view control under `INV-1`.
-
-**Makes false.** Nothing in `docs/`.
+How a map with levels is drawn and looked into is in [`docs/board.md`](../docs/board.md). Board heights are in cells, up from the bottom of level 0.
 
 ## Seas and shots
 
