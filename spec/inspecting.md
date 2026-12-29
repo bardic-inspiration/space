@@ -1,23 +1,5 @@
 # Spec: inspecting a match
 
-## What agents are told
-
-Plan: #33, task #43.
-
-**What.** Core logs what each agent is told and forgets. These entries are a third of a D&D log (2,023 of 5,738 in `sunken-crypt`), and Space can't put them in words: each row shows an error. A tester can read them, and can leave them out.
-
-**Shape.**
-
-- Sentences for the three new entries: `observe` ("Brakka is told dice: test check, total 11"), `withdraw` ("Brakka no longer holds dice"), and `memory` by its `op` ("Oda forgets contact zombie"). A presentation file may word them, by report type, under `sentences.observe`, `sentences.withdraw` and `sentences.memory`.
-- An `observe` row names the fields that differ from what the agent held, and all of them when it held nothing. Read them from the state before and after, not from the entry: core's plan 464 may log only the changed ones.
-- **Told** in the log's header shows or hides these rows. They start hidden. A cursor on a hidden row marks the nearest row before it.
-- A state's entity inspector gains **Told**, for an agent: the reports it holds and what it recalls, by type and key, with those the last entry changed marked.
-- **Fields worth reading.** A D&D creature has 463 fields and 381 derived values. The inspector lists the fields that aren't at their default and those the last entry changed, with a filter over all of them and a switch for the rest. Derived values are folded, and worked out when opened.
-
-**Not changing.** The log on disk, batches and record hashes. Seeking and stepping still count every entry.
-
-**Makes false.** Nothing in `docs/`.
-
 ## Seeing as one agent
 
 Plan: #33, task #46.

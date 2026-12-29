@@ -357,3 +357,14 @@ ul.entities { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .content summary { padding: 4px 0; font-weight: 600; }
 ul.entities button.on:hover:not(:disabled), .content button.on:hover:not(:disabled) { background: var(--ink); }
 .cell-value small { align-self: center; color: var(--muted); }
+
+/* Told, and the fields of an entity. */
+button.told-rows { float: right; font-size: 11px; text-transform: none; letter-spacing: normal; }
+.entity .field-filter { flex: 1; min-width: 0; }
+.entity .derived > summary, .told summary { cursor: pointer; padding: 3px 0; }
+.told h5 { margin: 8px 0 2px; font-size: 12px; }
+.told .report { font-size: 12px; }
+.told .report.changed > summary { background: var(--mark); }
+.told .report table.fields { margin-left: 14px; width: calc(100% - 14px); }
+.entity .derived > summary::before, .told summary::before { content: '▸ '; color: var(--muted); }
+.entity .derived[open] > summary::before, .told details[open] > summary::before { content: '▾ '; }

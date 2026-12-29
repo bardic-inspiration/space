@@ -8,7 +8,7 @@ What Spatial Test Studio is and does on `main`, in the present tense. What comes
 | [`board.md`](board.md) | How a map with levels is drawn and looked into, the size and color of pieces, which layers and values are shown, boards side by side, areas and marks, and card tables and piece games. |
 | [`project.md`](project.md) | Where core comes from, what a project folder holds, what a variant is given, and where an error is shown. |
 | [`building.md`](building.md) | Adding entities from content, their fields and refusals, and moving them. |
-| [`inspecting.md`](inspecting.md) | What a decision tells, why an option was offered, forks, how a cell reads on a map with levels, and what is compiled and hashed once. |
+| [`inspecting.md`](inspecting.md) | What a decision tells, why an option was offered, forks, what agents are told, the fields of an entity, how a cell reads on a map with levels, and what is compiled and hashed once. |
 | [`examples.md`](examples.md) | The bundled examples, their looks and metrics, and the notices they need. |
 | [`testing.md`](testing.md) | How the tests are laid out, and the rules they follow. |
 | [`archive/`](archive/README.md) | The v1 design and spec: background, not contract. Nothing new goes there. |

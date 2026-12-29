@@ -52,7 +52,7 @@ export interface InstrumentDoc {
 }
 
 export type SentenceDoc = string | { text: string; then?: string[] };
-export type SentenceGroup = 'intent' | 'signal' | 'set' | 'global' | 'create' | 'destroy' | 'link' | 'unlink' | 'ground';
+export type SentenceGroup = 'intent' | 'signal' | 'set' | 'global' | 'create' | 'destroy' | 'link' | 'unlink' | 'ground' | 'observe' | 'withdraw' | 'memory';
 
 export interface SectionDoc {
   on: { global: string } | { signal: string };

@@ -82,7 +82,7 @@ export function defaultInstruments(registry: Registry): Record<string, Instrumen
   return instruments;
 }
 
-const GROUPS: SentenceGroup[] = ['intent', 'signal', 'set', 'global', 'create', 'destroy', 'link', 'unlink', 'ground'];
+const GROUPS: SentenceGroup[] = ['intent', 'signal', 'set', 'global', 'create', 'destroy', 'link', 'unlink', 'ground', 'observe', 'withdraw', 'memory'];
 
 export function bindPresentation(doc: PresentationDoc | undefined, compiled: { registry: Registry; scenario: Scenario }, id = 'default'): Presentation {
   const { registry, scenario } = compiled;
@@ -150,6 +150,7 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     return [];
   });
 
+  const report = (key: string) => (registry.reports.has(key) ? null : `the ruleset declares no report type "${key}"`);
   const known: Record<SentenceGroup, (key: string) => string | null> = {
     intent: (key) => (registry.intents.has(key) ? null : `the ruleset declares no intent "${key}"`),
     signal: (key) => (registry.signals.has(key) ? null : `the ruleset declares no signal "${key}"`),
@@ -164,6 +165,9 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     link: (key) => (registry.relations.has(key) ? null : `the ruleset declares no relation "${key}"`),
     unlink: (key) => (registry.relations.has(key) ? null : `the ruleset declares no relation "${key}"`),
     ground: (key) => (registry.cellLayers.has(key) ? null : `the ruleset declares no cell layer "${key}"`),
+    observe: report,
+    withdraw: report,
+    memory: report,
   };
   const sentences = Object.fromEntries(GROUPS.map((group) => [group, new Map<string, Sentence>()])) as Presentation['sentences'];
   for (const group of GROUPS) {
