@@ -9,9 +9,14 @@
 // map with levels one level is one unit of height, and a point with no height
 // of its own is taken to lie on the ground most columns share. A map cut at a
 // level (`cutAt`) is drawn as any other, without what is above.
+//
+// A presentation with `boards` has the map once for each, side by side along
+// x. Everything a caller gives or is given is in the map's coordinates: only
+// the scene knows how far along a board lies.
 
 import * as THREE from 'three';
 import { showCell, type Cell, type HostCall, type SpaceMap, type State } from '../core.ts';
+import { shapeOf } from '../forms/area.ts';
 import type { BoardKit, Drawn, Sight, Theme } from '../forms/form.ts';
 import { ramp } from '../forms/form.ts';
 import { cutOf, heightOf, reliefOf } from '../forms/relief.ts';
@@ -47,6 +52,10 @@ export interface Heat {
   max?: number;
 }
 
+/** The cells of ground between two boards. */
+const BOARD_GAP = 1;
+/** How far above a board its title stands, clear of the column numbers. */
+const TITLE_ROOM = 1.15;
 const HEAT = ['#2f9aa8', '#d9a441', '#b5483a'];
 const GLIDE_MS = 180;
 
@@ -71,7 +80,8 @@ export class Board {
   private readonly textures = new Map<string, THREE.Texture>();
   private readonly glides = new Map<THREE.Object3D, { from: THREE.Vector3; to: THREE.Vector3; start: number }>();
   private presentation: Presentation | null = null;
-  private mounted: { instrument: Instrument; drawn: Drawn<ItemBase>; group: THREE.Group }[] = [];
+  private mounted: { instrument: Instrument; drawn: Drawn<ItemBase>; group: THREE.Group; board: number }[] = [];
+  private readonly titles = new THREE.Group();
   private laid: { instrument: Instrument; items: ItemBase[] }[] = [];
   private map: SpaceMap | undefined;
   /** The height the board is looked at by: 0 on a flat map. */
@@ -112,7 +122,7 @@ export class Board {
     const sun = new THREE.DirectionalLight('#ffffff', 1.4);
     sun.position.set(-6, 14, 8);
     this.scene.add(sun);
-    this.scene.add(this.layers.instruments, this.layers.heat, this.layers.overlay, this.layers.selection, this.layers.marks);
+    this.scene.add(this.layers.instruments, this.layers.heat, this.layers.overlay, this.layers.selection, this.layers.marks, this.titles);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(element);
     this.listen();
@@ -131,11 +141,15 @@ export class Board {
     this.laid = [];
     this.presentation = presentation;
     this.state = null;
+    this.clear(this.titles);
     if (!presentation) return this.invalidate();
-    for (const instrument of presentation.container ? [presentation.container, ...presentation.components] : presentation.components) {
-      const group = new THREE.Group();
-      this.layers.instruments.add(group);
-      this.mounted.push({ instrument, group, drawn: instrument.form.mount(instrument.bound, this.kit(group)) as Drawn<ItemBase> });
+    const instruments = presentation.container ? [presentation.container, ...presentation.components] : presentation.components;
+    for (let board = 0; board < this.boardCount; board++) {
+      for (const instrument of instruments) {
+        const group = new THREE.Group();
+        this.layers.instruments.add(group);
+        this.mounted.push({ instrument, group, board, drawn: instrument.form.mount(instrument.bound, this.kit(group)) as Drawn<ItemBase> });
+      }
     }
     this.invalidate();
   }
@@ -149,10 +163,13 @@ export class Board {
     this.laid = shownOn(options.layout ?? this.presentation.layout(state, this.given), this.map);
     // The camera keeps to the whole map's ground, so that cutting it doesn't move the view.
     this.base = (this.map && reliefOf(cutOf(this.map)?.full ?? this.map)?.base) ?? 0;
-    for (const { instrument, items } of this.laid) {
-      this.mounted.find((mounted) => mounted.instrument === instrument)?.drawn.update(items, { animate: options.animate === true });
+    for (const { instrument, drawn, group, board } of this.mounted) {
+      group.position.x = this.offset(board);
+      const items = this.laid.find((laid) => laid.instrument === instrument)?.items ?? [];
+      drawn.update(items.filter((item) => this.isOn(item, board)), { animate: options.animate === true });
     }
-    const shape = this.map ? `${this.map.width}x${this.map.height}` : 'none';
+    this.drawTitles();
+    const shape = this.map ? `${this.map.width}x${this.map.height}x${this.boardCount}` : 'none';
     if (shape !== this.fitted) {
       this.fitted = shape;
       this.fit();
@@ -173,8 +190,10 @@ export class Board {
   }
 
   /** Draws the host calls of a candidate, a gate or a domain (spec 8.1). */
-  setOverlay(calls: HostCall[] | null): void {
+  setOverlay(calls: HostCall[] | null, entity?: string): void {
     this.clear(this.layers.overlay);
+    // On the first board, unless the entity it is about is on another.
+    this.layers.overlay.position.x = this.offset(entity === undefined ? 0 : this.boardOf(entity));
     if (calls && this.map) drawOverlay(this.layers.overlay, calls, this.map, this.kit(this.layers.overlay));
     this.invalidate();
   }
@@ -210,10 +229,13 @@ export class Board {
     for (const mark of marks) {
       if (this.cutAway(mark)) continue;
       const up = this.floorOf(mark);
-      this.layers.marks.add(this.outline(mark.x, mark.y, mark.x + 1, mark.y + 1, this.theme.bad, up + 0.08));
-      const label = this.kit(this.layers.marks).label('!', { size: 0.5, color: this.theme.bad });
-      label.position.set(mark.x + 0.5, up + 0.3, mark.y + 0.5);
-      this.layers.marks.add(label);
+      for (let board = 0; board < this.boardCount; board++) {
+        const x = mark.x + this.offset(board);
+        this.layers.marks.add(this.outline(x, mark.y, x + 1, mark.y + 1, this.theme.bad, up + 0.08));
+        const label = this.kit(this.layers.marks).label('!', { size: 0.5, color: this.theme.bad });
+        label.position.set(x + 0.5, up + 0.3, mark.y + 0.5);
+        this.layers.marks.add(label);
+      }
     }
     this.invalidate();
   }
@@ -233,17 +255,63 @@ export class Board {
     if (this.state) this.show(this.state, { map: this.given });
   }
 
+  // ── Boards side by side ─────────────────────────────────────────────────
+
+  private get boardCount(): number {
+    return this.presentation?.boards?.length ?? 1;
+  }
+
+  /** How far along x a board lies. */
+  private offset(board: number): number {
+    return board * ((this.map?.width ?? 8) + BOARD_GAP);
+  }
+
+  private isOn(item: ItemBase, board: number): boolean {
+    return item.board === undefined || item.board === this.presentation?.boards?.[board].key;
+  }
+
+  /** The first board an entity is on; the first of all when it is on none or on every one. */
+  private boardOf(entity: string): number {
+    const key = this.laid.flatMap(({ items }) => items).find((item) => item.entity === entity && item.board !== undefined)?.board;
+    return Math.max(0, this.presentation?.boards?.findIndex((board) => board.key === key) ?? 0);
+  }
+
+  /** A point of the map as it lies on the board with a key, which is where the scene has it. */
+  along(point: BoardPoint, key: string | undefined): BoardPoint {
+    const board = key === undefined ? 0 : this.presentation?.boards?.findIndex((one) => one.key === key) ?? 0;
+    return { ...point, x: point.x + this.offset(Math.max(0, board)) };
+  }
+
+  /** The board a point of the scene lies over. */
+  private under(point: BoardPoint): number {
+    const width = (this.map?.width ?? 8) + BOARD_GAP;
+    return Math.min(this.boardCount - 1, Math.max(0, Math.floor((point.x + BOARD_GAP / 2) / width)));
+  }
+
+  private drawTitles(): void {
+    this.clear(this.titles);
+    const map = this.map;
+    if (!map) return;
+    this.presentation?.boards?.forEach((board, index) => {
+      const title = this.kit(this.titles).label(board.title, { size: 0.45, color: this.theme.ink });
+      title.position.set(this.offset(index) + map.width / 2, this.base + 0.1, -TITLE_ROOM);
+      this.titles.add(title);
+    });
+  }
+
   // ── The camera ──────────────────────────────────────────────────────────
 
   /** Fits the whole map in view. */
   fit(): void {
     const map = this.map;
-    const width = map?.width ?? 8;
+    const width = this.offset(this.boardCount - 1) + (map?.width ?? 8);
     const height = map?.height ?? 8;
     const aspect = this.aspect();
     this.manual = false;
     this.center = { x: width / 2, y: height / 2 };
-    const span = Math.max(height + 2, (width + 2) / aspect);
+    // A title stands above each of several boards: the view is as much taller, above and below.
+    const margin = this.presentation?.boards ? 2 * TITLE_ROOM + 0.7 : 2;
+    const span = Math.max(height + margin, (width + 2) / aspect);
     // Allow for the near edge coming towards the eye in perspective, and for the side of the ground below it.
     this.span = this.tilted ? Math.max(span, (width + 3) / aspect + (height + 2) * 0.22) + this.base * 0.9 : span;
     this.onViewChange?.();
@@ -312,7 +380,7 @@ export class Board {
     };
   }
 
-  /** Project a layer of board points into local CSS pixels using one camera update. */
+  /** Project a layer of scene points into local CSS pixels using one camera update. */
   projector(): (point: BoardPoint) => BoardPoint {
     const camera = this.camera();
     camera.updateMatrixWorld();
@@ -323,10 +391,10 @@ export class Board {
     };
   }
 
-  /** Where a board point is on the page, for a test or a tooltip. */
-  toClient(point: BoardPoint): { x: number; y: number } {
+  /** Where a board point is on the page, for a test or a tooltip. With `boards`, on the one with a key. */
+  toClient(point: BoardPoint, key?: string): { x: number; y: number } {
     const bounds = this.renderer.domElement.getBoundingClientRect();
-    const { x, y } = this.projector()(point);
+    const { x, y } = this.projector()(this.along(point, key));
     return { x: bounds.left + x, y: bounds.top + y };
   }
 
@@ -336,20 +404,21 @@ export class Board {
    * What lies under the pointer: the nearest component, which is the highest,
    * and of those on one level the topmost; else something of the map.
    */
-  pickAt(point: BoardPoint, sight?: Sight): Pick | null {
+  pickAt(point: BoardPoint, sight?: Sight, board = 0): Pick | null {
     let best: Pick | null = null;
     for (let i = this.mounted.length - 1; i >= 0; i--) {
+      if (this.mounted[i].board !== board) continue;
       const pick = this.mounted[i].drawn.pick(point, sight);
       if (pick && (!best || (pick.height ?? -Infinity) > (best.height ?? -Infinity))) best = pick;
     }
     return best;
   }
 
-  /** Where an entity's instrument lies, for the selection ring. */
-  private pointOf(entity: string): BoardPoint | null {
+  /** Where an entity's instrument lies on a board, for the selection ring. */
+  private itemOf(entity: string, board: number): ItemBase | null {
     for (const { items } of this.laid) {
-      const item = items.find((candidate) => candidate.entity === entity && candidate.point);
-      if (item) return item.point;
+      const item = items.find((candidate) => candidate.entity === entity && candidate.point && this.isOn(candidate, board));
+      if (item) return item;
     }
     return null;
   }
@@ -359,14 +428,28 @@ export class Board {
     const selection = this.selection;
     if (!selection) return;
     const { cell } = selection;
-    if (cell && !this.cutAway(cell)) this.layers.selection.add(this.outline(cell.x, cell.y, cell.x + 1, cell.y + 1, this.theme.accent, this.floorOf(cell) + 0.07));
-    const point = selection.entity === undefined ? null : this.pointOf(selection.entity);
-    if (point) {
+    // A cell is the same one on every board. An entity is ringed where it lies.
+    for (let board = 0; board < this.boardCount; board++) {
+      const along = this.offset(board);
+      if (cell && !this.cutAway(cell)) this.layers.selection.add(this.outline(cell.x + along, cell.y, cell.x + along + 1, cell.y + 1, this.theme.accent, this.floorOf(cell) + 0.07));
+      const item = selection.entity === undefined ? null : this.itemOf(selection.entity, board);
+      if (!item) continue;
+      // A shape over cells is outlined as one.
+      if (item.cells) {
+        for (const [x0, y0, x1, y1, h] of shapeOf(item.cells, 0.02).edge) {
+          const bar = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), new THREE.MeshBasicMaterial({ color: this.theme.accent }));
+          bar.rotation.x = -Math.PI / 2;
+          bar.position.set((x0 + x1) / 2 + along, h + 0.08, (y0 + y1) / 2);
+          this.layers.selection.add(bar);
+        }
+        continue;
+      }
       // Seen through the ground, as the piece under it is.
+      const point = item.point!;
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.54, 40), new THREE.MeshBasicMaterial({ color: this.theme.accent, side: THREE.DoubleSide, depthTest: point.h === undefined, transparent: point.h !== undefined }));
       ring.renderOrder = 5;
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(point.x, (point.h ?? 0) + 0.07, point.y);
+      ring.position.set(point.x + along, (point.h ?? 0) + 0.07, point.y);
       this.layers.selection.add(ring);
     }
   }
@@ -400,10 +483,17 @@ export class Board {
   private listen(): void {
     const canvas = this.renderer.domElement;
     const describe = (event: PointerEvent, type: BoardPointer['type']): BoardPointer | null => {
-      const sight = this.sight(event.clientX, event.clientY);
-      if (!sight) return null;
+      const through = this.sight(event.clientX, event.clientY);
+      if (!through) return null;
+      // Read on the board under the pointer, as if it were the only one.
+      const board = this.under(through(undefined));
+      const along = this.offset(board);
+      const sight: Sight = (height) => {
+        const at = through(height);
+        return { ...at, x: at.x - along };
+      };
       const { point, cell } = this.map ? cellUnder(this.map, sight) : { point: sight(undefined), cell: null };
-      return { type, point, cell, pick: this.pickAt(sight(undefined), sight), shift: event.shiftKey, alt: event.altKey };
+      return { type, point, cell, pick: this.pickAt(sight(undefined), sight, board), shift: event.shiftKey, alt: event.altKey };
     };
     canvas.addEventListener('pointerdown', (event) => {
       canvas.setPointerCapture(event.pointerId);
@@ -574,7 +664,7 @@ export class Board {
     cancelAnimationFrame(this.frame);
     this.observer.disconnect();
     this.setPresentation(null);
-    for (const group of Object.values(this.layers)) this.clear(group);
+    for (const group of [...Object.values(this.layers), this.titles]) this.clear(group);
     for (const texture of this.textures.values()) texture.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

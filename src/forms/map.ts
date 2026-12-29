@@ -60,6 +60,7 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundMap | 
   }
   if (doc.of !== undefined) ctx.issue('.of', 'a map is one per ruleset: it has no `of`');
   if (doc.at !== undefined) ctx.issue('.at', 'a map is the stage: it has no `at`');
+  if (doc.board !== undefined) ctx.issue('.board', 'a map is drawn on every board: it has no `board`');
   for (const layer of Object.keys(doc.layers ?? {})) {
     if (!registry.cellLayers.has(layer)) ctx.issue(`.layers.${layer}`, `the ruleset declares no cell layer "${layer}"`);
   }

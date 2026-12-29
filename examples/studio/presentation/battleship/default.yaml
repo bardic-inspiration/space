@@ -1,0 +1,20 @@
+# Two seas, each with one fleet and the shots that fell on it. Both fleets are
+# placed on the same squares, so on one board they would cover each other.
+format: 1
+presentation: { ruleset: battleship, title: Two seas }
+
+boards: { red: Red's sea, blue: Blue's sea }
+
+instruments:
+  sea: { form: map }
+  fleet: { form: area, of: ship, cells: self.cells, board: self.owner, color: { by: owner }, dim: self.sunk }
+  # A shot is on the other side's sea. A miss is recorded only in what the shooter was told.
+  shots:
+    form: mark
+    report: shot
+    at: at
+    board: "agent.seat == 'red' ? 'blue' : 'red'"
+    glyph: { by: hit, values: { "true": cross, "false": dot } }
+
+colors:
+  owner: { red: "#b5483a", blue: "#3a6fb5" }
