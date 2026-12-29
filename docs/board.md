@@ -1,6 +1,6 @@
 # The board
 
-How a map with levels is drawn, how pieces stand on it, and how a map is drawn more than once. The rest of the board is in [`studio.md`](studio.md#board-view).
+How a map with levels is drawn, how pieces stand on it, how a map is drawn more than once, and how card tables and piece games are laid out. The rest of the board is in [`studio.md`](studio.md#board-view).
 
 ## Maps with levels
 
@@ -84,3 +84,34 @@ With no look, a kind with a `list<cell>` field and no `cell` field gets one. Of 
 - `board` and `color` see the agent told as `agent`. Without `color`, a mark is in the theme's ink.
 
 A click goes through a mark to what it lies on.
+
+## Tables
+
+`table` is the stage for a ruleset with no grid or no space, drawn as a map with no grid. Its places are a point, or a rectangle with `size`:
+
+```yaml
+instruments:
+  table:
+    form: table
+    size: [16, 10]
+    places: { chair0: { at: [3, 1.2] }, deck: { at: [4.3, 4.2], size: [1.4, 1.6], label: Deck } }
+```
+
+- Where the ruleset has a space, the table's places add to the map's. Where both name one, the map's position stands, and the table gives only its look. The table takes no `size`.
+- Where it has none, `size` is needed.
+- A table for a ruleset with a grid is an issue, and the map stands.
+- A place whose `label` is empty, on a map or a table, is somewhere to put things and is not drawn.
+
+## Cards face down
+
+A `cards` instrument with `count`, an int, in place of `cards`, and `back: true`, draws one card face down with the number on it: a pile whose cards are nobody's to see, such as gin rummy's stock.
+
+## Cards in sentences
+
+A template's last step `face` writes a card, or a list of them, as rank and suit: `{params.card.face}` is `Q♠`. A card is a number of core's deck, 0 to 51, with rank `card / 4 + 2` and suit `card % 4`. Any other number writes nothing.
+
+## Pieces and card games
+
+The icons include chess's `king`, `queen`, `rook`, `bishop`, `knight` and `pawn`, and `crown` for a draughts king.
+
+Chess, international draughts, spades, gin rummy and seven-card stud each ship a `default` look. Who is to act is a card beside them, except in draughts, whose state doesn't hold it. Hands a ruleset hides are shown and marked, as everything is.

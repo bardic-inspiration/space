@@ -11,6 +11,11 @@ It opens on **The Citadel**, a variant of `pathfinder-2e-slice`: the roadside am
 | `holdem` | | `default`, `ledger` | yes |
 | `checkers` | | `default` | |
 | `junkyard` | | | yes |
+| `chess` | | `default` | |
+| `international-draughts` | | `default` | |
+| `spades` | | `default` | |
+| `gin-rummy` | | `default` | |
+| `seven-card-stud` | | `default` | |
 
 A ruleset with no look gets the default instruments. An intent's sentence can name who acts as `{agent}`.
 

@@ -1,0 +1,29 @@
+# A draughts board of 10 by 10: a piece for each man, and a crown on a king.
+format: 1
+presentation: { ruleset: international-draughts, title: Board }
+
+instruments:
+  board:
+    form: map
+    checker: "#9a7b5c"
+  piece:
+    form: token
+    of: piece
+    at: "self.pos"
+    label: "{king ? 'king'}"
+    icons: { king: crown }
+    color: { by: owner }
+
+colors:
+  owner: { white: "#f4f1ea", black: "#2b2f36" }
+
+outcome: winner
+
+sentences:
+  intent:
+    step: "{seat}: {params.piece.id} to {params.to}"
+    capture: "{seat}: {params.piece.id} jumps to {params.path}, taking {params.taken}"
+  set:
+    piece.king: "{id.id} is crowned"
+  destroy:
+    piece: "{id.id} is taken"

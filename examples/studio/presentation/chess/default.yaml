@@ -1,0 +1,40 @@
+# A chessboard: a symbol for each piece, and a card beside the board for the
+# side to move.
+format: 1
+presentation: { ruleset: chess, title: Board }
+
+instruments:
+  board:
+    form: map
+    checker: "#9a7b5c"
+  piece:
+    form: token
+    of: piece
+    at: "self.pos"
+    label: "{type}"
+    icons: { king: king, queen: queen, rook: rook, bishop: bishop, knight: knight, pawn: pawn }
+    color: { by: owner }
+  turn:
+    form: cards
+    of: player
+    cards: "self.seat == game.turn ? ['move'] : []"
+    at: { cell: "self.seat == 'white' ? cell(8, 0) : cell(8, 7)" }
+
+colors:
+  owner: { white: "#f4f1ea", black: "#2b2f36" }
+  seat: { white: "#f4f1ea", black: "#2b2f36" }
+
+outcome: winner
+
+sentences:
+  intent:
+    move: "{seat}: {params.piece} to {params.to}"
+    resign: "{seat} resigns"
+    offerDraw: "{seat} offers a draw"
+    acceptDraw: "{seat} accepts the draw"
+    declineDraw: "{seat} declines the draw"
+    claimDraw: "{seat} claims a draw"
+  set:
+    piece.type: "{id.id} is promoted to {value}"
+  destroy:
+    piece: "{id.id} is taken"

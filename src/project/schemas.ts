@@ -17,6 +17,7 @@ const colorBy = { anyOf: [color, closed({ by: text }, ['by'])] };
 const at = {
   anyOf: [expr, closed({ place: text, offset: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } }, ['place']), closed({ cell: expr }, ['cell'])],
 };
+const pair = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
 const look = closed({ color, pattern: { enum: ['hatch', 'dots'] }, raise: { type: 'number', minimum: 0 } });
 const layer = closed({
   values: record(look),
@@ -27,9 +28,9 @@ const layer = closed({
 const instrument = closed({
   form: text, of: text, at, color: colorBy, dim: expr,
   // map
-  layers: record(layer), places: record(closed({ label: text, color })), checker: color,
+  layers: record(layer), places: record(closed({ label: text, color, at: pair, size: pair })), checker: color,
   // token
-  label: text, icon: text, icons: record(text), size: expr,
+  label: text, icon: text, icons: record(text), size: { anyOf: [expr, pair] },
   // chips
   count: expr, unit: { type: 'number', exclusiveMinimum: 0 },
   // cards

@@ -47,7 +47,8 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundToken 
   for (const part of label) {
     if ('path' in part && part.path[0] !== 'id' && !kind.fields.has(part.path[0])) ctx.issue('.label', `${kind.name} has no field "${part.path[0]}"`);
   }
-  const size = doc.size === undefined ? undefined : reader(ctx, doc.size, '.size', { of: common.of, expect: 'int' })?.read;
+  if (Array.isArray(doc.size)) ctx.issue('.size', 'a token\'s `size` is the cells it covers on a side, not a width and a height');
+  const size = doc.size === undefined || Array.isArray(doc.size) ? undefined : reader(ctx, doc.size, '.size', { of: common.of, expect: 'int' })?.read;
   return { ...common, label, icon: doc.icon, size };
 }
 
