@@ -20,7 +20,9 @@ import type { CallsAt, IntentAnswer } from '../engine/inspect.ts';
 import { StateCache, decisionsOf } from '../log/cursor.ts';
 import { buildTree, type LogTree } from '../log/tree.ts';
 import { bindPresentation, type Presentation } from '../present/presentation.ts';
-import { sentenceOf, titleOf } from '../present/sentences.ts';
+import { isLive, viewFor } from '../present/view.ts';
+import { secretCards, unseenIn } from '../log/unseen.ts';
+import { sentenceOf, textOf, titleOf } from '../present/sentences.ts';
 import type { InlineNode, PresentationDoc } from '../present/types.ts';
 import { exampleFiles } from '../project/examples.ts';
 import { FolderFiles, type ProjectFiles } from '../project/files.ts';
@@ -45,8 +47,8 @@ export interface Watched {
   binds: Record<string, string>;
   /** The fork this log is, when it is one. */
   fork?: { id?: string; at: number; steps: ForkSteps; parent?: string | null };
-  /** Each row's sentence, made when first shown. */
-  sentences: Map<number, InlineNode[]>;
+  /** Each row's sentence, made when first shown: by `seq`, or `<agent>:<seq>` as one agent may read it. */
+  sentences: Map<number | string, InlineNode[]>;
   compiled: Compiled;
   presentation: Presentation;
 }
@@ -102,6 +104,8 @@ export interface StudioState {
   selection: { entity?: string; cell?: Cell } | null;
   decision: { seq: number; info: DecisionInfo | null; error?: string } | null;
   overlay: HostCall[] | null;
+  /** Whose view Run shows: `all` for everything, `decider` for the one deciding, or an agent's id. */
+  viewAs: string;
   /** A fork being put together at the decision the cursor stands at. */
   draft: ForkSteps;
   refereeTool: { layer: string; value: unknown } | null;
@@ -166,6 +170,7 @@ const initial: StudioState = {
   selection: null,
   decision: null,
   overlay: null,
+  viewAs: 'all',
   draft: {},
   refereeTool: null,
   tilt: false,
@@ -280,7 +285,7 @@ export class Studio {
     this.flight = null;
     this.set({
       running: false, ruleset, variant: id, panel: null, hover: null, match: null, branch: null, focus: 'match', cursor: 0, selection: null, level: null, decision: null, overlay: null, draft: {}, refereeTool: null,
-      ...(ruleset === this.state.ruleset ? {} : { compiled: null, presentation: null, look: 'default', hiddenLayers: [], selectedBatches: [], heat: null }),
+      ...(ruleset === this.state.ruleset ? {} : { compiled: null, presentation: null, notes: [], look: 'default', hiddenLayers: [], selectedBatches: [], heat: null, viewAs: 'all' }),
     });
     return this.recompile(true);
   }
@@ -410,18 +415,71 @@ export class Studio {
     };
   }
 
-  /** A row's sentence, made once. */
-  sentence(watched: Watched, entry: GameEvent): InlineNode[] {
-    let nodes = watched.sentences.get(entry.seq);
+  /** A row's sentence, made once: as it is, or as `agent` may read it. */
+  sentence(watched: Watched, entry: GameEvent, agent?: string): InlineNode[] {
+    // Past the cursor, what reads as unknown goes by the cursor, so it isn't kept.
+    const secret = agent === undefined || entry.seq < this.state.cursor ? undefined : this.secretOf(watched, agent);
+    const key = agent === undefined ? entry.seq : `${agent}:${entry.seq}${secret?.size ? `@${this.state.cursor}` : ''}`;
+    let nodes = watched.sentences.get(key);
     if (!nodes) {
       try {
-        nodes = sentenceOf(entry, { registry: watched.compiled.registry, presentation: watched.presentation, tree: watched.tree, stateAt: (count) => watched.rows.at(count) });
+        nodes = sentenceOf(entry, {
+          registry: watched.compiled.registry, presentation: watched.presentation, tree: watched.tree, stateAt: (count) => watched.rows.at(count),
+          ...(agent === undefined ? {} : { unseen: (one: GameEvent) => this.unseen(watched, one, agent), secret }),
+        });
       } catch (error) {
         nodes = [`${entry.t} (${(error as Error).message})`];
       }
-      watched.sentences.set(entry.seq, nodes);
+      watched.sentences.set(key, nodes);
     }
     return nodes;
+  }
+
+  private secretOf(watched: Watched, agent: string): ReadonlySet<number> {
+    const truth = watched.cache.at(this.state.cursor);
+    return isLive(watched.compiled.registry, truth, agent) ? secretCards(watched.compiled.registry, viewFor(watched.compiled, truth, agent), truth) : new Set();
+  }
+
+  /** What of an entry `agent` doesn't know. */
+  unseen(watched: Watched, entry: GameEvent, agent: string) {
+    return unseenIn(watched.compiled, watched.tree, entry, (count) => watched.rows.at(count), agent);
+  }
+
+  // ── Seeing as one agent ─────────────────────────────────────────────────
+
+  /**
+   * Whose view the boards, the inspector and the log show: `agent`, or nobody's
+   * for everything. `gone` is the one asked for who isn't live at the cursor.
+   */
+  viewer(): { agent?: string; gone?: string } {
+    const { viewAs, mode, cursor } = this.state;
+    const watched = this.watched;
+    if (mode !== 'run' || viewAs === 'all' || !watched) return {};
+    let wanted = viewAs;
+    if (viewAs === 'decider') {
+      // The one whose decision is at the cursor or next after it; past the last, whoever made that.
+      const seq = watched.decisions.find((held) => held >= cursor) ?? watched.decisions.at(-1);
+      if (seq === undefined) return {};
+      wanted = (watched.log[seq] as Extract<GameEvent, { t: 'intent' }>).agent;
+    }
+    return isLive(watched.compiled.registry, watched.cache.at(cursor), wanted) ? { agent: wanted } : { gone: wanted };
+  }
+
+  /** The state of a watched match at a cursor as it is drawn: the one source for all that shows it. */
+  seen(watched: Watched, cursor: number): State {
+    const truth = watched.cache.at(cursor);
+    const { agent } = this.viewer();
+    return agent !== undefined && isLive(watched.compiled.registry, truth, agent) ? viewFor(watched.compiled, truth, agent) : truth;
+  }
+
+  /** An agent's label as its token has it, and its seat. */
+  agentName(watched: Watched, id: string, cursor = this.state.cursor): string {
+    const state = watched.cache.at(cursor);
+    const entity = state.entities[id];
+    if (!entity) return id;
+    const label = textOf([watched.presentation.inlineEntity(id, state)]);
+    const seat = String(entity.fields[watched.compiled.registry.kinds.get(entity.kind)!.agent!.seat]);
+    return label === seat ? label : `${label} (${seat})`;
   }
 
   /** Plays the seed to its end in the session worker (S5), then stands at the start of play. */
@@ -597,7 +655,7 @@ export class Studio {
     if (level === null) return false;
     const watched = mode === 'run' ? this.watched : null;
     const shown = watched?.presentation ?? presentation;
-    const state = watched ? watched.cache.at(cursor) : compiled && this.startState(compiled);
+    const state = watched ? this.seen(watched, cursor) : compiled && this.startState(compiled);
     return !!shown && !!state && shown.layout(state).some(({ items }) => items.some((item) => item.entity === entity && isAbove(item.point?.h, level)));
   }
 

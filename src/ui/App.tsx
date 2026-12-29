@@ -11,6 +11,7 @@ import { BoardView, boardNamed, type Scene } from './BoardView.tsx';
 import { BuildPanel } from './BuildPanel.tsx';
 import { Inspector, LogPanel, Transport } from './RunPanel.tsx';
 import { studio, useStudio, type Mode } from './studio.ts';
+import { isLive } from '../present/view.ts';
 
 const MODES: Mode[] = ['run', 'build', 'analyze'];
 
@@ -122,6 +123,32 @@ function both(action: (board: Board) => void) {
   }
 }
 
+/** Whose knowledge Run shows. It changes no record, variant hash or replay position (INV-1). */
+function ViewAs() {
+  const viewAs = useStudio((state) => state.viewAs);
+  useStudio((state) => state.match);
+  useStudio((state) => state.branch);
+  useStudio((state) => state.focus);
+  const cursor = useStudio((state) => state.cursor);
+  const watched = studio.watched;
+  if (!watched) return null;
+  const truth = watched.cache.at(cursor);
+  const agents = Object.keys(truth.entities).filter((id) => isLive(watched.compiled.registry, truth, id));
+  const { agent, gone } = studio.viewer();
+  return (
+    <label className="view-as">View as
+      <select aria-label="View as" value={viewAs} onChange={(event) => studio.set({ viewAs: event.target.value })}>
+        <option value="all">Everything</option>
+        <option value="decider">The one deciding</option>
+        {agents.map((id) => <option key={id} value={id}>{studio.agentName(watched, id)}</option>)}
+        {viewAs !== 'all' && viewAs !== 'decider' && !agents.includes(viewAs) && <option value={viewAs}>{viewAs} (not live)</option>}
+      </select>
+      {viewAs === 'decider' && agent && <span className="hint">{studio.agentName(watched, agent)}</span>}
+      {gone && <span className="hint" role="status">{gone} is not live here: showing everything</span>}
+    </label>
+  );
+}
+
 function BoardTools() {
   const run = useStudio((state) => state.mode === 'run');
   const effects = useStudio((state) => state.replayEffects);
@@ -147,13 +174,20 @@ function BoardTools() {
   const shown = useStudio((state) => {
     if (state.level === null || !state.compiled) return undefined;
     const watched = state.mode !== 'run' ? null : state.focus === 'branch' && state.branch ? state.branch : state.match;
-    return watched ? watched.cache.at(state.cursor) : studio.startState(state.compiled);
+    return watched ? studio.seen(watched, state.cursor) : studio.startState(state.compiled);
   });
   const above = useMemo(() => (presentation && shown && level !== null ? aboveOf(presentation.layout(shown, map), level) : 0), [presentation, shown, map, level]);
+  // Whether the board shows an agent something private that nothing hides.
+  const viewed = useStudio((state) => {
+    const watched = state.mode !== 'run' || state.viewAs === 'all' ? null : state.focus === 'branch' && state.branch ? state.branch : state.match;
+    return watched ? studio.seen(watched, state.cursor) : undefined;
+  });
+  const leaking = useMemo(() => !!presentation && !!viewed && presentation.layout(viewed).some(({ items }) => items.some((item) => 'leaked' in item)), [presentation, viewed]);
   const legend = useMemo(() => (presentation?.container && map ? legendOf(presentation.container.bound as BoundMap, map) : []), [presentation, map]);
   return (
     <div className="board-tools">
       <div className="key">
+        {leaking && <span className="leak-key"><i className="swatch" />private, not hidden</span>}
         {presentation?.components.map(({ bound, name }) => {
           const by = bound.doc.color;
           if (!frame || !by || typeof by === 'string') return null;
@@ -167,6 +201,7 @@ function BoardTools() {
       </div>
       <span className="hover">{hover}</span>
       <div className="actions">
+        {run && <ViewAs />}
         {(run || layers.length > 0) && <details className="layers">
           <summary title="Layers" aria-label="Layers"><Icon name="layers" /></summary>
           <div className="popover">
@@ -241,6 +276,7 @@ function Boards() {
   const branch = useStudio((state) => state.branch);
   const focus = useStudio((state) => state.focus);
   const cursor = useStudio((state) => state.cursor);
+  useStudio((state) => state.viewAs);
   const animate = useStudio((state) => state.animate);
   const compiled = useStudio((state) => state.compiled);
   const presentation = useStudio((state) => state.presentation);
@@ -253,11 +289,11 @@ function Boards() {
   let captions: [string?, string?] = [];
   if (mode === 'run' && match) {
     const watched = focus === 'branch' && branch ? branch : match;
-    main = { presentation: watched.presentation, state: watched.cache.at(cursor), replay: { cache: watched.cache, cursor }, animate };
+    main = { presentation: watched.presentation, state: studio.seen(watched, cursor), replay: { cache: watched.cache, cursor }, animate };
     if (branch) {
       const other = watched === branch ? match : branch;
       const at = studio.partnerCursor();
-      partner = { presentation: other.presentation, state: other.cache.at(at), replay: { cache: other.cache, cursor: at } };
+      partner = { presentation: other.presentation, state: studio.seen(other, at), replay: { cache: other.cache, cursor: at } };
       captions = watched === branch ? ['Fork', 'Parent'] : ['Parent', 'Fork'];
     }
   } else if (mode === 'analyze' && heat.scenes[0]) {

@@ -4,6 +4,7 @@ import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import type { Board } from '../board/board.ts';
 import { effectOn, isAbove } from '../board/level.ts';
 import { effectsAt, type Effect } from '../present/effects.ts';
+import { seenBy } from '../present/view.ts';
 import type { BoardPoint, ItemBase } from '../present/types.ts';
 import type { Presentation } from '../present/presentation.ts';
 import type { Scene } from './BoardView.tsx';
@@ -85,7 +86,12 @@ export function Replay({ board, scene, layout, active, interactive }: {
   useLayoutEffect(() => {
     const previous = last.current;
     last.current = scene.replay;
-    const next = enabled ? effectsAt(scene.presentation, cache, cursor, (id) => {
+    // An entry the agent doesn't know of plays no effect.
+    const agent = seenBy(scene.state)?.agent;
+    const entry = cache.log[cursor - 1];
+    const watched = studio.watched;
+    const unknown = agent !== undefined && !!entry && !!watched && studio.unseen(watched, entry, agent).beyond;
+    const next = enabled && !unknown ? effectsAt(scene.presentation, cache, cursor, (id) => {
       for (const { items } of layout) {
         const item = items.find((one) => one.entity === id && one.point);
         if (item) return board.along(item.point!, item.board);
@@ -96,7 +102,7 @@ export function Replay({ board, scene, layout, active, interactive }: {
     // A seek, a different match or a disabled layer always clears it.
     if (next.length) setFrame({ id: ++sequence.current, effects: next });
     else if (!enabled || !scene.animate || previous?.cache !== cache || previous.cursor + 1 !== cursor) setFrame(null);
-  }, [cache, cursor, enabled, scene.presentation]);
+  }, [cache, cursor, enabled, scene.presentation, seenBy(scene.state)?.agent]);
 
   if (!frame && !scene.presentation.hasTracked) return null;
   const project = board.projector();

@@ -2,9 +2,10 @@
 // (`at`), their `color`, and `dim`.
 
 import type { Cell, Value } from '../core.ts';
-import { reader } from '../present/reader.ts';
+import { boundField, reader } from '../present/reader.ts';
+import { hiddenField, leaks, seenBy } from '../present/view.ts';
 import { fill, parseTemplate, type Part, type Typed } from '../present/template.ts';
-import type { BoardPoint, CheckContext, Frame, InstrumentDoc, Reader } from '../present/types.ts';
+import type { BoardPoint, CheckContext, Expr, Frame, InstrumentDoc, Reader } from '../present/types.ts';
 import type { Bound } from './form.ts';
 
 export interface Common extends Bound {
@@ -55,6 +56,8 @@ export function fieldScope(bound: Bound, frame: Frame, id: string | undefined): 
   const kind = bound.of === undefined ? undefined : frame.registry.kinds.get(bound.of);
   const entity = id === undefined ? undefined : frame.state.entities[id];
   for (const [field, value] of Object.entries(entity?.fields ?? {})) scope[field] = { value, type: kind?.fields.get(field)?.type };
+  // What the agent can't see reads as `?`.
+  for (const field of kind?.fields.keys() ?? []) if (id !== undefined && hiddenField(frame.state, id, field)) scope[field] = { value: '?' };
   return scope;
 }
 
@@ -71,17 +74,24 @@ export function pointOf(bound: Common, frame: Frame, id: string | undefined): Bo
 export function colorOf(bound: Common, frame: Frame, id: string | undefined, fallback: string): string {
   if (!bound.color) return fallback;
   if ('fixed' in bound.color) return bound.color.fixed;
+  if (id !== undefined && hiddenField(frame.state, id, bound.color.by)) return fallback;
   const value = id === undefined ? null : frame.state.entities[id]?.fields[bound.color.by] ?? null;
   return frame.colorBy(bound.color.by, value as Value);
 }
 
 export const isDim = (bound: Common, frame: Frame, id: string | undefined): boolean => bound.dim?.(frame.state, id) === true;
 
-/** Whether the ruleset hides the field or global a binding reads from some seats. Hidden values are shown, and marked (S14). */
+/** Whether the ruleset hides a field or global a binding reads from some seats. Hidden values are shown, and marked (S14). */
 export function hiddenBinding(ctx: CheckContext, of: string | undefined, source: unknown): boolean {
-  const text = String(source ?? '').trim();
-  const own = /^self\.([A-Za-z_]\w*)$/.exec(text);
-  if (own && of) return ctx.registry.kinds.get(of)?.fields.get(own[1])?.visible !== undefined;
-  const global = /^game\.([A-Za-z_]\w*)$/.exec(text);
-  return global ? ctx.registry.globals.get(global[1])?.visible !== undefined : false;
+  const text = String(source ?? '');
+  const own = of ? ctx.registry.kinds.get(of)?.fields : undefined;
+  return [...text.matchAll(/\bself\.([A-Za-z_]\w*)/g)].some(([, field]) => own?.get(field)?.visible !== undefined)
+    || [...text.matchAll(/\bgame\.([A-Za-z_]\w*)/g)].some(([, name]) => ctx.registry.globals.get(name)?.visible !== undefined);
+}
+
+/** Whether what a binding shows to an agent is private and hidden by nothing, when it reads one field. */
+export function leaked(bound: Bound, frame: Frame, source: unknown): boolean {
+  if (!seenBy(frame.state)) return false;
+  const direct = boundField(source as Expr | undefined);
+  return !!direct && 'field' in direct && !!bound.of && leaks(frame.registry, bound.of, direct.field);
 }

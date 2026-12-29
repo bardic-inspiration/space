@@ -83,6 +83,18 @@ An expression that fails once setup has run is noted below the board, once, with
 | A card's `rank`, `suit` or `text` | `?` on the card. |
 | A tracked `value` or `max` | A dash; the value without a bar. |
 
+On what one agent may know ([seeing as one agent](inspecting.md#seeing-as-one-agent)), what an instrument reads and the agent can't see is drawn as unknown, which is not the same as a value that is missing:
+
+| Unseen | What is shown |
+|---|---|
+| `cards` or a cards' `count` | One card face down, with `?` on it. |
+| A chips' `count` | An empty outline with `?`. |
+| A field in a `label` or a place | `?`, so a place named by it isn't found. |
+| A tracked `value` or `max` | `?`. |
+| `at`, `cells`, `board`, `size`, `dim` | As in the table above. |
+
+An entity the agent can't see is not drawn at all. A view raises no note about a look.
+
 ## Areas
 
 `area` covers the cells of a `list<cell>` with one outlined shape, in its `color` and faded when `dim`. A click on any of its cells selects the entity, which is then outlined.

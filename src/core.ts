@@ -14,6 +14,7 @@ export { authorAt, listedModules, type Ownership } from 'core/src/compile/module
 export { cellKey, neighborsOf } from 'core/src/lib/functions.ts';
 export { evidenceOf, type Evidence } from 'core/src/runtime/request.ts';
 export { agentViewOf } from 'core/src/runtime/session.ts';
+export { toldEntries, withoutUntold } from 'core/src/runtime/told.ts';
 
 import type { SpaceMap } from 'core/src/index.ts';
 

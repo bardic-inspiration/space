@@ -8,6 +8,7 @@ import { descendantSignal, type LogTree } from '../log/tree.ts';
 import type { Presentation } from './presentation.ts';
 import { plain, readPath, type Part, type Typed } from './template.ts';
 import type { InlineNode, SentenceGroup } from './types.ts';
+import type { Unseen } from '../log/unseen.ts';
 
 const ref = (kind: string): ValueType => ({ k: 'ref', kind });
 
@@ -21,6 +22,8 @@ interface Described {
   state: State;
   /** The fields of an `observe` that differ from what the agent held: all of them when it held nothing. */
   changed?: string[];
+  /** For what one agent may read: what it doesn't know of this entry. */
+  unseen?: Unseen;
 }
 
 /** What an agent holds now under an entry's report type and key. Keys are authored, so only own ones are read. */
@@ -120,6 +123,10 @@ export interface SentenceContext {
   tree: LogTree;
   /** The state after the first `count` entries. */
   stateAt(count: number): State;
+  /** For what one agent may read: what of an entry it doesn't know. */
+  unseen?(entry: GameEvent): Unseen;
+  /** For an entry past the cursor: the cards the agent can't see at the cursor, which read as `?`. */
+  secret?: ReadonlySet<number>;
 }
 
 /** A value as a log row shows it. */
@@ -133,14 +140,32 @@ function show(found: Typed, described: Described, ctx: SentenceContext): InlineN
   return [plain(value)];
 }
 
-/** Reads a path, giving the members of `params`, `args` and `fields` their declared types. */
+const UNKNOWN: Typed = { value: '?' };
+
+/** Whether a value names a card that the agent isn't to know yet. */
+const tells = (value: Value | undefined, ctx: SentenceContext): boolean =>
+  !!ctx.secret && [value].flat().some((card) => typeof card === 'number' && ctx.secret!.has(card));
+
+/** What one agent may read at a path: `?` for what it doesn't know. */
 function read(path: string[], described: Described, ctx: SentenceContext): Typed {
+  if (path.at(-1) === 'face' && tells(read(path.slice(0, -1), described, ctx).value, ctx)) return UNKNOWN;
+  const { unseen } = described;
+  if (!unseen) return readAt(path, described, ctx, described.state);
+  const holder = path[0] === 'values' ? 'fields' : path[0];
+  if (unseen.paths.has(holder) || unseen.paths.has(`${holder}.${path[1]}`)) return UNKNOWN;
+  // A path through an entity reads what the agent sees of it.
+  const found = readAt(path, described, ctx, unseen.view);
+  return (found.value === undefined && readAt(path, described, ctx, described.state).value !== undefined) ? UNKNOWN : found;
+}
+
+/** Reads a path, giving the members of `params`, `args` and `fields` their declared types. */
+function readAt(path: string[], described: Described, ctx: SentenceContext, state: State): Typed {
   const types = described.members[path[0]];
   if (types && path.length > 1) {
     const holder = described.scope[path[0]].value as Record<string, Value> | undefined;
-    return readPath(['$', ...path.slice(2)], { $: { value: holder?.[path[1]], type: types.get(path[1]) } }, ctx.registry, described.state);
+    return readPath(['$', ...path.slice(2)], { $: { value: holder?.[path[1]], type: types.get(path[1]) } }, ctx.registry, state);
   }
-  return readPath(path, described.scope, ctx.registry, described.state);
+  return readPath(path, described.scope, ctx.registry, state);
 }
 
 function fillInline(parts: Part[], described: Described, ctx: SentenceContext): InlineNode[] {
@@ -149,9 +174,9 @@ function fillInline(parts: Part[], described: Described, ctx: SentenceContext): 
     const found = read(part.path, described, ctx);
     if (part.then !== undefined) return found.value === true ? [part.then] : [];
     // A value written to a field an instrument is bound to is drawn as that instrument draws it.
-    if (part.path.length === 1 && part.path[0] === 'value') {
+    if (part.path.length === 1 && part.path[0] === 'value' && found !== UNKNOWN) {
       const bound = written(described, ctx, found.value);
-      if (bound) return [bound];
+      if (bound) return [tells(found.value, ctx) && typeof bound !== 'string' && bound.class.startsWith('i-cards') ? '?' : bound];
     }
     return show(found, described, ctx);
   });
@@ -186,6 +211,7 @@ function told(entry: Extract<GameEvent, { t: 'observe' | 'withdraw' | 'memory' }
 /** The sentence an entry gets with no template: built from its own fields, e.g. *set worg.hp 12*. */
 function generic(entry: GameEvent, described: Described, ctx: SentenceContext): InlineNode[] {
   const value = () => {
+    if (described.unseen?.paths.has('value')) return ['?'];
     const found = described.scope.value;
     return written(described, ctx, found.value) ? [written(described, ctx, found.value)!] : show(found, described, ctx);
   };
@@ -209,6 +235,7 @@ function generic(entry: GameEvent, described: Described, ctx: SentenceContext): 
 /** One log row's sentence. */
 export function sentenceOf(entry: GameEvent, ctx: SentenceContext): InlineNode[] {
   const described = describe(entry, ctx.registry, ctx.stateAt(entry.seq), ctx.stateAt(entry.seq + 1));
+  described.unseen = ctx.unseen?.(entry);
   const template = described.group && described.key !== undefined ? ctx.presentation.sentences[described.group].get(described.key) : undefined;
   if (!template) return generic(entry, described, ctx);
   const nodes = fillInline(template.text, described, ctx);

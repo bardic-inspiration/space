@@ -33,6 +33,7 @@ export function bindTracked(ctx: CheckContext, tracked: PresentationDoc['tracked
           try { return get?.(state, id); } catch { return null; }
         };
         const current = read(value);
+        if (value?.hidden?.(state, id)) return { label: doc.label, text: '?', always: doc.always === true, field };
         const limit = doc.max === undefined ? 1 : read(max);
         const result: Readout = { label: doc.label, text: '—', always: doc.always === true, field };
         if (typeof current === 'string') result.text = current;
