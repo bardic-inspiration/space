@@ -1,0 +1,72 @@
+# How the Pathfinder slice looks: rock and rough ground, a counter for each
+# creature in its side's color, its Hit Points, and a log in sentences. None of
+# this reaches a run.
+format: 1
+presentation: { ruleset: pathfinder-2e-slice, title: Tabletop }
+
+instruments:
+  ground:
+    form: map
+    layers:
+      terrain:
+        values:
+          difficult: { color: "#b9a46a", pattern: hatch }
+          rock: { color: "#5c5c5c", raise: 0.6 }
+  creature:
+    form: token
+    of: creature
+    at: "self.pos"
+    label: "{name}"
+    icons:
+      Fighter: sword
+      Cleric: cross
+      Goblin Warrior: goblin
+    color: { by: side }
+    dim: "!self.able"
+
+tracked:
+  creature:
+    default:
+      - { label: HP, value: self.hp, max: self.hpFull, display: bar }
+
+effects:
+  signal:
+    hp.lose: { kind: entity, to: target, color: "#d34f32" }
+    check.made: { kind: entity, to: who, color: "#c9a227" }
+
+colors:
+  side: { goblins: "#b5483a", heroes: "#3a6fb5" }
+
+outcome: winner
+
+sections:
+  - { on: { global: round }, title: "Round {value}" }
+  - { on: { signal: turn.start }, title: "{args.actor.name}'s turn" }
+
+sentences:
+  intent:
+    strike: { text: "{agent} → {params.weapon.name} → {params.target}", then: [check.made, hp.lose] }
+    cast: { text: "{agent} casts {params.spell.name} at {params.target}", then: [hp.lose] }
+    alsoAim: "{agent} also aims at {params.target}"
+    pass: "{agent} chooses no other target"
+    heal: { text: "{agent} casts {params.spell.name} on {params.target}, {params.actions} actions", then: [hp.gain] }
+    demoralize: { text: "{agent} demoralizes {params.target}", then: [check.made] }
+    stride: "{agent} strides to {params.to}"
+    step: "{agent} steps to {params.to}"
+    stand: "{agent} stands up"
+    raiseShield: "{agent} raises its shield"
+    shieldBlock: "{agent} blocks with its shield"
+    endTurn: "{agent} ends the turn"
+  signal:
+    turn.start: "{args.actor}'s turn starts"
+    turn.end: "{args.actor}'s turn ends"
+    check.made: "{args.who} rolls {args.stat} against DC {args.dc}: degree {args.degree} of 3"
+    hp.lose: "{args.target} loses {args.amount} hp"
+    hp.gain: "{args.target} gains {args.amount} hp"
+    hp.empty: "{args.target} drops"
+  set:
+    creature.hp: "{id} hp {was} → {value}"
+    creature.pos: "{id} to {value}"
+    creature.defeated: "{id} is defeated"
+  global:
+    round: "round {value}"

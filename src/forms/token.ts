@@ -1,16 +1,22 @@
 // A token: an entity with a place to stand, drawn as a round chip with an
-// icon and a ring in its color. Several in one cell fan out inside it.
+// icon and a ring in its color. Several in one cell fan out inside it. On a
+// map with levels it stands at its height, and one over another is moved
+// aside so that both show (`docs/board.md`).
 
 import * as THREE from 'three';
+import type { Cell } from '../core.ts';
+import { reader } from '../present/reader.ts';
 import { fill, parseTemplate, type Part } from '../present/template.ts';
-import type { CheckContext, Frame, InlineNode, InstrumentDoc, ItemBase } from '../present/types.ts';
+import type { CheckContext, Frame, InlineNode, InstrumentDoc, ItemBase, Reader } from '../present/types.ts';
 import { checkCommon, colorOf, fieldScope, isDim, pointOf, subjects, type Common } from './component.ts';
 import type { BoardKit, Drawn, Form, Subject } from './form.ts';
 import { paintIcon } from './icons.ts';
+import { GROUND_ORDER, reliefOf, standing } from './relief.ts';
 
 export interface BoundToken extends Common {
   label: Part[];
   icon?: string;
+  size?: Reader;
 }
 
 export interface TokenItem extends ItemBase {
@@ -18,6 +24,14 @@ export interface TokenItem extends ItemBase {
   icon?: string;
   /** Smaller when it shares its cell. */
   scale: number;
+  /** The square it covers from its lowest corner, when that is more than one cell. */
+  foot?: { x: number; y: number; size: number };
+  /** How many levels it is above the ground under it, when it is off it. */
+  up?: number;
+  /** Something solid, or a larger piece, is over it: it is outlined through that. */
+  covered?: true;
+  /** How many pieces on its level it is drawn on top of, as a rider on a mount. */
+  over?: number;
 }
 
 function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundToken | undefined {
@@ -33,7 +47,9 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundToken 
   for (const part of label) {
     if ('path' in part && part.path[0] !== 'id' && !kind.fields.has(part.path[0])) ctx.issue('.label', `${kind.name} has no field "${part.path[0]}"`);
   }
-  return { ...common, label, icon: doc.icon };
+  if (Array.isArray(doc.size)) ctx.issue('.size', 'a token\'s `size` is the cells it covers on a side, not a width and a height');
+  const size = doc.size === undefined || Array.isArray(doc.size) ? undefined : reader(ctx, doc.size, '.size', { of: common.of, expect: 'int' })?.read;
+  return { ...common, label, icon: doc.icon, size };
 }
 
 function describe(bound: BoundToken, frame: Frame, id: string, neutral: string): Omit<TokenItem, 'point' | 'scale'> {
@@ -48,37 +64,98 @@ function describe(bound: BoundToken, frame: Frame, id: string, neutral: string):
 }
 
 function layout(bound: BoundToken, frame: Frame): TokenItem[] {
-  const items = subjects(bound, frame).map((id) => ({ ...describe(bound, frame, id!, '#7d8590'), point: pointOf(bound, frame, id), scale: 1 }));
+  const items = subjects(bound, frame).map((id): TokenItem => {
+    const item: TokenItem = { ...describe(bound, frame, id!, '#7d8590'), point: pointOf(bound, frame, id), scale: 1 };
+    const size = bound.size ? Math.max(1, Math.floor(Number(bound.size(frame.state, id)) || 1)) : 1;
+    if (!item.point || (size === 1 && item.point.h === undefined)) return item;
+    const cell = bound.at && 'cell' in bound.at ? bound.at.cell(frame.state, id) as unknown as Cell : undefined;
+    const middle = item.point;
+    const corner = cell ?? { x: Math.floor(middle.x - size / 2 + 0.5), y: Math.floor(middle.y - size / 2 + 0.5), z: middle.h };
+    if (size > 1) {
+      item.foot = { x: corner.x, y: corner.y, size };
+      if (cell) item.point = { ...middle, x: corner.x + size / 2, y: corner.y + size / 2 };
+    }
+    const relief = frame.map && reliefOf(frame.map);
+    if (relief) {
+      const { up, covered } = standing(frame.map!, relief, corner, size);
+      if (up > 0) item.up = up;
+      if (covered) item.covered = true;
+    }
+    return item;
+  });
+  separate(items);
   // Several in one cell fan out inside it.
   const sharing = new Map<string, TokenItem[]>();
   for (const item of items) {
     if (!item.point) continue;
-    const key = `${item.point.x},${item.point.y}`;
+    const key = `${item.point.x},${item.point.y},${item.point.h},${item.foot?.size}`;
     sharing.set(key, [...(sharing.get(key) ?? []), item]);
   }
   for (const group of sharing.values()) {
     if (group.length < 2) continue;
     group.forEach((item, index) => {
       const angle = (index / group.length) * Math.PI * 2 - Math.PI / 2;
-      item.point = { x: item.point!.x + Math.cos(angle) * 0.23, y: item.point!.y + Math.sin(angle) * 0.23 };
+      item.point = { ...item.point!, x: item.point!.x + Math.cos(angle) * 0.23, y: item.point!.y + Math.sin(angle) * 0.23 };
       item.scale = group.length > 4 ? 0.42 : 0.55;
     });
   }
   return items;
 }
 
+/** The square a piece covers. */
+const footOf = (item: TokenItem) => item.foot ?? { x: Math.floor(item.point!.x), y: Math.floor(item.point!.y), size: 1 };
+
+/**
+ * Keeps pieces whose squares overlap apart, short of those that fan out. On
+ * different levels they are moved along a diagonal, the higher up and to the
+ * right. A larger one above hides the smaller all the same, so that is
+ * marked as covered. On one level the smaller lies on the larger.
+ */
+function separate(items: TokenItem[]): void {
+  const placed = items.filter((item) => item.point);
+  if (!placed.some((item) => item.foot || item.point!.h !== undefined)) return;
+  const height = (item: TokenItem) => item.point!.h ?? 0;
+  const moves = placed.map((item, index) => {
+    const foot = footOf(item);
+    const levels = new Set([height(item)]);
+    for (const [at, other] of placed.entries()) {
+      if (other === item) continue;
+      const its = footOf(other);
+      if (its.x >= foot.x + foot.size || foot.x >= its.x + its.size || its.y >= foot.y + foot.size || foot.y >= its.y + its.size) continue;
+      const same = its.x === foot.x && its.y === foot.y && its.size === foot.size;
+      if (height(other) === height(item)) {
+        if (its.size > foot.size || (its.size === foot.size && !same && at < index)) item.over = (item.over ?? 0) + 1;
+      } else if (same) levels.add(height(other));
+      else if (its.size > foot.size && height(other) > height(item)) item.covered = true;
+    }
+    const sorted = [...levels].sort((a, b) => a - b);
+    // From one end of the diagonal to the other, however many levels share the column.
+    return sorted.length < 2 ? 0 : (sorted.indexOf(height(item)) / (sorted.length - 1) - 0.5) * APART * foot.size;
+  });
+  placed.forEach((item, index) => {
+    if (moves[index]) item.point = { ...item.point!, x: item.point!.x + moves[index], y: item.point!.y - moves[index] };
+  });
+}
+
+/** How far the lowest and the highest piece of a column are moved apart, each way, in cells. */
+const APART = 0.44;
 const RADIUS = 0.437;
+/** How far a counter's face is over the floor it stands on. */
+const FACE = 0.147;
 
 function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
   const rim = new THREE.CylinderGeometry(RADIUS, RADIUS, 0.11, 64);
   const face = new THREE.CircleGeometry(RADIUS, 64);
   const shadow = new THREE.PlaneGeometry(1.25, 1.25);
+  const outline = new THREE.RingGeometry(RADIUS - 0.05, RADIUS + 0.03, 64);
+  const pole = new THREE.CylinderGeometry(0.035, 0.035, 1, 8);
   const held = new Map<string, { group: THREE.Group; look: string }>();
   let last: TokenItem[] = [];
 
   const build = (item: TokenItem): THREE.Group => {
     const theme = kit.theme();
     const group = new THREE.Group();
+    const disc = new THREE.Group();
     const color = new THREE.Color(item.dim ? theme.dim : item.color);
     const edge = new THREE.Mesh(rim, new THREE.MeshLambertMaterial({ color: color.clone().multiplyScalar(0.42) }));
     edge.position.y = 0.055;
@@ -115,14 +192,47 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
     }));
     shade.rotation.x = -Math.PI / 2;
     shade.position.set(0.06, 0, 0.085);
-    group.add(shade, edge, top);
-    group.scale.set(item.scale, item.dim ? item.scale * 0.3 : item.scale, item.scale);
+    disc.add(shade, edge, top);
+    const width = item.scale * (item.foot?.size ?? 1);
+    disc.scale.set(width, item.dim ? item.scale * 0.3 : item.scale, width);
+    group.add(disc);
+    if (item.covered) {
+      // Drawn whatever is in front of it: its face, faint, in a firm ring.
+      const through = { depthTest: false, transparent: true };
+      const ghost = new THREE.Mesh(face, new THREE.MeshBasicMaterial({ map: texture, opacity: 0.4, ...through }));
+      const ring = new THREE.Mesh(outline, new THREE.MeshBasicMaterial({ color, ...through }));
+      for (const [index, mesh] of [ghost, ring].entries()) {
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.y = 0.113;
+        mesh.scale.setScalar(width);
+        mesh.renderOrder = 6 + index;
+        group.add(mesh);
+      }
+    }
+    if (item.point?.h !== undefined && !item.covered) {
+      // Seen only where the ground hides it, as a pillar does when the board is tilted: drawn after the ground and before the pieces.
+      const behind = new THREE.Mesh(outline, new THREE.MeshBasicMaterial({ color, depthFunc: THREE.GreaterDepth, depthWrite: false }));
+      behind.rotation.x = -Math.PI / 2;
+      behind.position.y = 0.113;
+      behind.scale.setScalar(width);
+      behind.renderOrder = GROUND_ORDER + 1;
+      group.add(behind);
+    }
+    if (item.up) {
+      // A stem to the ground it is over, seen when the board is tilted.
+      const stem = new THREE.Mesh(pole, new THREE.MeshBasicMaterial({ color: theme.ink }));
+      stem.scale.y = item.up;
+      stem.position.y = -item.up / 2;
+      const badge = kit.label(`↑${item.up}`, { size: 0.36, color: theme.ink, plate: theme.background });
+      badge.position.set(width * 0.34, 0.2, -width * 0.34);
+      group.add(stem, badge);
+    }
     return group;
   };
 
   const remove = (group: THREE.Group) => {
     kit.group.remove(group);
-    for (const child of group.children) (child as THREE.Mesh<THREE.BufferGeometry, THREE.Material>).material.dispose();
+    group.traverse((object) => ((object as THREE.Mesh).material as THREE.Material | undefined)?.dispose());
   };
 
   return {
@@ -132,7 +242,7 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
       for (const item of items) {
         if (!item.point) continue;
         seen.add(item.key);
-        const look = `${item.color}|${item.label}|${item.dim}|${item.scale}|${item.icon}|${theme.face}|${theme.ink}`;
+        const look = `${item.color}|${item.label}|${item.dim}|${item.scale}|${item.icon}|${item.foot?.size}|${item.up}|${item.covered}|${theme.face}|${theme.ink}`;
         let entry = held.get(item.key);
         const fresh = !entry;
         if (!entry || entry.look !== look) {
@@ -145,7 +255,7 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
           held.set(item.key, entry);
           kit.group.add(group);
         }
-        kit.glide(entry.group, { x: item.point.x, y: 0.035, z: item.point.y }, animate && !fresh);
+        kit.glide(entry.group, { x: item.point.x, y: (item.point.h ?? 0) + 0.035 + (item.over ?? 0) * 0.12, z: item.point.y }, animate && !fresh);
       }
       for (const [key, entry] of held) {
         if (seen.has(key)) continue;
@@ -154,15 +264,21 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
       }
       last = items;
     },
-    pick(point) {
-      // The nearest token under the point wins, so a fan can be told apart.
-      let best: { item: TokenItem; distance: number } | undefined;
+    pick(ground, sight) {
+      // The one drawn uppermost wins, then the nearest, so a fan can be told apart. A large one also has the corners of its cells.
+      let best: { item: TokenItem; rank: number; distance: number } | undefined;
       for (const item of last) {
         if (!item.point) continue;
+        // The pointer is tried at the height of the counter's face.
+        const point = sight && item.point.h !== undefined ? sight(item.point.h + FACE) : ground;
         const distance = Math.hypot(item.point.x - point.x, item.point.y - point.y);
-        if (distance <= RADIUS * item.scale + 0.04 && (!best || distance < best.distance)) best = { item, distance };
+        const foot = item.foot;
+        const on = distance <= RADIUS * item.scale * (foot?.size ?? 1) + 0.04;
+        if (!on && !(foot && point.x >= foot.x && point.y >= foot.y && point.x < foot.x + foot.size && point.y < foot.y + foot.size)) continue;
+        const rank = on ? (item.point.h ?? 0) + (item.over ?? 0) * 0.12 : -1;
+        if (!best || rank > best.rank || (rank === best.rank && distance < best.distance)) best = { item, rank, distance };
       }
-      return best ? { instrument: bound.name, entity: best.item.entity, label: best.item.label } : null;
+      return best ? { instrument: bound.name, entity: best.item.entity, label: best.item.label, ...(best.item.point!.h === undefined ? {} : { height: best.item.point!.h }) } : null;
     },
     dispose() {
       for (const entry of held.values()) remove(entry.group);
@@ -170,6 +286,8 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
       rim.dispose();
       face.dispose();
       shadow.dispose();
+      outline.dispose();
+      pole.dispose();
     },
   };
 }

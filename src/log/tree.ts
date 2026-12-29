@@ -74,25 +74,40 @@ export function buildTree(log: readonly GameEvent[], setupCount: number, openers
 export interface Row {
   node: TreeNode;
   depth: number;
+  /** How many of the node's children have a row when it is open. */
+  children: number;
 }
 
-/** The rows on show: every node whose ancestors are all open. Setup is folded unless opened. */
-export function flatten(tree: LogTree, closed: ReadonlySet<string>, opened: ReadonlySet<string>): Row[] {
+/** Whether the view leaves an entry's row out. */
+export type Hidden = (entry: GameEvent) => boolean;
+
+/** The rows on show: every node whose ancestors are all open, less the hidden ones. Setup is folded unless opened. */
+export function flatten(tree: LogTree, closed: ReadonlySet<string>, opened: ReadonlySet<string>, hidden: Hidden = () => false): Row[] {
   const rows: Row[] = [];
   const isOpen = (node: TreeNode) => (node.kind === 'setup' ? opened.has(node.id) : !closed.has(node.id));
+  const out = (node: TreeNode) => node.entry !== undefined && hidden(node.entry);
+  // What a hidden entry caused is still shown, in its place.
+  const shown = (nodes: TreeNode[]): TreeNode[] => nodes.flatMap((node) => (out(node) ? shown(node.children) : [node]));
   const walk = (nodes: TreeNode[], depth: number) => {
     for (const node of nodes) {
-      rows.push({ node, depth });
-      if (node.children.length > 0 && isOpen(node)) walk(node.children, depth + 1);
+      const children = shown(node.children);
+      rows.push({ node, depth, children: children.length });
+      if (children.length > 0 && isOpen(node)) walk(children, depth + 1);
     }
   };
-  walk(tree.roots, 0);
+  walk(shown(tree.roots), 0);
   return rows;
 }
 
-/** The row that shows entry `seq`: its own, or the nearest ancestor on show. -1 before the first entry. */
-export function rowOf(tree: LogTree, rows: Row[], seq: number): number {
-  let node: TreeNode | undefined = tree.bySeq[seq];
+/**
+ * The row that shows entry `seq`: its own, or the nearest ancestor on show. A
+ * hidden entry is shown by the last one before it that isn't. -1 when there is
+ * none.
+ */
+export function rowOf(tree: LogTree, rows: Row[], seq: number, hidden: Hidden = () => false): number {
+  let at = seq;
+  while (at >= 0 && tree.bySeq[at]?.entry && hidden(tree.bySeq[at].entry!)) at -= 1;
+  let node: TreeNode | undefined = tree.bySeq[at];
   const index = new Map(rows.map((row, at) => [row.node, at]));
   for (; node; node = node.parent) {
     const at = index.get(node);

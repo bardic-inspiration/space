@@ -11,11 +11,12 @@ How to work in this repo, for any agent or person. Sessions start with no memory
 | Install | `npm install`, then `npx playwright install chromium` once |
 | **Check:** everything CI runs, green before every push | `npm run validate` |
 | Run one test | `npx vitest run --project unit tests/m1.test.ts` (browser tests: `--project browser`, after `npm run build`) |
+| Replay all 720 of core's recorded matches | `npm run parity` |
 | Run the project | `npm run dev` |
 
 There is no linter or formatter.
 
-**Core is a git dependency** pinned to a commit in `package.json`, which the lockfile names over ssh. Without ssh access to GitHub, rewrite it to https first: `git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"`. Bump core by hand and on its own: a new core re-runs parity and can mark batches stale.
+**Core is a dependency on GitHub's tarball of one commit,** named in `package.json`. Bump it by hand and on its own: run `npm run parity`, which replays every match core recorded, and put its result in the PR. A new core marks batches stale.
 
 ## Where things are written
 

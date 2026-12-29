@@ -1,9 +1,10 @@
 // The page's side of the workers: the session worker as promises, and the
 // batch pool as a queue of seeds.
 
-import type { GameEvent, MatchRecord } from '../core.ts';
+import type { GameEvent, HostCall, MatchRecord } from '../core.ts';
 import type { BatchRecord, MetricsDoc } from '../analyze/metrics.ts';
-import type { RunInput } from './input.ts';
+import { HELD, type Run } from './cache.ts';
+import type { CallsAt, IntentAnswer } from './inspect.ts';
 import type { BatchReply, BatchRequest, Issue, SessionReply, SessionRequest } from './protocol.ts';
 import type { DecisionInfo, ForkSteps } from './session.ts';
 
@@ -17,18 +18,17 @@ export class InputErrors extends Error {
 }
 export class Cancelled extends Error {}
 
-export interface Run {
-  hash: string;
-  input: RunInput;
-}
+export type { Run };
 
-type Unsent<T> = T extends unknown ? Omit<T, 'id' | 'hash' | 'input'> : never;
+type Unsent<T> = T extends unknown ? Omit<T, 'id' | 'hash' | 'rules' | 'input'> : never;
 
 export class SessionClient {
   private readonly worker: Worker;
   private next = 1;
   private readonly waiting = new Map<number, { resolve(reply: SessionReply): void }>();
   private latestPlay = 0;
+  /** The hashes the worker was last sent an input for. It may have dropped one since, and then asks. */
+  private holds: string[] = [];
 
   constructor(worker: Worker = new Worker(new URL('./session.worker.ts', import.meta.url), { type: 'module' })) {
     this.worker = worker;
@@ -44,10 +44,17 @@ export class SessionClient {
       if (this.latestPlay) this.cancel(this.latestPlay);
       this.latestPlay = id;
     }
-    const reply = await new Promise<SessionReply>((resolve) => {
+    const send = (withInput: boolean) => new Promise<SessionReply>((resolve) => {
       this.waiting.set(id, { resolve });
-      this.worker.postMessage({ ...request, id, hash: run.hash, input: run.input } as SessionRequest);
+      this.holds = [...this.holds.filter((hash) => hash !== run.hash), run.hash].slice(-HELD);
+      this.worker.postMessage({ ...request, id, hash: run.hash, rules: run.rules, ...(withInput ? { input: run.input } : {}) } as SessionRequest);
     });
+    let reply = await send(!this.holds.includes(run.hash));
+    if (reply.type === 'need-input') {
+      // Sent again, a superseded play would supersede the one that took its place.
+      if (request.type === 'play' && this.latestPlay !== id) throw new Cancelled('cancelled');
+      reply = await send(true);
+    }
     if (reply.type === 'errors') throw new InputErrors(reply.errors);
     if (reply.type === 'error') throw new Error(reply.error);
     if (reply.type === 'cancelled') throw new Cancelled('cancelled');
@@ -68,6 +75,18 @@ export class SessionClient {
     const reply = await this.ask(run, { type: 'decision', log, logHash, seq, bind });
     if (reply.type !== 'decision') throw new Error(`unexpected ${reply.type}`);
     return reply.decision;
+  }
+
+  async explain(run: Run, log: GameEvent[], logHash: string, seq: number, intent: string): Promise<IntentAnswer | null> {
+    const reply = await this.ask(run, { type: 'explain', log, logHash, seq, intent });
+    if (reply.type !== 'explained') throw new Error(`unexpected ${reply.type}`);
+    return reply.answer;
+  }
+
+  async calls(run: Run, log: GameEvent[], logHash: string, seq: number, intent: string, at: CallsAt): Promise<HostCall[]> {
+    const reply = await this.ask(run, { type: 'calls', log, logHash, seq, intent, at });
+    if (reply.type !== 'calls') throw new Error(`unexpected ${reply.type}`);
+    return reply.calls;
   }
 
   async branch(run: Run, log: GameEvent[], logHash: string, seq: number, steps: ForkSteps, binds?: Record<string, string>): Promise<{ log: GameEvent[]; record: MatchRecord }> {
@@ -98,7 +117,7 @@ export const poolSize = (cores: number = navigator.hardwareConcurrency || 2): nu
 
 export class BatchPool {
   private readonly workers: Worker[] = [];
-  /** The hashes each worker holds, mirroring the worker's own cache of four. */
+  /** The hashes each worker was last sent an input for, as `SessionClient.holds`. */
   private readonly holds: string[][] = [];
   private readonly size: number;
   private readonly make: () => Worker;
@@ -142,8 +161,8 @@ export class BatchPool {
       if (seed === undefined) return settle();
       active += 1;
       const send = (withInput: boolean) => {
-        if (withInput) this.holds[index] = [...this.holds[index].filter((hash) => hash !== run.hash), run.hash].slice(-4);
-        worker.postMessage({ type: 'job', id: index, hash: run.hash, seed, metrics, ...(withInput ? { input: run.input } : {}) } satisfies BatchRequest);
+        if (withInput) this.holds[index] = [...this.holds[index].filter((hash) => hash !== run.hash), run.hash].slice(-HELD);
+        worker.postMessage({ type: 'job', id: index, hash: run.hash, rules: run.rules, seed, metrics, ...(withInput ? { input: run.input } : {}) } satisfies BatchRequest);
       };
       worker.onerror = (event) => {
         this.busy = false;

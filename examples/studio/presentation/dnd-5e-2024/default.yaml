@@ -1,0 +1,241 @@
+# How D&D looks and reads. None of this reaches a run: it changes
+# no match, no hash and no batch.
+format: 1
+presentation: { ruleset: dnd-5e-2024, title: Tabletop }
+
+instruments:
+  ground:
+    form: map
+    layers:
+      terrain:
+        values:
+          difficult: { color: "#b9a46a", pattern: hatch }
+          rock: { color: "#5c5c5c", raise: 0.6 }
+          stairs: { color: "#c9722e" }
+          ladder: { color: "#8a4f24", pattern: hatch }
+          water: { color: "#2f7fd0" }
+          bars: { color: "#5a4a86", pattern: hatch }
+      # A low wall, by its height in feet.
+      low: { ramp: ["#a8453a", "#a8453a"], domain: [0, 3] }
+      light:
+        values:
+          dim: { color: "#8c86c9" }
+          dark: { color: "#35306b" }
+      obscure:
+        values:
+          light: { color: "#7fa398", pattern: dots }
+          heavy: { color: "#47655c" }
+      ice:
+        values:
+          "true": { color: "#7fd6ea" }
+  # What lies on the ground or covers it, listed before the creatures so that
+  # they are drawn over it.
+  zone:
+    form: area
+    of: zone
+    cells: "self.cells"
+  patch:
+    form: area
+    of: patch
+    cells: "self.cells"
+  glow:
+    form: token
+    of: glow
+    at: "self.pos"
+    label: "light"
+  # The square marks what lies under a creature standing on it.
+  lying:
+    form: area
+    of: loose
+    cells: "[self.pos]"
+    color: "#e6c229"
+  loose:
+    form: token
+    of: loose
+    at: "self.pos"
+    # One of the two is empty: what lies there is a weapon or an item.
+    label: "{weapon.0.name}{item.0.name}"
+  creature:
+    form: token
+    of: creature
+    at: "self.pos"
+    label: "{name}"
+    size: "self.squares"
+    # By role: a hero's class, or what a monster does in a fight.
+    icons:
+      Dame Ysolde: shield
+      Kesh: paw
+      Lirio: star
+      Morrow: crown
+      Ser Haldo: sword
+      Tamsin: bow
+      Fenn: paw
+      Vex: bolt
+      Brakka: sword
+      Sister Oda: cross
+      Pim: diamond
+      Ilvane: star
+      Ember: bolt
+      Rime: star
+      Scout: bow
+      Tough: sword
+      Guard: shield
+      Priest Acolyte: cross
+      Mage: star
+      Wolf: wolf
+      Worg: beast
+      Goblin Warrior: goblin
+      Kobold Warrior: goblin
+      Bugbear Warrior: goblin
+      Ettin: beast
+      Hippogriff: paw
+      Bearded Devil: beast
+      Werewolf: wolf
+      Medusa: ring
+      Mummy: square
+      Ghast: triangle
+      Skeleton: bow
+      Vampire Spawn: crown
+      Zombie: dot
+    color: { by: side }
+    dim: "!self.fighting"
+
+tracked:
+  creature:
+    default:
+      - { label: HP, value: self.hp, max: self.hpMax, display: bar }
+
+effects:
+  signal:
+    attack.hit: { kind: line, from: attacker, to: target, flash: true, color: "#d34f32" }
+    attack.miss: { kind: line, from: attacker, to: target, color: "#73859c" }
+    spell.aimed: { kind: line, from: caster, to: target, color: "#8a5bc4" }
+    spell.caught: { kind: entity, to: target, color: "#d9822b" }
+    spell.swept: { kind: line, from: caster, to: aim, flash: true, color: "#d9822b" }
+    save.rolled: { kind: entity, to: creature, color: "#c9a227" }
+
+colors:
+  side: { adventurers: "#3a6fb5", monsters: "#b5483a", fiends: "#7a5bb0", raiders: "#b04f8a", undead: "#5d7a4a", red: "#b5483a", blue: "#3a6fb5" }
+
+outcome: winner
+
+sections:
+  - { on: { global: round }, title: "Round {value}" }
+  - { on: { signal: turn.start }, title: "{args.actor.name}'s turn" }
+
+sentences:
+  intent:
+    attack: { text: "{agent} → {params.weapon.name} → {params.target}", then: [attack.hit, attack.miss] }
+    opportunityAttack: { text: "{agent} → opportunity, {params.weapon.name} → {params.target}", then: [attack.hit, attack.miss] }
+    useAttack: { text: "{agent} → {params.attack} → {params.target}", then: [attack.rolled] }
+    opportunityStrike: { text: "{agent} → opportunity, {params.attack} → {params.target}", then: [attack.rolled] }
+    punch: { text: "{agent} punches {params.target}", then: [attack.rolled] }
+    weaponStrike: { text: "{agent} strikes {params.target} with {params.which}", then: [attack.rolled] }
+    readyAttack: { text: "{agent} → readied, {params.weapon.name} → {params.target}", then: [attack.hit, attack.miss] }
+    readyStrike: { text: "{agent} → readied, {params.attack} → {params.target}", then: [attack.rolled] }
+    monsterTarget: "{agent} → {params.deed} → {params.target}"
+    monsterBreathe: "{agent} → {params.deed} at {params.at}"
+    monsterQuick: "{agent} takes a quick {params.deed}"
+    monsterShift: "{agent} shifts into {params.into}"
+    move: "{agent} moves to {params.to}"
+    moveSpell: "{agent} moves {params.which} to {params.to}"
+    dash: "{agent} dashes"
+    windDash: "{agent} dashes on the wind"
+    disengage: "{agent} disengages"
+    endTurn: "{agent} ends the turn"
+    standUp: "{agent} stands up"
+    hide: "{agent} hides"
+    nimbleHide: "{agent} hides as a bonus action"
+    nimbleEscape: "{agent} slips away, disengaging"
+    pickUp: "{agent} picks up {params.item}"
+    firstAid: "{agent} gives first aid to {params.target}"
+    shake: "{agent} shakes {params.target} awake"
+    ready: "{agent} readies {params.response} on {params.trigger}"
+    endReadied: "{agent} lets the readied action go"
+    holdReaction: "{agent} holds its reaction"
+    cast: { text: "{agent} casts {params.spell.name} at {params.target}", then: [spell.countered] }
+    castAt: { text: "{agent} casts {params.spell.name} at {params.at}", then: [spell.countered] }
+    castWard: "{agent} casts {params.spell.name}"
+    castRebuke: { text: "{agent} rebukes {params.victim} with {params.spell.name}", then: [spell.countered] }
+    castRider: { text: "{agent} adds {params.spell.name} to the hit on {params.victim}", then: [spell.countered] }
+    counterspell: "{agent} counters {params.caster} with {params.spell.name}"
+    pickOption: "{agent} chooses {params.choice}"
+    metamagic: "{agent} shapes the spell: {params.option}"
+    empowerSpell: "{agent} empowers the spell, rerolling {params.count}"
+    include: "{agent} weighs sparing a creature: {params.take}"
+    aim: "{agent} puts {params.target} in the area"
+    stopAiming: "{agent} has chosen its targets"
+    rollSave: { text: "{agent} rolls the saving throw", then: [save.rolled] }
+    keepDamage: "{agent} keeps the damage as rolled"
+    keepDice: "{agent} keeps the dice"
+    keepRolled: "{agent} keeps the roll"
+    keepSummed: "{agent} keeps the total"
+    rerollDie: "{agent} rerolls die {params.die}"
+    rerollSummed: "{agent} rerolls die {params.die}"
+    savageReroll: "{agent} rerolls the damage, as a Savage Attacker"
+    finishOff: "{agent} finishes off a fallen foe"
+    holdCleave: "{agent} does not cleave"
+    alertKeep: "{agent} keeps its initiative"
+    actionSurge: "{agent} surges into another action"
+    bonusStrike: "{agent} strikes again as a bonus action"
+    fighterSecondWind: "{agent} takes a second wind"
+    rage: "{agent} rages"
+    recklessly: "{agent} attacks recklessly"
+    steadyAim: "{agent} takes steady aim"
+    cunningStrike: "{agent} strikes cunningly: {params.effect}"
+    flurryOfBlows: "{agent} unleashes a flurry of blows"
+    monkStun: "{agent} tries a stunning strike"
+    monkRedirect: "{agent} redirects the attack to {params.target}"
+    monkYes: "{agent} takes the option its training offers"
+    openHand: "{agent} uses open hand technique: {params.technique}"
+    repel: "{agent} pushes the target away"
+    sacredWeapon: "{agent} makes {params.weapon.name} sacred"
+    clericTurnUndead: "{agent} turns undead"
+    aidHeal: "{agent} aids {params.target} with healing"
+    aidHarm: "{agent} harms {params.target} with channeled power"
+    aidNoMore: "{agent} stops choosing"
+    landsAid: "{agent} aims the land's aid at {params.mark}"
+    inspireAlly: "{agent} inspires {params.target}"
+    useBardic: "{agent} adds Bardic Inspiration"
+    cuttingWords: "{agent} cuts with words"
+    innateSorcery: "{agent} wakes innate sorcery"
+    magicalCunning: "{agent} recovers pact magic"
+    rangerMoveMark: "{agent} moves the hunter's mark to {params.target}"
+  signal:
+    turn.start: "{args.actor}'s turn starts"
+    turn.end: "{args.actor}'s turn ends"
+    initiative.set: "initiative is set"
+    time.passed: "{args.seconds} seconds pass"
+    attack.hit: "hit{args.critical ? ', critical'}"
+    attack.miss: "miss"
+    attack.rolled: "{args.attacker} rolls against {args.target}{args.hit ? ': hit'}{args.critical ? ', critical'}"
+    blow.landed: "{args.attacker} deals {args.dealt} to {args.target}"
+    damage.landed: "{args.target} takes {args.amount} damage from {args.by}"
+    wound.taken: "{args.target} takes {args.amount} {args.damageType} damage"
+    wound.shrugged: "{args.target} shrugs off some or all of: {args.to}{args.immune ? ' (immune)'}"
+    hp.lose: "{args.target} loses {args.amount} hp"
+    hp.gain: "{args.target} gains {args.amount} hp"
+    hp.empty: "{args.target} drops"
+    creature.died: "{args.creature} dies"
+    creature.entered: "{args.creature} leaves {args.from}"
+    condition.gained: "{args.target} is {args.condition}"
+    grapple.ended: "{args.source} lets go of {args.target}"
+    d20.rolled: "{args.roller} rolls {args.total} ({args.test})"
+    save.rolled: "{args.creature} {args.ability} save, DC {args.dc}{args.saved ? ': saved'}"
+    spell.cast: "{args.caster} is casting {args.spell.name}"
+    spell.countered: "countered"
+    spell.aimed: "{args.spell.name} works on {args.target}{args.hit ? ': takes hold'}"
+    spell.caught: "{args.target} is caught in {args.spell.name}"
+    spell.swept: "{args.spell.name} sweeps the ground at {args.aim}"
+    spell.rolled: "{args.spell.name} rolls its {args.damageType}{args.heals ? ' healing'} dice"
+    spell.hurt: "{args.caster}'s spell hurts {args.target}"
+    spell.lasting: "{args.caster}'s {args.spell.name} takes hold and lasts"
+    spell.ended: "{args.caster}'s {args.spell.name} ends"
+  set:
+    creature.hp: "{id} hp {was} → {value}"
+    creature.pos: "{id} to {value}"
+    creature.defeated: "{id} is defeated"
+  global:
+    round: "round {value}"
+  ground:
+    terrain: "{at} becomes {value}"

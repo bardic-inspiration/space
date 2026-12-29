@@ -3,9 +3,12 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import type { MatchRecord } from '../src/core.ts';
+import { compileInput, type Compiled } from '../src/engine/input.ts';
 import { MemoryFiles } from '../src/project/files.ts';
+import type { Project } from '../src/project/project.ts';
 
-export const CORE_ROOT = fileURLToPath(new URL('../node_modules/rpg-core/', import.meta.url));
+export const CORE_ROOT = fileURLToPath(new URL('../node_modules/@bardic-inspiration/core/', import.meta.url));
 export const EXAMPLES_ROOT = fileURLToPath(new URL('../examples/', import.meta.url));
 
 function walk(root: string, dir: string, into: Record<string, string>): void {
@@ -34,8 +37,33 @@ export function exampleFiles(): Record<string, string> {
 export const coreProject = () => new MemoryFiles(coreFiles());
 export const exampleProject = () => new MemoryFiles(exampleFiles());
 
-export const recordedMatches = (): { ruleset: string; scenario: string; seed: string; logHash: string; version: string }[] =>
-  readFileSync(`${CORE_ROOT}data/matches.jsonl`, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+/** A variant of a project, compiled. One that is not sound throws. */
+export const compiledOf = (project: Project, ruleset: string, variant: string): Compiled => compileInput(project.resolve(ruleset, variant)!.input);
+
+export type RecordedMatch = Pick<MatchRecord, 'ruleset' | 'scenario' | 'seed' | 'logHash' | 'version'>;
+
+/** Every match core recorded: seeds 1 to 40 of each scenario it ships. */
+export const recordedMatches = (): RecordedMatch[] =>
+  readdirSync(`${CORE_ROOT}data/matches`).filter((name) => name.endsWith('.jsonl')).sort()
+    .flatMap((name) => readFileSync(`${CORE_ROOT}data/matches/${name}`, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as RecordedMatch));
+
+/**
+ * The recorded matches the gate replays: all but D&D's, whose 280 take nine
+ * minutes, and of those the first three seeds of each scenario. `npm run
+ * parity` replays every one.
+ */
+export const sampledMatches = (): RecordedMatch[] =>
+  recordedMatches().filter((record) => record.ruleset !== 'dnd-5e-2024' || Number(record.seed) <= 3);
+
+/** Records by `<ruleset>/<scenario>`. */
+export function byScenario(records: RecordedMatch[]): [string, RecordedMatch[]][] {
+  const found = new Map<string, RecordedMatch[]>();
+  for (const record of records) {
+    const name = `${record.ruleset}/${record.scenario}`;
+    found.set(name, [...(found.get(name) ?? []), record]);
+  }
+  return [...found];
+}
 
 /** The bundled matches have no trajectory. Record one with the pinned engine on the yard map. */
 export function flightRules() {

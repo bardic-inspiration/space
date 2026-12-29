@@ -34,6 +34,7 @@ h2 { font-size: 17px; letter-spacing: -0.03em; margin: 0 0 12px; }
 h3 { font-size: 14px; margin: 16px 0 6px; }
 h4 { font-size: 11px; margin: 14px 0 5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; }
 .hint { color: var(--muted); font-weight: normal; font-size: 12px; letter-spacing: normal; }
+.hint a { color: inherit; }
 .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
 .gap { flex: 1; }
 ul.plain { list-style: none; margin: 0; padding: 0; }
@@ -48,6 +49,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; }
 .match-menu summary { gap: 9px; padding: 4px 8px; border-radius: 5px; font-size: 15px; }
 .match-menu summary strong { letter-spacing: -.025em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seed-number { font: 12px var(--mono); white-space: nowrap; color: var(--muted); margin-left: 5px; }
+.loading-rules { white-space: nowrap; }
 .popover { position: absolute; background: var(--panel); border-radius: 10px; border: 1px solid var(--line); padding: 20px; box-shadow: 0 12px 36px #1112; z-index: 8; max-height: calc(100dvh - 100px); overflow: auto; }
 .match-menu .popover { width: min(344px, calc(100vw - 28px)); margin-top: 12px; }
 .match-menu label { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; margin: 10px 0; color: var(--muted); }
@@ -122,6 +124,8 @@ hr { margin: 18px 0; border: 0; border-top: 1px solid var(--line); }
 .swatch.wide { width: 48px; }
 .look, .layers { position: relative; }
 .look select { position: absolute; inset: 0; width: 100%; opacity: 0; }
+.level { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 12px; white-space: nowrap; }
+.level .above { color: var(--muted); font-family: var(--mono); }
 .layers .popover { bottom: 40px; right: 0; min-width: 180px; }
 .tray { position: absolute; right: 6px; top: 6px; display: flex; flex-direction: column; gap: 3px; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; max-height: 60%; overflow: auto; }
 
@@ -281,6 +285,8 @@ progress { width: 160px; }
   .match-menu { margin-left: 8px; padding-left: 2px; }
   .match-menu summary { font-size: 14px; gap: 3px; }
   .match-menu .popover { left: 14px; }
+  /* No room for both, and the variant has just been picked. */
+  .match-menu summary strong:has(~ .loading-rules) { display: none; }
   .modes { grid-area: 2 / 1 / 3 / -1; justify-content: center; gap: 14px; }
   .modes button { height: 40px; font-size: 13px; }
   .top .actions { height: 50px; gap: 0; }
@@ -317,4 +323,63 @@ progress { width: 160px; }
   .board-tools { justify-content: center; }
   .mode-run:not(.presenting) .work[data-panel] { grid-template-columns: 52% 48%; grid-template-rows: 100%; }
   .mode-run .close-panel { top: 12px; }
+}
+
+/* A decision's options under their intents, and a score opened. */
+.options { max-height: min(380px, 50vh); }
+.option-filter { display: block; width: 100%; margin-bottom: 4px; }
+.group-head { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 12px; }
+.group-head i { color: var(--accent); font-weight: normal; }
+.option-row { display: flex; border-bottom: 1px solid var(--line); }
+.option-row .score { width: 52px; flex: none; border: 0; border-radius: 0; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.option-row .option { flex: 1; min-width: 0; flex-wrap: wrap; border-bottom: 0; overflow-wrap: anywhere; }
+.score-parts { padding: 4px 8px 6px 12px; border-bottom: 1px solid var(--line); font-size: 12px; overflow-x: auto; }
+.score-parts table { width: 100%; border-collapse: collapse; }
+.score-parts th, .score-parts td { text-align: right; padding: 1px 4px; font-weight: normal; }
+.score-parts th:first-child { text-align: left; }
+.score-parts thead th { color: var(--muted); }
+.score-parts .idle { color: var(--muted); }
+.amount { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+.amount input { width: 90px; }
+.refusal { color: var(--bad); font-size: 12px; }
+.ask input { flex: 1; min-width: 0; }
+
+/* Placing from content. */
+.content input { width: 100%; }
+.files button.group { padding: 2px 8px; color: var(--muted); font-size: 11px; text-transform: uppercase; background: var(--band); }
+.files button.on { font-weight: 600; }
+ul.entities { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.cell-value, .field-value { display: flex; gap: 4px; min-width: 0; }
+.cell-value input { width: 56px; }
+.field-value > input, .field-value > select { flex: 1; min-width: 0; }
+.content summary::before { content: '▸ '; }
+.content[open] summary::before { content: '▾ '; }
+.content summary { padding: 4px 0; font-weight: 600; }
+ul.entities button.on:hover:not(:disabled), .content button.on:hover:not(:disabled) { background: var(--ink); }
+.cell-value small { align-self: center; color: var(--muted); }
+
+/* Told, and the fields of an entity. */
+button.told-rows { float: right; font-size: 11px; text-transform: none; letter-spacing: normal; }
+.entity .field-filter { flex: 1; min-width: 0; }
+.entity .derived > summary, .told summary { cursor: pointer; padding: 3px 0; }
+.told h5 { margin: 8px 0 2px; font-size: 12px; }
+.told .report { font-size: 12px; }
+.told .report.changed > summary { background: var(--mark); }
+.told .report table.fields { margin-left: 14px; width: calc(100% - 14px); }
+.entity .derived > summary::before, .told summary::before { content: '▸ '; color: var(--muted); }
+.entity .derived[open] > summary::before, .told details[open] > summary::before { content: '▾ '; }
+
+/* Seeing as one agent. */
+.view-as { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 12px; white-space: nowrap; }
+.view-as select { max-width: 160px; }
+.view-as .hint { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.log-row.beyond .sentence { color: var(--muted); }
+.log-row .unseen { margin-left: auto; flex: none; font-size: 11px; color: var(--muted); border: 1px dashed currentColor; border-radius: 4px; padding: 0 4px; }
+.log-row .unseen ~ :is(.of, .by) { margin-left: 4px; }
+.leak { font-size: 11px; color: #b56a14; white-space: nowrap; }
+.leak-key .swatch { background: #d9822b; }
+@container (max-width: 900px) {
+  /* The control takes a line of its own rather than widen the page. */
+  .board-tools .actions:has(.view-as) { flex-wrap: wrap; justify-content: center; }
+  .view-as { flex-basis: 100%; justify-content: center; min-width: 0; }
 }

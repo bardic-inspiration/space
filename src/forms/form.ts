@@ -36,11 +36,17 @@ export interface BoardKit {
   layerHidden(layer: string): boolean;
 }
 
+/** Where the line of sight under the pointer meets the plane at a height; with none, the board's ground. */
+export type Sight = (height: number | undefined) => BoardPoint;
+
 /** A form's drawing on one board. */
 export interface Drawn<Item> {
   update(items: Item[], options: { animate: boolean }): void;
-  /** What lies at a point of the board, if anything of this instrument does. */
-  pick(point: BoardPoint): Pick | null;
+  /**
+   * What lies at a point of the board, if anything of this instrument does.
+   * With `sight`, each thing is looked for on the plane at its own height.
+   */
+  pick(point: BoardPoint, sight?: Sight): Pick | null;
   dispose(): void;
 }
 
@@ -70,6 +76,8 @@ export interface Form<B extends Bound = Bound, Item extends ItemBase = ItemBase>
 export interface ContainerForm<B extends Bound = Bound, Item extends ItemBase = ItemBase> extends Form<B, Item> {
   role: 'container';
   locate(bound: B, map: SpaceMap, where: Where): BoardPoint | null;
+  /** The map it draws, when that isn't the scenario's own: a table adds places, or stands where there is no map. */
+  stage?(bound: B, map: SpaceMap | undefined): SpaceMap;
 }
 
 /** The fixed categorical palette, in the order values take colors from it. */

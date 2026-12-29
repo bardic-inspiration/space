@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { Board } from '../board/board.ts';
-import { surfaceColor, type BoundMap } from '../forms/map.ts';
+import { aboveOf } from '../board/level.ts';
+import { legendOf, surfaceColor, type BoundMap } from '../forms/map.ts';
 import { Icon } from './Icon.tsx';
 import type { State } from '../core.ts';
 import { AnalyzePanel, useHeat } from './AnalyzePanel.tsx';
@@ -10,6 +11,7 @@ import { BoardView, boardNamed, type Scene } from './BoardView.tsx';
 import { BuildPanel } from './BuildPanel.tsx';
 import { Inspector, LogPanel, Transport } from './RunPanel.tsx';
 import { studio, useStudio, type Mode } from './studio.ts';
+import { isLive } from '../present/view.ts';
 
 const MODES: Mode[] = ['run', 'build', 'analyze'];
 
@@ -29,6 +31,7 @@ function MatchMenu() {
   const seed = useStudio((state) => state.seed);
   const running = useStudio((state) => state.running);
   const hash = useStudio((state) => state.hash);
+  const loading = useStudio((state) => state.loading);
   useStudio((state) => state.revision);
   const [typed, setTyped] = useState(seed);
   useEffect(() => setTyped(seed), [seed]);
@@ -39,6 +42,7 @@ function MatchMenu() {
       <summary title="Match settings">
         <strong>{title}</strong><Icon name="down" size={15} />
         <span className="seed-number">Seed {seed}</span>
+        {loading && <span className="hint loading-rules" role="status">Loading the rules…</span>}
       </summary>
       <div className="popover">
         <h2>Match</h2>
@@ -65,7 +69,7 @@ function MatchMenu() {
           void studio.play(typed);
         }}>
           <label>Seed <input aria-label="Seed" value={typed} onChange={(event) => setTyped(event.target.value)} size={5} /></label>
-          <button type="submit" className="primary" disabled={!hash || running}>{running ? 'Playing…' : 'Play seed'}</button>
+          <button type="submit" className="primary" disabled={!hash || running || loading}>{running ? 'Playing…' : 'Play seed'}</button>
         </form>
         <hr />
         <h3>{project.name}{!project.files.saves && <span className="hint"> · Changes stay in this tab</span>}</h3>
@@ -73,6 +77,7 @@ function MatchMenu() {
           <button onClick={() => void studio.openFolder()} title="Open a project folder (desktop Chromium)"><Icon name="folder" size={15} /> Open folder</button>
           <button onClick={() => void studio.openExamples()}>Examples</button>
         </div>
+        <p className="hint"><a href="./NOTICE.md" target="_blank" rel="noreferrer">Notices for the bundled rulesets</a></p>
       </div>
     </details>
   );
@@ -118,21 +123,71 @@ function both(action: (board: Board) => void) {
   }
 }
 
+/** Whose knowledge Run shows. It changes no record, variant hash or replay position (INV-1). */
+function ViewAs() {
+  const viewAs = useStudio((state) => state.viewAs);
+  useStudio((state) => state.match);
+  useStudio((state) => state.branch);
+  useStudio((state) => state.focus);
+  const cursor = useStudio((state) => state.cursor);
+  const watched = studio.watched;
+  if (!watched) return null;
+  const truth = watched.cache.at(cursor);
+  const agents = Object.keys(truth.entities).filter((id) => isLive(watched.compiled.registry, truth, id));
+  const { agent, gone } = studio.viewer();
+  return (
+    <label className="view-as">View as
+      <select aria-label="View as" value={viewAs} onChange={(event) => studio.set({ viewAs: event.target.value })}>
+        <option value="all">Everything</option>
+        <option value="decider">The one deciding</option>
+        {agents.map((id) => <option key={id} value={id}>{studio.agentName(watched, id)}</option>)}
+        {viewAs !== 'all' && viewAs !== 'decider' && !agents.includes(viewAs) && <option value={viewAs}>{viewAs} (not live)</option>}
+      </select>
+      {viewAs === 'decider' && agent && <span className="hint">{studio.agentName(watched, agent)}</span>}
+      {gone && <span className="hint" role="status">{gone} is not live here: showing everything</span>}
+    </label>
+  );
+}
+
 function BoardTools() {
   const run = useStudio((state) => state.mode === 'run');
   const effects = useStudio((state) => state.replayEffects);
   const presentation = useStudio((state) => state.presentation);
   const hidden = useStudio((state) => state.hiddenLayers);
   const tilt = useStudio((state) => state.tilt);
+  const level = useStudio((state) => state.level);
   const hover = useStudio((state) => state.hover);
   const look = useStudio((state) => state.look);
   const layers = (presentation?.container?.bound as BoundMap | undefined)?.layers ?? [];
   const compiled = useStudio((state) => state.compiled);
   const frame = useMemo(() => presentation && compiled && presentation.frame(studio.startState(compiled)), [compiled, presentation]);
   const looks = studio.looks();
+  // The map the main board shows. Core hands back the same one until the ground changes.
+  const map = useStudio((state) => {
+    if (!state.presentation || !state.compiled) return undefined;
+    const { mode, focus, branch, match, preview, cursor } = state;
+    const watched = mode !== 'run' ? null : focus === 'branch' && branch ? branch : match;
+    if (watched) return watched.presentation.scenario.mapAt(watched.cache.at(cursor));
+    return (mode === 'build' && preview) || state.presentation.scenario.map;
+  });
+  // The state the main board shows, for counting the pieces above the level.
+  const shown = useStudio((state) => {
+    if (state.level === null || !state.compiled) return undefined;
+    const watched = state.mode !== 'run' ? null : state.focus === 'branch' && state.branch ? state.branch : state.match;
+    return watched ? studio.seen(watched, state.cursor) : studio.startState(state.compiled);
+  });
+  const above = useMemo(() => (presentation && shown && level !== null ? aboveOf(presentation.layout(shown, map), level) : 0), [presentation, shown, map, level]);
+  // Whether the board shows an agent something private that nothing hides.
+  const viewed = useStudio((state) => {
+    const watched = state.mode !== 'run' || state.viewAs === 'all' ? null : state.focus === 'branch' && state.branch ? state.branch : state.match;
+    return watched ? studio.seen(watched, state.cursor) : undefined;
+  });
+  const leaking = useMemo(() => !!presentation && !!viewed && presentation.layout(viewed).some(({ items }) => items.some((item) => 'leaked' in item)), [presentation, viewed]);
+  const legend = useMemo(() => (presentation?.container && map ? legendOf(presentation.container.bound as BoundMap, map) : []), [presentation, map]);
   return (
     <div className="board-tools">
       <div className="key">
+        {leaking && <span className="leak-key"><i className="swatch" />private, not hidden</span>}
         {presentation?.components.map(({ bound, name }) => {
           const by = bound.doc.color;
           if (!frame || !by || typeof by === 'string') return null;
@@ -141,11 +196,12 @@ function BoardTools() {
             .map((entity) => entity.fields[by.by]));
           return [...values].map((value) => <span key={name + String(value)}><i className="pip" style={{ background: frame.colorBy(by.by, value) }} />{String(value)}</span>);
         })}
-        {layers.filter((layer) => !hidden.includes(layer.name)).flatMap((layer) => [...layer.values].map(([value, style]) =>
-          <span key={layer.name + value}><i className={`swatch ${style.pattern ?? ''}`} style={{ backgroundColor: surfaceColor(style, 'var(--ink)') }} />{value}</span>))}
+        {legend.filter(({ layer }) => !hidden.includes(layer)).map(({ layer, value, look: style }) =>
+          <span key={layer + value} data-layer={layer}><i className={`swatch ${style.pattern ?? ''}`} style={{ backgroundColor: map?.levels === undefined ? surfaceColor(style, 'var(--ink)') : style.color }} />{value}</span>)}
       </div>
       <span className="hover">{hover}</span>
       <div className="actions">
+        {run && <ViewAs />}
         {(run || layers.length > 0) && <details className="layers">
           <summary title="Layers" aria-label="Layers"><Icon name="layers" /></summary>
           <div className="popover">
@@ -169,6 +225,15 @@ function BoardTools() {
             <option value="none">no presentation file</option>
           </select>
         </label>
+        {map?.levels !== undefined && (
+          <label className="level">Level
+            <select value={level ?? 'all'} onChange={(event) => studio.set({ level: event.target.value === 'all' ? null : Number(event.target.value) })}>
+              <option value="all">All</option>
+              {Array.from({ length: map.levels }, (_, z) => <option key={z} value={z}>{z}</option>)}
+            </select>
+            {level !== null && <span className="above">{above} above</span>}
+          </label>
+        )}
         <button aria-pressed={tilt} onClick={() => studio.set({ tilt: !tilt })} title="Tilt"><Icon name="tilt" /></button>
         <i className="divider" />
         <button onClick={() => both((board) => board.zoom(1.2))} title="Zoom out"><Icon name="minus" /></button>
@@ -183,7 +248,8 @@ function Issues() {
   const issues = useStudio((state) => state.issues);
   const error = useStudio((state) => state.error);
   const notice = useStudio((state) => state.notice);
-  if (issues.length === 0 && !error && !notice) return null;
+  const notes = useStudio((state) => state.notes);
+  if (issues.length === 0 && notes.length === 0 && !error && !notice) return null;
   return (
     <div className="issues">
       {notice && <div className="notice">{notice} <button onClick={() => studio.set({ notice: null })}>Dismiss</button></div>}
@@ -192,6 +258,11 @@ function Issues() {
       {issues.slice(0, 40).map((issue, index) => (
         <button key={index} className="issue bad" onClick={() => window.dispatchEvent(new CustomEvent('studio:goto', { detail: issue }))} title="Open in the editor">
           <code>{issue.file}{issue.line ? `:${issue.line}` : ''}</code> {issue.path && <i>{issue.path}</i>} {issue.message}
+        </button>
+      ))}
+      {notes.map((note) => (
+        <button key={`${note.file} ${note.path}`} className="issue" data-testid="look-note" onClick={() => window.dispatchEvent(new CustomEvent('studio:goto', { detail: note }))} title="Open in the editor">
+          Note: <code>{note.file}{note.line ? `:${note.line}` : ''}</code> <i>{note.path}</i> {note.message}
         </button>
       ))}
     </div>
@@ -205,6 +276,7 @@ function Boards() {
   const branch = useStudio((state) => state.branch);
   const focus = useStudio((state) => state.focus);
   const cursor = useStudio((state) => state.cursor);
+  useStudio((state) => state.viewAs);
   const animate = useStudio((state) => state.animate);
   const compiled = useStudio((state) => state.compiled);
   const presentation = useStudio((state) => state.presentation);
@@ -217,11 +289,11 @@ function Boards() {
   let captions: [string?, string?] = [];
   if (mode === 'run' && match) {
     const watched = focus === 'branch' && branch ? branch : match;
-    main = { presentation: watched.presentation, state: watched.cache.at(cursor), replay: { cache: watched.cache, cursor }, animate };
+    main = { presentation: watched.presentation, state: studio.seen(watched, cursor), replay: { cache: watched.cache, cursor }, animate };
     if (branch) {
       const other = watched === branch ? match : branch;
       const at = studio.partnerCursor();
-      partner = { presentation: other.presentation, state: other.cache.at(at), replay: { cache: other.cache, cursor: at } };
+      partner = { presentation: other.presentation, state: studio.seen(other, at), replay: { cache: other.cache, cursor: at } };
       captions = watched === branch ? ['Fork', 'Parent'] : ['Parent', 'Fork'];
     }
   } else if (mode === 'analyze' && heat.scenes[0]) {

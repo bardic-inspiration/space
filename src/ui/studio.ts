@@ -3,6 +3,7 @@
 // log, a cursor and a selection), and what Analyze and Build are working on.
 // Panels read it with `useStudio` and change it through its methods.
 
+import { isAbove } from '../board/level.ts';
 import { useSyncExternalStore } from 'react';
 import { parse } from 'yaml';
 import {
@@ -10,14 +11,18 @@ import {
 } from '../analyze/batches.ts';
 import { compileMetrics, type BatchRecord, type CompiledMetrics, type MetricsDoc } from '../analyze/metrics.ts';
 import type { BoardPointer, Mark } from '../board/board.ts';
-import { CORE_COMMIT, CompileError, apply, emptyState, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State } from '../core.ts';
+import { CORE_COMMIT, CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State } from '../core.ts';
 import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, type Run } from '../engine/client.ts';
-import { compileInput, variantHash, type Compiled } from '../engine/input.ts';
+import { CompiledCache, HELD } from '../engine/cache.ts';
+import { rulesHash, variantHash, type Compiled } from '../engine/input.ts';
 import type { DecisionInfo, ForkSteps } from '../engine/session.ts';
+import type { CallsAt, IntentAnswer } from '../engine/inspect.ts';
 import { StateCache, decisionsOf } from '../log/cursor.ts';
 import { buildTree, type LogTree } from '../log/tree.ts';
 import { bindPresentation, type Presentation } from '../present/presentation.ts';
-import { sentenceOf, titleOf } from '../present/sentences.ts';
+import { isAgent, isLive, viewFor } from '../present/view.ts';
+import { secretCards, unseenIn } from '../log/unseen.ts';
+import { sentenceOf, textOf, titleOf } from '../present/sentences.ts';
 import type { InlineNode, PresentationDoc } from '../present/types.ts';
 import { exampleFiles } from '../project/examples.ts';
 import { FolderFiles, type ProjectFiles } from '../project/files.ts';
@@ -42,8 +47,8 @@ export interface Watched {
   binds: Record<string, string>;
   /** The fork this log is, when it is one. */
   fork?: { id?: string; at: number; steps: ForkSteps; parent?: string | null };
-  /** Each row's sentence, made when first shown. */
-  sentences: Map<number, InlineNode[]>;
+  /** Each row's sentence, made when first shown: by `seq`, or `<agent>:<seq>` as one agent may read it. */
+  sentences: Map<number | string, InlineNode[]>;
   compiled: Compiled;
   presentation: Presentation;
 }
@@ -60,8 +65,12 @@ export interface StudioState {
   opening: boolean;
   error: string | null;
   notice: string | null;
+  /** What the look in use could not work out: shown with the errors, and not one of them. */
+  notes: FileIssue[];
   theme: 'light' | 'dark';
   mode: Mode;
+  /** Whether the log shows what agents are told. */
+  told: boolean;
   panel: 'log' | 'inspect' | null;
   ruleset: string;
   variant: string;
@@ -70,6 +79,10 @@ export interface StudioState {
   seed: string;
   resolved: Resolved | null;
   hash: string | null;
+  /** The hash of the rules `resolved` is compiled with. */
+  rules: string | null;
+  /** True while the page parses and compiles rules it doesn't hold. */
+  loading: boolean;
   /** The last good compile: it stays on the board while a variant has errors. */
   compiled: Compiled | null;
   presentation: Presentation | null;
@@ -88,13 +101,19 @@ export interface StudioState {
   /** True when the last cursor move was one event of playback: the board animates it. */
   animate: boolean;
   running: boolean;
-  selection: { entity?: string; cell?: { x: number; y: number } } | null;
+  selection: { entity?: string; cell?: Cell } | null;
   decision: { seq: number; info: DecisionInfo | null; error?: string } | null;
   overlay: HostCall[] | null;
+  /** Whose view Run shows: `all` for everything, `decider` for the one deciding, or an agent's id. */
+  viewAs: string;
   /** A fork being put together at the decision the cursor stands at. */
   draft: ForkSteps;
+  /** The decision whose options the tester asked to be shown in a view: `<logHash>:<seq>:<agent>`. */
+  optionsShown: string;
   refereeTool: { layer: string; value: unknown } | null;
   tilt: boolean;
+  /** The level the boards are cut at, on a map with levels; null for all of them. */
+  level: number | null;
   /** A map being edited, drawn in place of the compiled one: work in progress shows even when it fails a check. */
   preview: SpaceMap | null;
   marks: Mark[];
@@ -112,12 +131,65 @@ export interface StudioState {
 
 type Listener = () => void;
 
+/** Resolves once what the store says now is on the screen. A hidden page draws no frames. */
+const painted = () => new Promise<void>((resolve) => {
+  if (typeof document === 'undefined' || document.visibilityState === 'hidden') setTimeout(resolve);
+  else requestAnimationFrame(() => setTimeout(resolve));
+});
+
 const initial: StudioState = {
-  project: null, opening: true, error: null, notice: null, theme: 'light', mode: 'run', panel: null, ruleset: '', variant: '', look: 'default', seed: '1',
-  resolved: null, hash: null, compiled: null, presentation: null, issues: [], metrics: null, metricsHash: '',
-  match: null, branch: null, focus: 'match', cursor: 0, playing: false, speed: 8, animate: false, running: false, selection: null, decision: null, overlay: null,
-  draft: {}, refereeTool: null, tilt: false, preview: null, marks: [], hiddenLayers: [], replayEffects: true, hover: null,
-  batches: [], progress: null, selectedBatches: [], heat: null, revision: 0,
+  project: null,
+  opening: true,
+  error: null,
+  notice: null,
+  notes: [],
+  theme: 'light',
+  told: false,
+  mode: 'run',
+  panel: null,
+  ruleset: '',
+  variant: '',
+  look: 'default',
+  seed: '1',
+  resolved: null,
+  hash: null,
+  rules: null,
+  loading: false,
+  compiled: null,
+  presentation: null,
+  issues: [],
+  metrics: null,
+  metricsHash: '',
+  // Run
+  match: null,
+  branch: null,
+  focus: 'match',
+  cursor: 0,
+  playing: false,
+  speed: 8,
+  animate: false,
+  running: false,
+  selection: null,
+  decision: null,
+  overlay: null,
+  viewAs: 'all',
+  draft: {},
+  optionsShown: '',
+  refereeTool: null,
+  tilt: false,
+  level: null,
+  preview: null,
+  marks: [],
+  hiddenLayers: [],
+  replayEffects: true,
+  hover: null,
+  // Analyze
+  batches: [],
+  progress: null,
+  selectedBatches: [],
+  heat: null,
+  // Build
+  revision: 0,
 };
 
 export class Studio {
@@ -134,6 +206,8 @@ export class Studio {
   private flight: { hash: string } | null = null;
   /** A tool that takes the board's pointer: the map editor's brush, entity placement. */
   tool: ((event: BoardPointer) => boolean) | null = null;
+  /** What the page holds compiled, as each worker holds its own. */
+  private readonly cache = new CompiledCache(HELD);
   private readonly compiledByHash = new Map<string, { compiled: Compiled; presentation: Presentation; start: State }>();
   /** Undo and redo, per document. */
   private readonly history = new Map<string, { undo: (string | undefined)[]; redo: (string | undefined)[] }>();
@@ -146,7 +220,14 @@ export class Studio {
   set(patch: Partial<StudioState>): void {
     // A hidden referee tool must never intercept the board's next click.
     const closeTool = ('panel' in patch && patch.panel !== 'inspect') || ('mode' in patch && patch.mode !== 'run');
+    // The text under the pointer was read as one agent: another mustn't be left with it.
+    const read = this.state.hover !== null && ('viewAs' in patch || 'cursor' in patch) ? { as: this.viewer().agent } : null;
     this.state = { ...this.state, ...patch, ...(closeTool ? { refereeTool: null } : {}) };
+    if (read && this.viewer().agent !== read.as) this.state = { ...this.state, hover: null };
+    // Another scenario or map may have fewer levels than the one the level was chosen on.
+    const { level, compiled, preview, mode } = this.state;
+    const map = (mode === 'build' && preview) || compiled?.scenario.map;
+    if (level !== null && compiled && level >= (map?.levels ?? 0)) this.state = { ...this.state, level: null };
     for (const listener of this.listeners) listener();
   }
 
@@ -173,7 +254,7 @@ export class Studio {
       const ruleset = example?.ruleset ?? (project.rulesets().includes(this.state.ruleset) ? this.state.ruleset : project.rulesets()[0]);
       this.history.clear();
       this.set({
-        ...initial, theme: this.state.theme, mode: this.state.mode, project, opening: false, ruleset, variant: example?.variant ?? project.variants(ruleset)[0]?.id ?? '',
+        ...initial, theme: this.state.theme, told: this.state.told, mode: this.state.mode, project, opening: false, ruleset, variant: example?.variant ?? project.variants(ruleset)[0]?.id ?? '',
         notice: project.staleCore ? `This project was last used with core ${project.staleCore.slice(0, 7)}; this studio runs ${CORE_COMMIT.slice(0, 7)}. Its batches are stale.` : null,
       });
       await this.recompile(true);
@@ -183,7 +264,7 @@ export class Studio {
   }
 
   openExamples(): Promise<void> {
-    return this.open(exampleFiles(), { ruleset: 'dnd-5e-2024-slice', variant: 'citadel' });
+    return this.open(exampleFiles(), { ruleset: 'pathfinder-2e-slice', variant: 'citadel' });
   }
 
   /** Asks for a folder with the File System Access API (S4). */
@@ -209,8 +290,8 @@ export class Studio {
     this.pause();
     this.flight = null;
     this.set({
-      running: false, ruleset, variant: id, panel: null, hover: null, match: null, branch: null, focus: 'match', cursor: 0, selection: null, decision: null, overlay: null, draft: {}, refereeTool: null,
-      ...(ruleset === this.state.ruleset ? {} : { compiled: null, presentation: null, look: 'default', hiddenLayers: [], selectedBatches: [], heat: null }),
+      running: false, ruleset, variant: id, panel: null, hover: null, match: null, branch: null, focus: 'match', cursor: 0, selection: null, level: null, decision: null, overlay: null, draft: {}, refereeTool: null,
+      ...(ruleset === this.state.ruleset ? {} : { compiled: null, presentation: null, notes: [], look: 'default', hiddenLayers: [], selectedBatches: [], heat: null, viewAs: 'all' }),
     });
     return this.recompile(true);
   }
@@ -235,16 +316,29 @@ export class Studio {
     const { project, ruleset, variant } = this.state;
     if (!project) return;
     const turn = ++this.compiles;
+    // Parsing and compiling rules holds the page up, so it says so first.
+    let loading = !project.rulesRead(ruleset, variant);
+    if (loading) {
+      this.set({ loading });
+      await painted();
+      if (turn !== this.compiles) return;
+    }
     const resolved = project.resolve(ruleset, variant) ?? null;
-    if (!resolved) return this.set({ resolved: null, issues: [{ file: '', path: '', message: `there is no variant "${variant}"` }], revision: project.revision });
+    if (!resolved) return this.set({ loading: false, resolved: null, issues: [{ file: '', path: '', message: `there is no variant "${variant}"` }], revision: project.revision });
     const issues: FileIssue[] = [...resolved.issues];
     let compiled: Compiled | null = null;
     let hash: string | null = null;
+    let rules: string | null = null;
     if (issues.length === 0) {
-      hash = await variantHash(resolved.input);
+      [hash, rules] = await Promise.all([variantHash(resolved.input), rulesHash(resolved.input)]);
       if (turn !== this.compiles) return;
+      if (!loading && !this.cache.hasRules(rules)) {
+        this.set({ loading: loading = true });
+        await painted();
+        if (turn !== this.compiles) return;
+      }
       try {
-        compiled = compileInput(resolved.input);
+        compiled = this.cache.get({ hash, rules, input: resolved.input });
       } catch (error) {
         if (!(error instanceof CompileError)) throw error;
         issues.push(...project.locate(resolved, error.issues));
@@ -258,7 +352,7 @@ export class Studio {
     const metrics = good ? compileMetrics(good, metricsDoc.doc ?? null) : null;
     if (metrics) issues.push(...metrics.issues.map((issue) => project.place(metricsPath(ruleset), issue.path.split('.'), issue)));
     this.set({
-      resolved, hash: compiled ? hash : null, compiled: good, issues, metrics, metricsHash: digest, revision: project.revision,
+      loading: false, resolved, hash: compiled ? hash : null, rules: compiled ? rules : null, compiled: good, issues, metrics, metricsHash: digest, revision: project.revision,
       batches: listBatches(project, ruleset),
     });
     this.rebind();
@@ -289,18 +383,28 @@ export class Studio {
     const path = this.presentationPath();
     const file = look === 'none' ? { issues: [] as FileIssue[] } : project.studioDoc<PresentationDoc>('presentation', path);
     const presentation = bindPresentation(file.doc, compiled, file.doc ? look : 'default');
+    // What the start already shows of a board key that isn't listed; a later state says so when it gets there.
+    if (presentation.boards) presentation.layout(this.startState(compiled));
+    presentation.onIssue = (issue) => queueMicrotask(() => {
+      if (this.state.presentation === presentation) this.set({ issues: [...this.state.issues, project.place(path, issue.path.split('.'), issue)] });
+    });
+    presentation.onNote = (note) => queueMicrotask(() => {
+      if (this.state.presentation === presentation) this.set({ notes: [...this.state.notes, project.place(path, note.path.split('.'), note)] });
+    });
+    const notes = presentation.notes.map((note) => project.place(path, note.path.split('.'), note));
     const issues = [
       ...this.state.issues.filter((issue) => !issue.file.startsWith('studio/presentation/')), ...file.issues,
       ...presentation.issues.map((issue) => project.place(path, issue.path.split('.'), issue)),
     ];
     // A match of the variant as it now resolves is shown under the new binding; any other stays as it was played.
     const reopen = (watched: Watched | null) => (watched && watched.hash === this.state.hash ? this.watch(watched.log, watched.record, watched, compiled, presentation) : watched);
-    this.set({ presentation, issues, match: reopen(this.state.match), branch: reopen(this.state.branch) });
+    this.set({ presentation, issues, notes, match: reopen(this.state.match), branch: reopen(this.state.branch) });
   }
 
+  /** What the workers are asked to play. While rules load there is nothing: what is held is another variant's. */
   get run(): Run | null {
-    const { resolved, hash } = this.state;
-    return resolved && hash ? { hash, input: resolved.input } : null;
+    const { resolved, hash, rules, loading } = this.state;
+    return resolved && hash && rules && !loading ? { hash, rules, input: resolved.input } : null;
   }
 
   // ── Run ─────────────────────────────────────────────────────────────────
@@ -317,18 +421,78 @@ export class Studio {
     };
   }
 
-  /** A row's sentence, made once. */
-  sentence(watched: Watched, entry: GameEvent): InlineNode[] {
-    let nodes = watched.sentences.get(entry.seq);
+  /** A row's sentence, made once: as it is, or as `agent` may read it. */
+  sentence(watched: Watched, entry: GameEvent, agent?: string): InlineNode[] {
+    // Past the cursor, what reads as unknown goes by the cursor, so it isn't kept.
+    const secret = agent === undefined || entry.seq < this.state.cursor ? undefined : this.secretOf(watched, agent);
+    const key = agent === undefined ? entry.seq : `${agent}:${entry.seq}${secret?.size ? `@${this.state.cursor}` : ''}`;
+    let nodes = watched.sentences.get(key);
     if (!nodes) {
       try {
-        nodes = sentenceOf(entry, { registry: watched.compiled.registry, presentation: watched.presentation, tree: watched.tree, stateAt: (count) => watched.rows.at(count) });
+        nodes = sentenceOf(entry, {
+          registry: watched.compiled.registry, presentation: watched.presentation, tree: watched.tree, stateAt: (count) => watched.rows.at(count),
+          ...(agent === undefined ? {} : { unseen: (one: GameEvent) => this.unseen(watched, one, agent), secret }),
+        });
       } catch (error) {
         nodes = [`${entry.t} (${(error as Error).message})`];
       }
-      watched.sentences.set(entry.seq, nodes);
+      watched.sentences.set(key, nodes);
     }
     return nodes;
+  }
+
+  private secretOf(watched: Watched, agent: string): ReadonlySet<number> {
+    const truth = watched.cache.at(this.state.cursor);
+    return isLive(watched.compiled.registry, truth, agent) ? secretCards(watched.presentation, watched.compiled, watched.tree, this.state.cursor, (count) => watched.rows.at(count), agent) : new Set();
+  }
+
+  /** What of an entry `agent` doesn't know. */
+  unseen(watched: Watched, entry: GameEvent, agent: string) {
+    return unseenIn(watched.compiled, watched.tree, entry, (count) => watched.rows.at(count), agent);
+  }
+
+  // ── Seeing as one agent ─────────────────────────────────────────────────
+
+  /**
+   * Whose view the boards, the inspector and the log show: `agent`, or nobody's
+   * for everything. `gone` is the one asked for who isn't live at the cursor.
+   */
+  viewer(): { agent?: string; gone?: string } {
+    const { viewAs, mode, cursor } = this.state;
+    const watched = this.watched;
+    if (mode !== 'run' || viewAs === 'all' || !watched) return {};
+    let wanted = viewAs;
+    if (viewAs === 'decider') {
+      // The one whose decision is at the cursor or next after it; past the last, whoever made that.
+      const seq = watched.decisions.find((held) => held >= cursor) ?? watched.decisions.at(-1);
+      if (seq === undefined) return {};
+      wanted = (watched.log[seq] as Extract<GameEvent, { t: 'intent' }>).agent;
+    }
+    return isLive(watched.compiled.registry, watched.cache.at(cursor), wanted) ? { agent: wanted } : { gone: wanted };
+  }
+
+  /** The state of a watched match at a cursor as it is drawn: the one source for all that shows it. */
+  seen(watched: Watched, cursor: number): State {
+    const truth = watched.cache.at(cursor);
+    const { agent } = this.viewer();
+    return agent !== undefined && isLive(watched.compiled.registry, truth, agent) ? viewFor(watched.compiled, truth, agent) : truth;
+  }
+
+  /** An agent's label as its token has it, and its seat; its id too where another agent has both the same. */
+  agentName(watched: Watched, id: string, cursor = this.state.cursor): string {
+    const state = watched.cache.at(cursor);
+    const { registry } = watched.compiled;
+    if (!state.entities[id]) return id;
+    const named = (one: string) => {
+      const label = textOf([watched.presentation.inlineEntity(one, state)]);
+      const seat = String(state.entities[one].fields[registry.kinds.get(state.entities[one].kind)!.agent!.seat]);
+      return label === seat ? { label, seat: undefined } : { label, seat };
+    };
+    const { label, seat } = named(id);
+    // Over the dead as well, so that a name stands when one of its namesakes dies.
+    const shared = Object.keys(state.entities).some((other) => other !== id && isAgent(registry, state, other) && named(other).label === label && named(other).seat === seat);
+    const marks = [seat, shared ? id : undefined].filter((mark) => mark !== undefined);
+    return marks.length > 0 ? `${label} (${marks.join(', ')})` : label;
   }
 
   /** Plays the seed to its end in the session worker (S5), then stands at the start of play. */
@@ -457,9 +621,55 @@ export class Studio {
     }, 60);
   }
 
-  selectEntity(entity: string | undefined, cell?: { x: number; y: number }): void {
+  // ── A decision, asked about ─────────────────────────────────────────────
+
+  /** The latest drawing asked for: an earlier answer that comes after it is dropped. */
+  private drawing = 0;
+
+  /** The decision in hand and what the session worker is asked about it with; null when there is none to ask about. */
+  private inHand() {
+    const { decision } = this.state;
+    const watched = this.watched;
+    const run = this.run;
+    if (!decision?.info || !watched || !run || run.hash !== watched.hash) return null;
+    return { info: decision.info, args: [run, watched.log, watched.record.logHash, decision.seq] as const };
+  }
+
+  /** One intent of the decision in hand: null when it isn't offered, undefined when the decision is gone meanwhile. */
+  async explain(intent: string): Promise<IntentAnswer | null | undefined> {
+    const held = this.inHand();
+    if (!held) return undefined;
+    const answer = await this.sessionClient.explain(...held.args, intent);
+    return this.state.decision?.info === held.info ? answer : undefined;
+  }
+
+  /** Draws the host calls behind one domain, candidate or gate on the board. */
+  async drawCalls(intent: string, at: CallsAt): Promise<void> {
+    const held = this.inHand();
+    if (!held) return;
+    const turn = ++this.drawing;
+    const calls = await this.sessionClient.calls(...held.args, intent, at);
+    if (turn === this.drawing && this.state.decision?.info === held.info) this.set({ overlay: calls });
+  }
+
+  clearOverlay(): void {
+    this.drawing += 1;
+    this.set({ overlay: null });
+  }
+
+  selectEntity(entity: string | undefined, cell?: Cell): void {
     const selection = entity || cell ? { entity, cell } : null;
-    this.set({ selection, ...(selection && this.state.mode === 'run' ? { panel: 'inspect' } : {}) });
+    this.set({ ...(entity && this.cutAway(entity) ? { level: null } : {}), selection, ...(selection && this.state.mode === 'run' ? { panel: 'inspect' } : {}) });
+  }
+
+  /** Whether an entity stands above the level the boards are cut at, as the state on show has it. */
+  private cutAway(entity: string): boolean {
+    const { level, mode, compiled, presentation, cursor } = this.state;
+    if (level === null) return false;
+    const watched = mode === 'run' ? this.watched : null;
+    const shown = watched?.presentation ?? presentation;
+    const state = watched ? this.seen(watched, cursor) : compiled && this.startState(compiled);
+    return !!shown && !!state && shown.layout(state).some(({ items }) => items.some((item) => item.entity === entity && isAbove(item.point?.h, level)));
   }
 
   // ── Forks (spec 9.1) ────────────────────────────────────────────────────
@@ -469,12 +679,13 @@ export class Studio {
   }
 
   /** A referee's ground change at the decision the cursor stands at, added to the fork being put together. */
-  paintGround(cell: { x: number; y: number }): void {
+  paintGround(cell: Cell): void {
     const tool = this.state.refereeTool;
     const seat = this.refereeSeat();
     if (!tool || !seat) return;
+    const at = cell.z === undefined ? [cell.x, cell.y] : [cell.x, cell.y, cell.z];
     const changes = [...(this.state.draft.author?.changes ?? []).filter((change) => !('ground' in change && change.ground.layer === tool.layer
-      && JSON.stringify(change.ground.at) === JSON.stringify([cell.x, cell.y]))), { ground: { at: [cell.x, cell.y] as [number, number], layer: tool.layer, value: tool.value } }];
+      && JSON.stringify(change.ground.at) === JSON.stringify(at))), { ground: { at, layer: tool.layer, value: tool.value } }];
     this.set({ draft: { ...this.state.draft, author: { seat, changes } } });
   }
 
@@ -563,9 +774,16 @@ export class Studio {
     this.atCursor();
   }
 
-  /** The state a scenario starts in: its setup, before anything is played. */
+  private readonly starts = new WeakMap<Compiled, State>();
+
+  /**
+   * The state a scenario starts in: its setup, before anything is played. One
+   * object for each compiled variant, so a component that selects it settles.
+   */
   startState(compiled: Compiled): State {
-    return compiled.scenario.setup.reduce<State>((state, event) => apply(state, event), emptyState());
+    let start = this.starts.get(compiled);
+    if (!start) this.starts.set(compiled, start = compiled.scenario.setup.reduce<State>((state, event) => apply(state, event), emptyState()));
+    return start;
   }
 
   /** Another variant of the ruleset, compiled on the page to draw its map: a batch's heatmap lies over its own variant's map. */
@@ -573,10 +791,11 @@ export class Studio {
     const { project, ruleset, look } = this.state;
     const resolved = project?.resolve(ruleset, variant);
     if (!project || !resolved || resolved.issues.length > 0) return null;
-    const key = `${await variantHash(resolved.input)}|${look}|${project.revision}`;
+    const [hash, rules] = await Promise.all([variantHash(resolved.input), rulesHash(resolved.input)]);
+    const key = `${hash}|${look}|${project.revision}`;
     if (!this.compiledByHash.has(key)) {
       try {
-        const compiled = compileInput(resolved.input);
+        const compiled = this.cache.get({ hash, rules, input: resolved.input });
         const file = look === 'none' ? undefined : project.studioDoc<PresentationDoc>('presentation', this.presentationPath()).doc;
         if (this.compiledByHash.size > 6) this.compiledByHash.clear();
         this.compiledByHash.set(key, { compiled, presentation: bindPresentation(file, compiled, look), start: this.startState(compiled) });

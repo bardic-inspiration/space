@@ -1,14 +1,18 @@
-import { readFileSync } from 'node:fs';
+import { copyFileSync, readFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import type { TestProjectInlineConfiguration } from 'vitest/config';
 
-// The core commit the studio is built against: the pin in package.json (S3).
-const pin = (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { dependencies: Record<string, string> })
-  .dependencies['rpg-core'];
-export const CORE_COMMIT = pin.slice(pin.indexOf('#') + 1);
+const CORE = fileURLToPath(new URL('./node_modules/@bardic-inspiration/core', import.meta.url));
 
-// Core's schema checker builds validators with `new Function`, so the page and its workers allow `unsafe-eval`.
+// The core commit the studio is built against: the one in the dependency's URL (S3).
+const pin = (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { dependencies: Record<string, string> })
+  .dependencies['@bardic-inspiration/core'];
+export const CORE_COMMIT = pin.slice(pin.lastIndexOf('/') + 1);
+
+// Ajv checks the studio's own documents with validators it builds by `new Function`, so the policy allows `unsafe-eval`.
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:";
 const csp: Plugin = {
   name: 'studio-csp',
@@ -16,22 +20,39 @@ const csp: Plugin = {
   transformIndexHtml: (html) => html.replace('<head>', `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`),
 };
 
-// Core ships TypeScript with no build, so it is transformed with the studio's own sources.
-const project = (name: string, include: string[], testTimeout: number, hookTimeout?: number): TestProjectInlineConfiguration => ({
+// The licenses of the bundled rulesets ask for their notices wherever the material goes, and the built site carries it.
+const notices: Plugin = {
+  name: 'studio-notices',
+  configureServer: (server) => void server.middlewares.use('/NOTICE.md', (_request, response) => {
+    response.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    response.end(readFileSync(`${CORE}/NOTICE.md`));
+  }),
+  writeBundle: ({ dir }) => copyFileSync(`${CORE}/NOTICE.md`, `${dir}/NOTICE.md`),
+};
+
+// Core is imported as its TypeScript source, so it is transformed with the studio's own.
+const project = (name: string, include: string[], testTimeout: number, over: TestProjectInlineConfiguration['test'] = {}): TestProjectInlineConfiguration => ({
   extends: true,
-  test: { name, include, testTimeout, ...(hookTimeout && { hookTimeout }), server: { deps: { inline: ['rpg-core'] } } },
+  test: { name, include, testTimeout, ...over, server: { deps: { inline: [/@bardic-inspiration\/core/] } } },
 });
+
+// `npm run parity`: one file, run once per core, each run taking its share of the recorded seeds.
+const SHARES = availableParallelism();
+const parity = Array.from({ length: SHARES }, (_, share) =>
+  project(`parity-${share + 1}`, ['tests/parity/*.test.ts'], 1200000, { env: { PARITY_SHARE: String(share), PARITY_SHARES: String(SHARES) } }));
 
 export default defineConfig({
   base: './',
-  plugins: [react(), csp],
+  plugins: [react(), csp, notices],
+  resolve: { alias: { core: CORE } },
   define: { __CORE_COMMIT__: JSON.stringify(CORE_COMMIT) },
   worker: { format: 'es' },
   build: { target: 'es2022', chunkSizeWarningLimit: 4000 },
   test: {
     projects: [
       project('unit', ['tests/*.test.ts'], 120000),
-      project('browser', ['tests/browser/*.test.ts'], 240000, 120000),
+      project('browser', ['tests/browser/*.test.ts'], 240000, { hookTimeout: 120000, fileParallelism: false }),
+      ...parity,
     ],
   },
 });

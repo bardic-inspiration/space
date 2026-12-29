@@ -1,0 +1,87 @@
+# The roadside ambush fought in the Citadel: the same fighter and cleric in
+# the west court, and the same three goblin warriors down the passage. Core's
+# rulesets/pathfinder-2e-slice/ORC-NOTICE.md says what license this is under.
+format: 4
+scenario: { id: citadel, title: The Citadel }
+ruleset: { id: pathfinder-2e-slice, version: 0.2.0 }
+
+seats:
+  heroes: { behavior: vanguard }
+  goblins: { behavior: skirmisher }
+
+map: citadel
+
+entities:
+  - id: fighter
+    kind: creature
+    fields:
+      { name: Fighter, seat: heroes, side: heroes, hpFull: 20, ac: 18, speed: 25, pos: [5, 6], str: 4, hero: true,
+        freeHand: false, reactiveStrike: true, shieldBonus: 2, shieldHardness: 5,
+        base: { perception: 5, fortitude: 7, reflex: 6, will: 3, athletics: 7, intimidation: 3, melee: 9, ranged: 6, spell: 0 } }
+  - id: cleric
+    kind: creature
+    fields:
+      { name: Cleric, seat: heroes, side: heroes, hpFull: 18, ac: 14, speed: 25, pos: [3, 7], str: 0, hero: true,
+        slots: 2, font: 4,
+        base: { perception: 7, fortitude: 5, reflex: 4, will: 9, athletics: 0, intimidation: 1, melee: 3, ranged: 4, spell: 7 } }
+  - id: longsword
+    kind: weapon
+    fields: { name: Longsword, die: 8, damageType: slashing }
+  - id: mace
+    kind: weapon
+    fields: { name: Mace, die: 6, damageType: bludgeoning }
+  - id: dogslicer
+    kind: weapon
+    fields: { name: Dogslicer, die: 6, damageType: slashing, traits: [agile, backstabber] }
+  - id: shortbow
+    kind: weapon
+    fields: { name: Shortbow, die: 6, damageType: piercing, ranged: true, range: 60, deadly: 10 }
+  - id: electricArc
+    kind: spell
+    fields: { name: Electric Arc, form: basic, range: 30, save: reflex, dice: 2, die: 4, damageType: electricity, aims: 2 }
+  - id: fear
+    kind: spell
+    fields: { name: Fear, form: fear, cost: slot, range: 30, save: will }
+  - id: healSpell
+    kind: spell
+    fields: { name: Heal, form: heal, cost: font, range: 30, dice: 1, die: 8, damageType: vitality }
+  - id: goblin1
+    kind: creature
+    fields:
+      { name: Goblin Warrior, seat: goblins, side: goblins, hpFull: 6, ac: 16, speed: 25, pos: [17, 6], str: 0,
+        base: { perception: 2, fortitude: 5, reflex: 7, will: 3, athletics: 2, intimidation: 1, melee: 7, ranged: 7, spell: 0 } }
+  - id: goblin2
+    kind: creature
+    fields:
+      { name: Goblin Warrior, seat: goblins, side: goblins, hpFull: 6, ac: 16, speed: 25, pos: [19, 7], str: 0,
+        base: { perception: 2, fortitude: 5, reflex: 7, will: 3, athletics: 2, intimidation: 1, melee: 7, ranged: 7, spell: 0 } }
+  - id: goblin3
+    kind: creature
+    fields:
+      { name: Goblin Warrior, seat: goblins, side: goblins, hpFull: 6, ac: 16, speed: 25, pos: [20, 6], str: 0,
+        base: { perception: 2, fortitude: 5, reflex: 7, will: 3, athletics: 2, intimidation: 1, melee: 7, ranged: 7, spell: 0 } }
+
+links:
+  - { rel: wields, from: fighter, to: longsword }
+  - { rel: wields, from: cleric, to: mace }
+  - { rel: knows, from: cleric, to: electricArc }
+  - { rel: knows, from: cleric, to: fear }
+  - { rel: knows, from: cleric, to: healSpell }
+  - { rel: wields, from: goblin1, to: dogslicer }
+  - { rel: wields, from: goblin1, to: shortbow }
+  - { rel: wields, from: goblin2, to: dogslicer }
+  - { rel: wields, from: goblin2, to: shortbow }
+  - { rel: wields, from: goblin3, to: dogslicer }
+  - { rel: wields, from: goblin3, to: shortbow }
+
+end:
+  - when: "!all.creature.exists(c, c.able)"
+    outcome: { result: "'draw'", rounds: game.round }
+  - when: "!all.creature.exists(c, c.able && all.creature.exists(d, d.able && d.side != c.side))"
+    outcome:
+      result: "'win'"
+      winner: "all.creature.filter(c, c.able).map(c, c.side).first()"
+      rounds: game.round
+  - at: round
+    when: "game.round > 30"
+    outcome: { result: "'draw'" }

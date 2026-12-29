@@ -33,19 +33,6 @@ jobs:
           node-version: 22
           cache: npm
 
-      # Core is a git dependency pinned to a commit, and the lockfile names it over ssh. A private
-      # core needs a token with read access to it, as the secret CORE_READ_TOKEN.
-      - name: Fetch core over https
-        if: needs.classify.outputs.docs-only != 'true'
-        env:
-          CORE_READ_TOKEN: ${{ secrets.CORE_READ_TOKEN }}
-        run: |
-          if [ -n "$CORE_READ_TOKEN" ]; then
-            git config --global url."https://x-access-token:${CORE_READ_TOKEN}@github.com/".insteadOf "ssh://git@github.com/"
-          else
-            git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
-          fi
-
       - name: Install
         if: needs.classify.outputs.docs-only != 'true'
         run: npm ci

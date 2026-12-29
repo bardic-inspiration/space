@@ -1,0 +1,143 @@
+# The board
+
+How a map with levels is drawn, how pieces stand on it, how a map is drawn more than once, and how card tables and piece games are laid out. The rest of the board is in [`studio.md`](studio.md#board-view).
+
+## Maps with levels
+
+A map whose ruleset is vertical is drawn as ground that rises and falls. One level is one cell high, and heights count up from the bottom of level 0.
+
+**Ground.** The cells that block movement are solid. Each column is drawn to the top of its highest solid cell. The highest ground is the lightest, in both themes. An ink edge marks where a column drops to a neighbor, and is wider for a longer drop. A gap under a solid cell, as under a bridge, shows when the board is tilted.
+
+**Pieces** stand with their base at their level.
+
+- One above the top of its column has a badge, such as `↑2`, for how many levels up it is, and a stem down to the ground.
+- One under something solid, or under a larger piece, is outlined through it. So is any part of a piece that the ground hides when the board is tilted.
+- Pieces that share a cell fan out in it. On different levels of a column they stay full size and are moved apart, the higher over the lower.
+- A smaller piece on the cells of a larger one lies on top of it.
+
+**Layers.** A value is drawn on the floor of its cell, and further values of that cell inside the first. A value that goes on up a column, as fog does, is drawn once, on its lowest floor. A solid cell takes a color only where the look gives its value one, mixed with the shade of its height. `raise` and `checker` are for flat maps, and do nothing here.
+
+## At their height
+
+The selection ring, map marks, replay effects, the debug overlay's host calls and the chips and cards placed on a cell are drawn at their cell's height. The ring round a selected token is as wide as the cells the token covers. A line joins two heights. A circle or a cone lies on its center's level. A heatmap lies on the top of each column. A point with no height of its own is taken to lie at the height most columns have.
+
+## Looking into a map
+
+The board's tools have **Level** on a map with levels: All, or one of them. Choosing one cuts the map there. What is above is left out, and solid cells at that level are drawn as cut, in ink. Pieces above are counted beside the control, such as "2 above". An effect or an overlay line that reaches above the level is left out whole.
+
+Following a match doesn't change the level. Selecting an entity that stands above it, from the log for instance, sets it back to All. So does opening another variant, and so does changing the variant's scenario or map to one that doesn't have the level. A second board whose map lacks it, such as another variant's heatmap, is drawn whole. It is a view control: it changes no record, variant hash or replay position (INV-1).
+
+**Picking.** A click takes the nearest piece under the pointer, at its height, tilted or not. Otherwise it takes a cell: the cell of the level chosen, or, with All, the cell that rests on the top of the column the line of sight meets. A referee paints the cell a click picks.
+
+## Which layers and values are shown
+
+Where a ruleset says which of its map layers are public, the map draws those, and a private one only if the look names it under `layers`. D&D has 28 layers, and 12 are public. A ruleset that marks none has all of them drawn.
+
+The legend lists the values on the map at the cursor.
+
+## Size and color of a piece
+
+A token takes `size`, an expression for how many cells it covers on a side, 1 when absent. Its `at` is then its lowest corner, and a click on any of its cells picks it.
+
+```yaml
+instruments:
+  creature: { form: token, of: creature, at: self.pos, size: self.squares }
+```
+
+With no look, a token takes the color of its kind's one field of type `seat`, whatever the field is called. Where a look colors only some values of a field, the others take colors from the palette that it has not used.
+
+## Boards side by side
+
+A presentation file's `boards` draws the map once for each entry, side by side, with its title above. Battleship has two seas, since both fleets are placed on the same squares:
+
+```yaml
+boards: { red: Red's sea, blue: Blue's sea }
+instruments:
+  sea: { form: map }
+  fleet: { form: area, of: ship, cells: self.cells, board: self.owner, color: { by: owner }, dim: self.sunk }
+  shots:
+    form: mark
+    report: shot
+    at: at
+    board: "agent.seat == 'red' ? 'blue' : 'red'"
+    glyph: { by: hit, values: { "true": cross, "false": dot } }
+```
+
+`board` on an instrument is an expression that gives a key of `boards`. Without it, the instrument is on every board. What has a key that isn't listed is not drawn, and the key is an issue once, when a state first gives it.
+
+A cell picked on any board is the same cell of the map, and a selected cell shows on all of them. A selected entity shows where it lies. Heatmaps and effects are drawn on the first board, unless their entity is on another. So is the debug overlay, whose entity is the one that decides.
+
+A fork beside its parent is two boards of the page, each with all of these.
+
+## What can't be worked out
+
+A look's expression is checked against the ruleset when the look is read, and one that names what isn't there is an issue. It can still fail on a particular state: before setup has written a global it reads, or on what one agent may know, where a field is hidden. Then its value is unknown and the rest of the board is drawn as usual.
+
+An expression that fails once setup has run is noted below the board, once, with its place in the file, the entry and core's reason. A note is not an error: the variant runs. It may be a mistake that compiles, such as `[self.pos][1]`, or a value that is missing on that state. A failure before setup has finished is not noted, since a global that setup writes isn't there yet.
+
+| Unknown | What is shown |
+|---|---|
+| A token's, chips' or cards' `at` | It has no place on the map, and goes to the Tray. |
+| `cells`, `board`, `cards` or `count` | That instrument draws nothing for that entity. An unknown count is not zero. |
+| `size`, `dim` | One cell; not faded. |
+| A card's `rank`, `suit` or `text` | `?` on the card. |
+| A tracked `value` or `max` | A dash; the value without a bar. |
+
+On what one agent may know ([seeing as one agent](inspecting.md#seeing-as-one-agent)), what an instrument reads and the agent can't see is drawn as unknown, which is not the same as a value that is missing:
+
+| Unseen | What is shown |
+|---|---|
+| `cards` or a cards' `count` | One card face down, with `?` on it. |
+| A chips' `count` | An empty outline with `?`. |
+| A field in a `label` or a place | `?`, so a place named by it isn't found. |
+| A tracked `value` or `max` | `?`. |
+| `at`, `cells`, `board`, `size`, `dim` | As in the table above. |
+
+An entity the agent can't see is not drawn at all. A view raises no note about a look.
+
+## Areas
+
+`area` covers the cells of a `list<cell>` with one outlined shape, in its `color` and faded when `dim`. A click on any of its cells selects the entity, which is then outlined.
+
+With no look, a kind with a `list<cell>` field and no `cell` field gets one. Of several such lists, it takes the one field with no default: a Battleship ship's `cells`, not its `hits`.
+
+## Marks
+
+`mark` draws a glyph for each report of one type that an agent holds, so that what is recorded only in what an agent was told can be seen. Rewinding takes marks away with the reports.
+
+- `report` names the report type, and `at` its field that is a cell.
+- `glyph` is `cross`, `dot` or `ring`, or one of them by the value of a field: `{ by, values }`. A report whose value has none is not drawn.
+- `board` and `color` see the agent told as `agent`. Without `color`, a mark is in the theme's ink.
+
+A click goes through a mark to what it lies on.
+
+## Tables
+
+`table` is the stage for a ruleset with no grid or no space, drawn as a map with no grid. Its places are a point, or a rectangle with `size`:
+
+```yaml
+instruments:
+  table:
+    form: table
+    size: [16, 10]
+    places: { chair0: { at: [3, 1.2] }, deck: { at: [4.3, 4.2], size: [1.4, 1.6], label: Deck } }
+```
+
+- Where the ruleset has a space, the table's places add to the map's. Where both name one, the map's position stands, and the table gives only its look. The table takes no `size`.
+- Where it has none, `size` is needed.
+- A table for a ruleset with a grid is an issue, and the map stands.
+- A place whose `label` is empty, on a map or a table, is somewhere to put things and is not drawn.
+
+## Cards face down
+
+A `cards` instrument with `count`, an int, in place of `cards`, and `back: true`, draws one card face down with the number on it: a pile whose cards are nobody's to see, such as gin rummy's stock.
+
+## Cards in sentences
+
+A template's last step `face` writes a card, or a list of them, as rank and suit: `{params.card.face}` is `Q♠`. A card is a number of core's deck, 0 to 51, with rank `card / 4 + 2` and suit `card % 4`. Any other number writes nothing.
+
+## Pieces and card games
+
+The icons include chess's `king`, `queen`, `rook`, `bishop`, `knight` and `pawn`, and `crown` for a draughts king.
+
+Chess, international draughts, spades, gin rummy and seven-card stud each ship a `default` look. Who is to act is a card beside them, except in draughts, whose state doesn't hold it. Hands a ruleset hides are shown and marked, as everything is.

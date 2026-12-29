@@ -38,12 +38,12 @@ type Locate = (id: string) => BoardPoint | null;
 
 function cell(value: Value): BoardPoint | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const { x, y } = value;
+  const { x, y, z } = value;
   return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y)
-    ? { x: x + 0.5, y: y + 0.5 } : null;
+    ? { x: x + 0.5, y: y + 0.5, ...(typeof z === 'number' ? { h: z } : {}) } : null;
 }
 
-/** Reduce a circle or sector to board vertices before projecting into the tilted view. */
+/** Reduce a circle or sector to board vertices before projecting into the tilted view. It lies on its center's level. */
 function region(center: BoardPoint, radius: number, toward: BoardPoint | null, angle: Value): BoardPoint[] {
   let start = 0;
   let arc = 2 * Math.PI;
@@ -57,7 +57,7 @@ function region(center: BoardPoint, radius: number, toward: BoardPoint | null, a
   }
   for (let i = 0; i <= 64; i++) {
     const a = start + arc * i / 64;
-    points.push({ x: center.x + radius * Math.cos(a), y: center.y + radius * Math.sin(a) });
+    points.push({ ...center, x: center.x + radius * Math.cos(a), y: center.y + radius * Math.sin(a) });
   }
   return points;
 }
@@ -110,12 +110,8 @@ export function effectsAt(look: Presentation, cache: StateCache, cursor: number,
   const event = log[cursor - 1];
   if (!event || event.seq <= look.scenario.setup.length) return [];
   if (event.t === 'signal') return geometry(event.args, locate, look.effects.get(event.name));
-  if (event.t === 'intent') {
-    const { params } = event;
-    const actor = params.target && look.registry.intents.get(event.intent)?.params.find(({ type, name }) =>
-      type.k === 'ref' && type.kind === name && name !== 'target');
-    return geometry(actor ? { actor: params[actor.name], ...params } : params, locate);
-  }
+  // What an intent does is done by the agent that decided it, unless its params name another source.
+  if (event.t === 'intent') return geometry({ actor: event.agent, ...event.params }, locate);
   if (event.t === 'ground') {
     const points = [cell(event.at)!];
     // Only gather writes already applied. A future write might be a different action.

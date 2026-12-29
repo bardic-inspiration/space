@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { reader } from '../present/reader.ts';
 import type { CheckContext, Frame, InlineNode, InstrumentDoc, ItemBase, Reader } from '../present/types.ts';
-import { checkCommon, colorOf, hiddenBinding, isDim, pointOf, subjects, type Common } from './component.ts';
+import { checkCommon, colorOf, hiddenBinding, isDim, leaked, pointOf, subjects, type Common } from './component.ts';
 import type { BoardKit, Drawn, Form, Subject } from './form.ts';
 
 export interface BoundChips extends Common {
@@ -20,6 +20,10 @@ export interface ChipsItem extends ItemBase {
   discs: number;
   color: string;
   hidden: boolean;
+  /** The agent the board is seen as can't see the count. */
+  unknown?: true;
+  /** Private, and hidden by nothing: shown to the agent, and marked. */
+  leaked?: true;
 }
 
 /** A stack is never drawn taller than this many discs. */
@@ -36,13 +40,24 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundChips 
   return count && { ...common, count: count.read, unit: doc.unit ?? 1, hidden: hiddenBinding(ctx, common.of, doc.count) };
 }
 
-const layout = (bound: BoundChips, frame: Frame): ChipsItem[] => subjects(bound, frame).map((id) => {
-  const count = Number(bound.count(frame.state, id) ?? 0);
-  return {
+const layout = (bound: BoundChips, frame: Frame): ChipsItem[] => subjects(bound, frame).flatMap((id): ChipsItem[] => {
+  const read = bound.count(frame.state, id);
+  const of = `${bound.name}${id === undefined ? '' : ` of ${id}`}`;
+  if (bound.count.hidden?.(frame.state, id)) {
+    return [{
+      key: `${bound.name}:${id ?? ''}`, instrument: bound.name, entity: id, point: pointOf(bound, frame, id),
+      label: `${of}: ?`, dim: isDim(bound, frame, id), count: 0, discs: 0, color: colorOf(bound, frame, id, '#c28a2c'), hidden: false, unknown: true as const,
+    }];
+  }
+  // A count that is unknown is not one of zero: nothing is drawn.
+  if (read === null) return [];
+  const count = Number(read);
+  const leak = leaked(bound, frame, bound.doc.count);
+  return [{
     key: `${bound.name}:${id ?? ''}`, instrument: bound.name, entity: id, point: pointOf(bound, frame, id),
-    label: `${bound.name}${id === undefined ? '' : ` of ${id}`}: ${count}`, dim: isDim(bound, frame, id),
+    label: `${of}: ${count}${leak ? ' (private, not hidden)' : ''}`, dim: isDim(bound, frame, id), ...(leak ? { leaked: true as const } : {}),
     count, discs: Math.min(MOST, Math.max(0, Math.ceil(count / bound.unit))), color: colorOf(bound, frame, id, '#c28a2c'), hidden: bound.hidden,
-  };
+  }];
 });
 
 const RADIUS = 0.3;
@@ -70,13 +85,13 @@ function mount(bound: BoundChips, kit: BoardKit): Drawn<ChipsItem> {
           const outline = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: theme.muted }));
           outline.geometry.setAttribute('position', new THREE.Float32BufferAttribute(ring, 3));
           group.add(stack, outline);
-          group.position.set(item.point.x, 0.02, item.point.y);
+          group.position.set(item.point.x, (item.point.h ?? 0) + 0.02, item.point.y);
           kit.group.add(group);
           entry = { group, stack, outline, look: '', discs: item.discs };
           held.set(item.key, entry);
         }
-        kit.glide(entry.group, { x: item.point.x, y: 0.02, z: item.point.y }, false);
-        const look = `${item.count}|${item.color}|${item.dim}|${theme.ink}|${theme.background}`;
+        kit.glide(entry.group, { x: item.point.x, y: (item.point.h ?? 0) + 0.02, z: item.point.y }, false);
+        const look = `${item.count}|${item.unknown}|${item.leaked}|${item.color}|${item.dim}|${theme.ink}|${theme.background}`;
         if (entry.look !== look) {
           const color = new THREE.Color(item.dim ? theme.dim : item.color);
           const edge = color.clone().multiplyScalar(0.72);
@@ -89,7 +104,7 @@ function mount(bound: BoundChips, kit: BoardKit): Drawn<ChipsItem> {
           if (entry.stack.instanceColor) entry.stack.instanceColor.needsUpdate = true;
           entry.outline.visible = item.discs === 0;
           if (entry.label) entry.group.remove(entry.label);
-          entry.label = kit.label(`${item.hidden ? '◌ ' : ''}${item.count}`, { size: 0.26, color: item.dim ? theme.muted : theme.ink, plate: theme.background });
+          entry.label = kit.label(item.unknown ? '?' : `${item.leaked ? '◣ ' : item.hidden ? '◌ ' : ''}${item.count}`, { size: 0.26, color: item.dim ? theme.muted : theme.ink, plate: theme.background });
           entry.label.position.set(RADIUS + 0.34, 0.25, 0);
           entry.group.add(entry.label);
           // A stack that grows or shrinks while playing settles from where it was.
@@ -109,9 +124,13 @@ function mount(bound: BoundChips, kit: BoardKit): Drawn<ChipsItem> {
       }
       last = items;
     },
-    pick(point) {
-      const hit = last.find((item) => item.point && Math.hypot(item.point.x - point.x, item.point.y - point.y) <= RADIUS + 0.05);
-      return hit ? { instrument: bound.name, entity: hit.entity, label: hit.label } : null;
+    pick(ground, sight) {
+      const hit = last.find((item) => {
+        if (!item.point) return false;
+        const point = sight && item.point.h !== undefined ? sight(item.point.h) : ground;
+        return Math.hypot(item.point.x - point.x, item.point.y - point.y) <= RADIUS + 0.05;
+      });
+      return hit ? { instrument: bound.name, entity: hit.entity, label: hit.label, ...(hit.point!.h === undefined ? {} : { height: hit.point!.h }) } : null;
     },
     dispose() {
       for (const entry of held.values()) kit.group.remove(entry.group);

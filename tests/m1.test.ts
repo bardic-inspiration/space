@@ -2,10 +2,10 @@
 // tree, the cursor, and what the inspector is told about a decision.
 
 import { describe, expect, test } from 'vitest';
-import { hashLog, type GameEvent } from '../src/core.ts';
-import { compileInput, type Compiled } from '../src/engine/input.ts';
-import { decisionAt, play, type Played } from '../src/engine/session.ts';
-import { createStudioHost } from '../src/host/studioHost.ts';
+import { cellsOf } from '../src/board/overlay.ts';
+import { hashLog, sameCell, showType, type GameEvent } from '../src/core.ts';
+import type { Compiled } from '../src/engine/input.ts';
+import { choiceOf, decisionAt, explanationAt, play, type Played } from '../src/engine/session.ts';
 import { StateCache, decisionsOf } from '../src/log/cursor.ts';
 import { buildTree, flatten, type TreeNode } from '../src/log/tree.ts';
 import { bindPresentation, type Presentation } from '../src/present/presentation.ts';
@@ -15,10 +15,10 @@ import { Project } from '../src/project/project.ts';
 import { checkDoc } from '../src/project/schemas.ts';
 import type { CardsItem } from '../src/forms/cards.ts';
 import type { ChipsItem } from '../src/forms/chips.ts';
-import { exampleProject } from './helpers.ts';
+import { compiledOf, exampleProject } from './helpers.ts';
 
 const project = await Project.open(exampleProject());
-const compiledFor = (ruleset: string, variant: string): Compiled => compileInput(project.resolve(ruleset, variant)!.input);
+const compiledFor = (ruleset: string, variant: string): Compiled => compiledOf(project, ruleset, variant);
 const presentationDoc = (ruleset: string, id = 'default') => project.doc<PresentationDoc>(`studio/presentation/${ruleset}/${id}.yaml`);
 
 function opened(compiled: Compiled, presentation: Presentation, played: Played) {
@@ -33,7 +33,7 @@ function opened(compiled: Compiled, presentation: Presentation, played: Played) 
 
 describe('with no presentation file', () => {
   const all = project.rulesets().flatMap((ruleset) => project.variants(ruleset).filter((variant) => variant.base).map((variant) => [ruleset, variant.id] as const));
-  test('core ships six scenarios', () => expect(all).toHaveLength(6));
+  test('core ships eighteen scenarios', () => expect(all).toHaveLength(18));
 
   test.each(all)('%s %s opens and plays', (ruleset, variant) => {
     const compiled = compiledFor(ruleset, variant);
@@ -50,18 +50,23 @@ describe('with no presentation file', () => {
     expect(tree.roots.at(-1)!.kind).toBe('end');
     // A ruleset with a space has its map, and nothing says a number is a stack or a list a hand.
     expect(Boolean(presentation.container)).toBe(compiled.registry.hasSpace);
-    expect(presentation.components.every((instrument) => instrument.form.id === 'token')).toBe(true);
+    // A kind with a cell is a token; one that covers a list of cells and has no cell of its own is an area.
+    for (const { form, bound } of presentation.components) {
+      const fields = [...compiled.registry.kinds.get(bound.of!)!.fields.values()].map((field) => showType(field.type));
+      expect(form.id).toBe(fields.includes('cell') ? 'token' : 'area');
+      if (form.id === 'area') expect(fields).toContain('list<cell>');
+    }
   });
 
-  test('the junkyard gets a token for bots and piles, colored by seat where there is one', () => {
+  test('the junkyard gets a token for machines and piles, colored by seat where there is one', () => {
     const presentation = bindPresentation(undefined, compiledFor('junkyard', '@yard'));
-    expect(presentation.components.map((instrument) => instrument.name).sort()).toEqual(['bot', 'pile']);
-    expect(presentation.components.find((instrument) => instrument.name === 'bot')!.bound.doc.color).toEqual({ by: 'seat' });
+    expect(presentation.components.map((instrument) => instrument.name).sort()).toEqual(['machine', 'pile']);
+    expect(presentation.components.find((instrument) => instrument.name === 'machine')!.bound.doc.color).toEqual({ by: 'seat' });
   });
 });
 
 describe('the shipped presentation files', () => {
-  const shipped = [['dnd-5e-2024-slice', 'default', '@pack-ambush'], ['holdem', 'default', '@four-handed'], ['holdem', 'ledger', '@four-handed'], ['checkers', 'default', '@standard']] as const;
+  const shipped = [['dnd-5e-2024', 'default', '@pack-ambush'], ['pathfinder-2e-slice', 'default', 'citadel'], ['holdem', 'default', '@four-handed'], ['holdem', 'ledger', '@four-handed'], ['checkers', 'default', '@standard']] as const;
 
   test.each(shipped)('%s/%s is a valid file and binds with nothing refused', (ruleset, id, variant) => {
     const doc = presentationDoc(ruleset, id);
@@ -69,21 +74,21 @@ describe('the shipped presentation files', () => {
     expect(bindPresentation(doc, compiledFor(ruleset, variant), id).issues).toEqual([]);
   });
 
-  test('between them they use all four forms', () => {
+  test('between them they use all five forms', () => {
     const forms = new Set(shipped.flatMap(([ruleset, id, variant]) => {
       const presentation = bindPresentation(presentationDoc(ruleset, id), compiledFor(ruleset, variant));
       return [presentation.container!, ...presentation.components].map((instrument) => instrument.form.id);
     }));
-    expect([...forms].sort()).toEqual(['cards', 'chips', 'map', 'token']);
+    expect([...forms].sort()).toEqual(['area', 'cards', 'chips', 'map', 'token']);
   });
 
   test('a refused part is reported by path and falls back', () => {
-    const doc = structuredClone(presentationDoc('dnd-5e-2024-slice')!);
+    const doc = structuredClone(presentationDoc('dnd-5e-2024')!);
     doc.instruments!.creature.at = 'self.nowhere';
     doc.instruments!.bogus = { form: 'dice' };
     doc.instruments!.ground.layers!.lava = {};
     doc.sentences!.signal!['no.such'] = 'x';
-    const presentation = bindPresentation(doc, compiledFor('dnd-5e-2024-slice', '@pack-ambush'));
+    const presentation = bindPresentation(doc, compiledFor('dnd-5e-2024', '@pack-ambush'));
     const paths = presentation.issues.map((issue) => issue.path);
     expect(paths).toEqual(expect.arrayContaining(['instruments.creature.at', 'instruments.bogus.form', 'instruments.ground.layers.lava', 'sentences.signal.no.such']));
     expect(presentation.container).toBeDefined();
@@ -145,8 +150,8 @@ describe('hold \'em', () => {
 });
 
 describe('the pack ambush', () => {
-  const compiled = compiledFor('dnd-5e-2024-slice', '@pack-ambush');
-  const presentation = bindPresentation(presentationDoc('dnd-5e-2024-slice'), compiled);
+  const compiled = compiledFor('dnd-5e-2024', '@pack-ambush');
+  const presentation = bindPresentation(presentationDoc('dnd-5e-2024'), compiled);
   const played = play(compiled, 1);
 
   test('rock and Difficult Terrain are on the map, with their looks', () => {
@@ -158,24 +163,10 @@ describe('the pack ambush', () => {
     expect(layers[0].values.get('difficult')).toMatchObject({ pattern: 'hatch' });
   });
 
-  test('a closed corner removes a diagonal from `neighbors`, and a decision shows the call', () => {
-    const map = compiled.scenario.map!;
-    const host = createStudioHost(map);
-    const open = createStudioHost({ ...map, corners: 'open' });
-    const cut = map.blocksMove.flatMap((rock) => [{ x: rock.x - 1, y: rock.y }, { x: rock.x + 1, y: rock.y }])
-      .find((cell) => host.inBounds(cell) && host.neighbors(cell).length < open.neighbors(cell).length);
-    expect(cut).toBeDefined();
-    const seq = decisionsOf(played.log).find((at) => (played.log[at] as { intent: string }).intent === 'move')!;
-    const calls = decisionAt(compiled, played.log, seq, played.snapshots).explanation.intents.flatMap((intent) => [
-      ...intent.domains.flatMap((domain) => domain.calls), ...intent.candidates.flatMap((candidate) => candidate.gates.flatMap((gate) => gate.calls)),
-    ]);
-    expect(calls.some((call) => call.fn === 'neighbors')).toBe(true);
-  });
-
   test('an attack reads as its result, and tokens take their side\'s color', () => {
     const { sentence, cache } = opened(compiled, presentation, played);
     const attack = played.log.find((entry) => entry.t === 'intent' && entry.intent === 'attack')!;
-    expect(sentence(attack)).toMatch(/^\w+ → [\w ]+ → \w+: (hit(, critical)?|miss)$/);
+    expect(sentence(attack)).toMatch(/^\w+ → [\w ]+ → [\w-]+: (hit(, critical)?|miss)$/);
     const tokens = presentation.layout(cache.at(played.log.length)).find(({ instrument }) => instrument.name === 'creature')!.items as unknown as { color: string; entity: string; dim: boolean }[];
     expect(tokens.find((token) => token.entity === 'worg')!.color).toBe('#b5483a');
     expect(tokens.find((token) => token.entity === 'scout')!.color).toBe('#3a6fb5');
@@ -207,42 +198,92 @@ function* walk(nodes: TreeNode[]): Generator<TreeNode> {
   }
 }
 
-describe('the mage duel', () => {
-  const compiled = compiledFor('dnd-5e-2024-slice', '@mage-duel');
-  const games = Array.from({ length: 40 }, (_, index) => play(compiled, index + 1));
+describe('the Citadel', () => {
+  test('a closed corner removes a diagonal from the cells beside a creature, and a decision shows the call', () => {
+    const compiled = compiledFor('pathfinder-2e-slice', 'citadel');
+    const played = play(compiled, 1);
+    const map = compiled.scenario.map!;
+    // The fighter's first turn that starts against a wall.
+    const seq = decisionsOf(played.log).find((at) => at >= 183 && (played.log[at] as { intent: string }).intent === 'stride')!;
+    const calls = explanationAt(compiled, played.log, seq, played.snapshots).intents.flatMap((intent) => [
+      ...intent.domains.flatMap((domain) => domain.calls), ...intent.candidates.flatMap((candidate) => candidate.gates.flatMap((gate) => gate.calls)),
+    ]);
+    const cornered = calls.find((call) => call.fn === 'adjacent' && cellsOf(call, map).cut.length > 0)!;
+    expect(cornered).toBeDefined();
+    const { given, cut } = cellsOf(cornered, map);
+    expect(cut.every((cell) => !map.blocksMove.some((rock) => sameCell(rock, cell)) && !given.some((other) => sameCell(other, cell)))).toBe(true);
+    expect(cellsOf(cornered, { ...map, corners: 'open' }).cut).toEqual([]);
+  });
+});
 
+describe('ground that changes, and decisions inside decisions', () => {
   test('the ground changes at the `ground` entries and changes back when scrubbed before them', () => {
-    const played = games.find((game) => game.record.byType.ground > 0)!;
-    expect(played).toBeDefined();
+    const compiled = compiledFor('dnd-5e-2024', '@ravine-bridge');
+    const played = play(compiled, 1);
     const cache = new StateCache(played.log);
     const write = played.log.find((entry) => entry.t === 'ground')! as Extract<GameEvent, { t: 'ground' }>;
-    const terrainAt = (count: number) => createStudioHost(compiled.scenario.mapAt(cache.at(count))!).cellAt(write.at).terrain;
+    expect(write).toBeDefined();
+    const terrainAt = (count: number) => {
+      const map = compiled.scenario.mapAt(cache.at(count))!;
+      return (map.cells.find((cell) => sameCell(cell, write.at))?.values ?? map.defaults).terrain;
+    };
     expect(terrainAt(write.seq)).toBe('open');
     expect(terrainAt(write.seq + 1)).toBe('difficult');
-    expect(terrainAt(played.log.length)).toBe('difficult');
+    // At the end it is as the last write to the cell left it.
+    const last = played.log.filter((entry) => entry.t === 'ground' && sameCell(entry.at, write.at)).at(-1) as typeof write;
+    expect(terrainAt(played.log.length)).toBe(last.value);
     expect(terrainAt(write.seq)).toBe('open');
     // Core hands back the same map for the same ground, so the board redraws only when it changes.
     expect(compiled.scenario.mapAt(cache.at(write.seq - 1))).toBe(compiled.scenario.mapAt(cache.at(write.seq)));
     expect(compiled.scenario.mapAt(cache.at(write.seq + 1))).not.toBe(compiled.scenario.mapAt(cache.at(write.seq)));
   });
 
-  test('a Counterspell at a Shield at an attack is nested three decisions deep', () => {
-    // The shipped behaviors never counter a Shield, so the variant `dagger-duel` binds one that does.
-    const brawl = compiledFor('dnd-5e-2024-slice', 'dagger-duel');
+  test('a save made against a Counterspell at a spell is nested three decisions deep', () => {
+    const duel = compiledFor('dnd-5e-2024', '@mage-duel');
     const chain = (node: TreeNode | undefined): string[] => {
       const names: string[] = [];
       for (let at = node; at; at = at.parent) if (at.entry?.t === 'intent') names.unshift(at.entry.intent);
       return names;
     };
-    const played = play(brawl, 1);
-    const tree = buildTree(played.log, 1 + brawl.scenario.setup.length);
-    const counter = played.log.find((entry) => entry.t === 'intent' && entry.intent === 'counterspell'
-      && chain(tree.bySeq[entry.seq]).join(' > ') === 'attack > castWard > counterspell')!;
-    expect(counter).toBeDefined();
+    const played = play(duel, 1);
+    const tree = buildTree(played.log, 1 + duel.scenario.setup.length);
+    const save = played.log.find((entry) => entry.t === 'intent' && chain(tree.bySeq[entry.seq]).join(' > ') === 'cast > counterspell > rollSave')!;
+    expect(save).toBeDefined();
     // Each decision sits under the one that prompted it.
     let depth = 0;
-    for (let at = tree.bySeq[counter.seq]; at.parent; at = at.parent) depth += 1;
+    for (let at = tree.bySeq[save.seq]; at.parent; at = at.parent) depth += 1;
     expect(depth).toBeGreaterThanOrEqual(2);
+  });
+
+  test('a Counterspell at a Shield at an attack is nested four decisions deep, with the save below it', async () => {
+    // The shipped behaviors never counter a Shield, so a variant stands the mages side by side and binds both to one that does.
+    const own = await Project.open(exampleProject());
+    const ruleset = 'dnd-5e-2024';
+    own.createVariant(ruleset, 'brawl', own.variant(ruleset, '@mage-duel')!);
+    const scenario = own.text(`rulesets/${ruleset}/scenarios/mage-duel.yaml`)!;
+    own.writeShadow(ruleset, 'brawl', 'scenarios/mage-duel.yaml', scenario.replace('pos: [28, 6, 0]', 'pos: [8, 6, 0]'));
+    own.writeShadow(ruleset, 'brawl', 'behaviors/brawl.yaml', `format: 4
+behaviorSet: { id: brawl }
+ruleset: { id: ${ruleset}, version: ${compiledOf(own, ruleset, '@mage-duel').registry.version} }
+behaviors:
+  brawler:
+    intents: { attack: 500, opportunityAttack: 500, counterspell: 400, castWard: 300, endTurn: 0, holdReaction: 0 }
+`);
+    own.writeVariant(ruleset, 'brawl', { ...own.variant(ruleset, 'brawl')!.doc, bind: { ember: 'brawler', rime: 'brawler' } });
+    const brawl = compiledOf(own, ruleset, 'brawl');
+    const played = play(brawl, 1);
+    const tree = buildTree(played.log, 1 + brawl.scenario.setup.length);
+    const chain = (node: TreeNode | undefined): string[] => {
+      const names: string[] = [];
+      for (let at = node; at; at = at.parent) if (at.entry?.t === 'intent') names.unshift(at.entry.intent);
+      return names;
+    };
+    const save = played.log.find((entry) => entry.t === 'intent' && chain(tree.bySeq[entry.seq]).join(' > ') === 'attack > castWard > counterspell > rollSave')!;
+    expect(save).toBeDefined();
+    // Each decision sits under the one that prompted it.
+    let depth = 0;
+    for (let at = tree.bySeq[save.seq]; at.parent; at = at.parent) depth += 1;
+    expect(depth).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -264,7 +305,7 @@ describe('the cursor', () => {
 });
 
 describe('the inspector\'s decision', () => {
-  test.each([['dnd-5e-2024-slice', '@worg-vs-scout'], ['checkers', '@standard'], ['holdem', '@four-handed']])('%s %s: every decision lists as many options as `of`, with the one chosen among them', (ruleset, variant) => {
+  test.each([['dnd-5e-2024', '@worg-vs-scout'], ['checkers', '@standard'], ['holdem', '@four-handed']])('%s %s: every decision lists as many options as `of`, with the one chosen among them', (ruleset, variant) => {
     const compiled = compiledFor(ruleset, variant);
     const played = play(compiled, 2);
     const decisions = decisionsOf(played.log).slice(0, 60);
@@ -274,11 +315,13 @@ describe('the inspector\'s decision', () => {
       const info = decisionAt(compiled, played.log, seq, played.snapshots);
       expect(info.options).toHaveLength(entry.of!);
       expect(info.chosen).toBeGreaterThanOrEqual(0);
-      expect(info.options[info.chosen]).toEqual({ intent: entry.intent, params: entry.params });
+      // What the log wrote is the option's params, with the values of its ranges among them.
+      const choice = choiceOf(info, info.chosen);
+      expect({ intent: choice.intent, params: { ...choice.params, ...choice.values } }).toEqual({ intent: entry.intent, params: entry.params });
       expect(info.seat).toBe(entry.seat);
       if (info.scores) expect(info.scores).toHaveLength(entry.of!);
       // The legal candidates of the explanation are the options, in order.
-      const legal = info.explanation.intents.flatMap((intent) => intent.candidates.filter((candidate) => candidate.legal));
+      const legal = explanationAt(compiled, played.log, seq, played.snapshots).intents.flatMap((intent) => intent.candidates.filter((candidate) => candidate.legal));
       expect(legal).toHaveLength(entry.of!);
     }
   });

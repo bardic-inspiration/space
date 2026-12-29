@@ -2,12 +2,13 @@
 // against the ruleset; a part that is refused falls back to its default, so
 // a ruleset with no file at all is fully usable (S10).
 
-import type { Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
+import { showType, type Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
+import { entriesOf } from '../log/cursor.ts';
 import { FORMS, PALETTE, isContainer, type Bound, type ContainerForm, type Form } from '../forms/index.ts';
 import { bindTracked } from './tracked.ts';
 import { bindEffects } from './effects.ts';
 import { parseTemplate, type Part } from './template.ts';
-import type { Frame, InlineNode, InstrumentDoc, Issue, ItemBase, PresentationDoc, SentenceGroup, Where } from './types.ts';
+import type { Frame, InlineNode, InstrumentDoc, Issue, ItemBase, PresentationDoc, Reader, SentenceGroup, Where } from './types.ts';
 
 export interface Instrument {
   name: string;
@@ -39,10 +40,21 @@ export interface Presentation {
   outcome?: string;
   sections: Section[];
   sentences: Record<SentenceGroup, Map<string, Sentence>>;
+  /** The names of the fields and globals the look shows as cards: what an instrument with faces reads, and what a sentence takes a face of. */
+  drawn: ReadonlySet<string>;
+  /** The boards the map is drawn on, side by side; absent when there is one. */
+  boards?: { key: string; title: string }[];
   /** Refusals, by path into the file. Each refused part fell back to its default. */
   issues: Issue[];
+  /** Told of a refusal that only a later state shows: a board key that isn't listed. */
+  onIssue?: (issue: Issue) => void;
+  /** Expressions that could not be worked out once setup had run, each once. Not errors: the variant runs. */
+  notes: Issue[];
+  onNote?: (note: Issue) => void;
   /** `map` stands in for the scenario's own: a map being edited, drawn before it is saved or sound. */
   frame(state: State, map?: SpaceMap): Frame;
+  /** The map the board draws, given the scenario's: the container may add places to it, or be one where there is none. */
+  stage(map: SpaceMap | undefined): SpaceMap | undefined;
   /** Every instrument's items for one state: the container first. */
   layout(state: State, map?: SpaceMap): { instrument: Instrument; items: ItemBase[] }[];
   /** An entity as its instrument draws it inline: a token as a chip in its color. */
@@ -57,23 +69,48 @@ export function defaultInstruments(registry: Registry): Record<string, Instrumen
   if (registry.hasSpace) instruments.map = { form: 'map' };
   for (const kind of registry.kinds.values()) {
     const cells = [...kind.fields.values()].filter((field) => field.type.k === 'cell');
+    // The seat it belongs to colors it, whatever the field is called.
+    const seats = [...kind.fields.values()].filter((field) => field.type.k === 'seat');
+    const side = seats.length === 1 ? seats[0].name : kind.fields.has('seat') ? 'seat' : undefined;
+    if (cells.length === 0 && registry.hasSpace) {
+      // A kind that covers cells. Of several lists, the one an entity can't start without is where it is.
+      let lists = [...kind.fields.values()].filter((field) => showType(field.type) === 'list<cell>');
+      if (lists.length > 1) lists = lists.filter((field) => field.default === undefined && field.init === undefined);
+      if (lists.length === 1) instruments[kind.name] = { form: 'area', of: kind.name, cells: `self.${lists[0].name}`, ...(side ? { color: { by: side } } : {}) };
+    }
     if (cells.length !== 1) continue;
     instruments[kind.name] = {
       form: 'token', of: kind.name, at: `self.${cells[0].name}`,
       label: kind.fields.get('name')?.type.k === 'string' ? '{name}' : '{id}',
-      ...(kind.fields.has('seat') ? { color: { by: 'seat' } } : {}),
+      ...(side ? { color: { by: side } } : {}),
     };
   }
   return instruments;
 }
 
-const GROUPS: SentenceGroup[] = ['intent', 'signal', 'set', 'global', 'create', 'destroy', 'link', 'unlink', 'ground'];
+const GROUPS: SentenceGroup[] = ['intent', 'signal', 'set', 'global', 'create', 'destroy', 'link', 'unlink', 'ground', 'observe', 'withdraw', 'memory'];
 
 export function bindPresentation(doc: PresentationDoc | undefined, compiled: { registry: Registry; scenario: Scenario }, id = 'default'): Presentation {
   const { registry, scenario } = compiled;
   const issues: Issue[] = [];
   const issue = (path: string, message: string) => issues.push({ path, message });
   if (doc && doc.presentation.ruleset !== registry.id) issue('presentation.ruleset', `written for ${doc.presentation.ruleset}, but the ruleset is ${registry.id}`);
+
+  const boards = doc?.boards && registry.hasSpace ? Object.entries(doc.boards).map(([key, title]) => ({ key, title })) : undefined;
+  if (doc?.boards && !registry.hasSpace) issue('boards', 'the ruleset declares no space, so it has no map to draw on a board');
+  const keys = boards?.length ? boards.map((board) => board.key) : undefined;
+
+  const notes: Issue[] = [];
+  const noted = new Set<string>();
+  /** Until setup has run, a global it writes isn't there to read, so a failure then says nothing about the look. */
+  const failed = (path: string, reason: string, state: State) => {
+    const entry = entriesOf(state);
+    if (noted.has(path) || (entry !== undefined && entry <= scenario.setup.length)) return;
+    noted.add(path);
+    const note = { path, message: `could not be worked out at ${entry === undefined ? 'the start of play' : `entry ${entry}`}, and shows as unknown: ${reason}` };
+    notes.push(note);
+    presentation.onNote?.(note);
+  };
 
   // Instruments. One that is refused is left out; with none listed, the defaults stand in.
   const bindAll = (docs: Record<string, InstrumentDoc>, report: boolean): Instrument[] => Object.entries(docs).flatMap(([name, instrument]) => {
@@ -83,7 +120,7 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
       if (report) issue(`${at}.form`, `there is no form "${instrument.form}": the forms are ${Object.keys(FORMS).join(', ')}`);
       return [];
     }
-    const bound = form.check(name, instrument, { registry, scenario, issue: (path, message) => report && issue(`${at}${path}`, message) });
+    const bound = form.check(name, instrument, { registry, scenario, boards: keys, issue: (path, message) => report && issue(`${at}${path}`, message), failed: (path, message, state) => failed(`${at}${path}`, message, state) });
     return bound ? [{ name, form, bound }] : [];
   });
   const listed = doc?.instruments && Object.keys(doc.instruments).length > 0;
@@ -98,21 +135,29 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
 
   // Colors: what the file gives, then the palette by first appearance in the scenario.
   const colors = new Map<string, Map<string, string>>();
+  /** The palette without what the file gave to other values, so that two sides never look the same for it. */
+  const paletteFor = (field: string): string[] => {
+    const given = Object.values(doc?.colors?.[field] ?? {}).map((color) => color.toLowerCase());
+    const free = PALETTE.filter((color) => !given.includes(color));
+    return free.length > 0 ? free : PALETTE;
+  };
   const colorBy = (field: string, value: Value): string => {
     let known = colors.get(field);
     if (!known) {
       colors.set(field, known = new Map());
       const given = doc?.colors?.[field] ?? {};
+      const palette = paletteFor(field);
       let next = 0;
       for (const event of scenario.setup) {
         if (event.t !== 'create' || !(field in event.fields)) continue;
         const key = String(event.fields[field]);
-        if (!known.has(key)) known.set(key, given[key] ?? PALETTE[next++ % PALETTE.length]);
+        if (!known.has(key)) known.set(key, given[key] ?? palette[next++ % palette.length]);
       }
       for (const [key, color] of Object.entries(given)) known.set(key, color);
     }
     const key = String(value);
-    if (!known.has(key)) known.set(key, PALETTE[known.size % PALETTE.length]);
+    const palette = paletteFor(field);
+    if (!known.has(key)) known.set(key, palette[known.size % palette.length]);
     return known.get(key)!;
   };
 
@@ -123,6 +168,7 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     return [];
   });
 
+  const report = (key: string) => (registry.reports.has(key) ? null : `the ruleset declares no report type "${key}"`);
   const known: Record<SentenceGroup, (key: string) => string | null> = {
     intent: (key) => (registry.intents.has(key) ? null : `the ruleset declares no intent "${key}"`),
     signal: (key) => (registry.signals.has(key) ? null : `the ruleset declares no signal "${key}"`),
@@ -137,6 +183,9 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     link: (key) => (registry.relations.has(key) ? null : `the ruleset declares no relation "${key}"`),
     unlink: (key) => (registry.relations.has(key) ? null : `the ruleset declares no relation "${key}"`),
     ground: (key) => (registry.cellLayers.has(key) ? null : `the ruleset declares no cell layer "${key}"`),
+    observe: report,
+    withdraw: report,
+    memory: report,
   };
   const sentences = Object.fromEntries(GROUPS.map((group) => [group, new Map<string, Sentence>()])) as Presentation['sentences'];
   for (const group of GROUPS) {
@@ -153,8 +202,26 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     }
   }
 
+  // An instrument with faces draws a number alone as a list of one, `[self.played]`. What only decides which cards
+  // are drawn is no card.
+  const drawn = new Set<string>();
+  for (const { bound } of instruments) {
+    const { cards, face } = bound.doc;
+    if (face === undefined || typeof cards !== 'string') continue;
+    for (const [, name] of cards.matchAll(/\[\s*(?:self|game)\.(\w+)\s*\]/g)) drawn.add(name);
+  }
+  for (const [group, found] of Object.entries(sentences)) {
+    for (const [key, { text }] of found) {
+      for (const part of text) {
+        if (!('path' in part) || part.path.at(-1) !== 'face' || !['value', 'was'].includes(part.path[0])) continue;
+        drawn.add(group === 'set' ? key.split('.')[1] : key);
+      }
+    }
+  }
+
+  const stage = (map: SpaceMap | undefined): SpaceMap | undefined => (container?.form.stage ? container.form.stage(container.bound, map) : map);
   const frame = (state: State, given?: SpaceMap): Frame => {
-    const map = given ?? scenario.mapAt(state);
+    const map = stage(given ?? scenario.mapAt(state));
     return {
       registry, scenario, state, map, colorBy,
       locate: (where: Where) => (container && map ? container.form.locate(container.bound, map, where) : null),
@@ -166,14 +233,38 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     return instrument.bound.of === of && source === (of === undefined ? `game.${field}` : `self.${field}`);
   };
 
-  return {
+  const unlisted = new Set<string>();
+  /** The items with their boards: one whose key isn't listed is drawn nowhere, and reported once. */
+  const onBoards = (instrument: Instrument, items: ItemBase[], state: State): ItemBase[] => {
+    if (!keys) return items;
+    const { board } = instrument.bound as Bound & { board?: Reader };
+    return items.flatMap((item) => {
+      const read = board?.(state, item.entity);
+      // What can't be said to be on a board is on none.
+      if (read === null) return [];
+      const key = board ? String(read) : item.board;
+      if (key === undefined) return [item];
+      if (keys.includes(key)) return [{ ...item, board: key }];
+      const path = `instruments.${instrument.name}.board`;
+      if (!unlisted.has(`${path} ${key}`)) {
+        unlisted.add(`${path} ${key}`);
+        const found = { path, message: `there is no board "${key}": the boards are ${keys.join(', ')}` };
+        issues.push(found);
+        presentation.onIssue?.(found);
+      }
+      return [];
+    });
+  };
+
+  const presentation: Presentation = {
+    boards: keys ? boards : undefined,
     hasTracked: !!doc?.tracked,
-    tracked: bindTracked({ registry, scenario, issue }, doc?.tracked),
+    tracked: bindTracked({ registry, scenario, issue, failed }, doc?.tracked),
     effects: bindEffects({ registry, scenario, issue }, doc?.effects),
-    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, issues, frame,
+    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, drawn, issues, notes, frame, stage,
     layout(state, map) {
       const at = frame(state, map);
-      return (container ? [container, ...components] : components).map((instrument) => ({ instrument, items: instrument.form.layout(instrument.bound, at) }));
+      return (container ? [container, ...components] : components).map((instrument) => ({ instrument, items: onBoards(instrument, instrument.form.layout(instrument.bound, at), state) }));
     },
     inlineEntity(entity, state) {
       const kind = state.entities[entity]?.kind;
@@ -185,6 +276,7 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
       return instrument?.form.inline(instrument.bound, frame(state), { value, entity: 'entity' in at ? at.entity : undefined }) ?? null;
     },
   };
+  return presentation;
 }
 
 /** The key batches are split by: the file's, else `winner` when outcomes have one, otherwise `result`. */

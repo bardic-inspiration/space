@@ -1,16 +1,21 @@
 // The map: the one container of v1 (S19). It is an instrument, with rules in
 // core's `space` and a look of its own, and the stage the others stand on.
 // It draws the plane, the grid when there is one, the cell layers and the
-// places, and answers where a cell or a place is.
+// places, and answers where a cell or a place is. A map with levels is drawn
+// as relief instead: ground that rises and falls (`relief.ts`).
 
 import * as THREE from 'three';
 import { castShadow, plan, shadows } from './plan.ts';
-import type { SpaceMap, Value } from '../core.ts';
+import { cellKey, type SpaceMap, type Value } from '../core.ts';
+import { drawRelief } from './reliefdraw.ts';
+import { cutOf, reliefOf, type Relief } from './relief.ts';
 import type { BoardPoint, CheckContext, Frame, InstrumentDoc, ItemBase, Where } from '../present/types.ts';
 import { PALETTE, RAMP, ramp, type BoardKit, type Bound, type ContainerForm, type Drawn } from './form.ts';
 
-interface ValueLook {
+export interface ValueLook {
   color: string;
+  /** The look file gives this color: a solid cell on a map with levels takes no other. */
+  given?: boolean;
   pattern?: 'hatch' | 'dots';
   raise?: number;
 }
@@ -34,6 +39,8 @@ export interface BoundMap extends Bound {
 
 export interface MapItem extends ItemBase {
   map: SpaceMap;
+  /** The shape of the ground, on a map with levels. */
+  relief?: Relief;
 }
 
 /** How high a cell that blocks movement stands when its look gives no height. */
@@ -53,10 +60,16 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundMap | 
   }
   if (doc.of !== undefined) ctx.issue('.of', 'a map is one per ruleset: it has no `of`');
   if (doc.at !== undefined) ctx.issue('.at', 'a map is the stage: it has no `at`');
+  if (doc.board !== undefined) ctx.issue('.board', 'a map is drawn on every board: it has no `board`');
   for (const layer of Object.keys(doc.layers ?? {})) {
     if (!registry.cellLayers.has(layer)) ctx.issue(`.layers.${layer}`, `the ruleset declares no cell layer "${layer}"`);
   }
-  const layers = [...registry.cellLayers.values()].map((spec): LayerLook => {
+  // A ruleset that says which layers anyone could know keeps the others for its own bookkeeping: those need the look to name them.
+  const specs = [...registry.cellLayers.values()];
+  const drawn = specs.some((spec) => spec.public) ? specs.filter((spec) => spec.public || doc.layers?.[spec.name]) : specs;
+  // Values the look gives no color take one from the palette, in the order they are declared, on through the layers.
+  let next = 0;
+  const layers = drawn.map((spec): LayerLook => {
     const given = doc.layers?.[spec.name];
     const numeric = spec.type.k === 'int' || spec.type.k === 'number';
     const known = spec.type.k === 'enum' ? registry.enums.get(spec.type.name)! : spec.type.k === 'bool' ? ['true', 'false'] : undefined;
@@ -65,22 +78,22 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundMap | 
       else if (known && !known.includes(value)) ctx.issue(`.layers.${spec.name}.values.${value}`, `"${value}" is not a value of this layer`);
     }
     if (!numeric && (given?.ramp || given?.domain)) ctx.issue(`.layers.${spec.name}`, 'a `ramp` is for a number layer');
-    // Other values take colors from the palette in declaration order; the default draws nothing.
+    // The default draws nothing.
     const values = new Map<string, ValueLook>();
-    let next = 0;
     for (const value of known ?? []) {
       if (value === String(spec.default)) continue;
       const look = given?.values?.[value];
-      values.set(value, { color: look?.color ?? PALETTE[next % PALETTE.length], pattern: look?.pattern, raise: look?.raise });
+      values.set(value, { color: look?.color ?? PALETTE[next % PALETTE.length], pattern: look?.pattern, raise: look?.raise, ...(look?.color ? { given: true } : {}) });
       next += 1;
     }
     for (const [value, look] of Object.entries(given?.values ?? {})) {
-      if (!values.has(value) && !known) values.set(value, { color: look.color ?? PALETTE[next++ % PALETTE.length], pattern: look.pattern, raise: look.raise });
+      if (!values.has(value) && !known) values.set(value, { color: look.color ?? PALETTE[next++ % PALETTE.length], pattern: look.pattern, raise: look.raise, ...(look.color ? { given: true } : {}) });
     }
     return { name: spec.name, type: numeric ? 'number' : 'values', mutable: spec.mutable, default: spec.default, values, ramp: given?.ramp ?? RAMP, domain: given?.domain };
   });
   const places = ctx.scenario.map?.places;
-  for (const place of Object.keys(doc.places ?? {})) {
+  for (const [place, look] of Object.entries(doc.places ?? {})) {
+    if (look.at || look.size) ctx.issue(`.places.${place}`, 'a map\'s places are where the map has them: `at` and `size` are for a table');
     if (places && !(place in places) && !(registry.space.places ?? []).includes(place)) ctx.issue(`.places.${place}`, `the map has no place called "${place}"`);
   }
   return { name, doc, layers, places: doc.places ?? {}, checker: doc.checker };
@@ -105,16 +118,46 @@ export function domainOf(layer: LayerLook, map: SpaceMap): [number, number] {
 }
 
 function locate(_bound: BoundMap, map: SpaceMap, where: Where): BoardPoint | null {
-  if ('cell' in where) return { x: where.cell.x + 0.5, y: where.cell.y + 0.5 };
+  if ('cell' in where) return { x: where.cell.x + 0.5, y: where.cell.y + 0.5, ...(map.levels === undefined ? {} : { h: where.cell.z ?? 0 }) };
   const place = map.places[where.place];
   if (!place) return null;
   // A point place on a grid is a cell, and its centre is where things stand.
   const half = map.grid === 'square' && place.width === undefined ? 0.5 : 0;
-  return { x: place.x + (place.width ?? 0) / 2 + half + where.offset[0], y: place.y + (place.height ?? 0) / 2 + half + where.offset[1] };
+  return { x: place.x + (place.width ?? 0) / 2 + half + where.offset[0], y: place.y + (place.height ?? 0) / 2 + half + where.offset[1], ...(map.levels === undefined ? {} : { h: place.z ?? 0 }) };
 }
 
-const layout = (bound: BoundMap, frame: Frame): MapItem[] =>
-  (frame.map ? [{ key: bound.name, instrument: bound.name, point: { x: 0, y: 0 }, label: frame.map.id ?? 'map', dim: false, map: frame.map }] : []);
+function layout(bound: BoundMap, frame: Frame): MapItem[] {
+  const { map } = frame;
+  if (!map) return [];
+  const relief = reliefOf(map);
+  return [{ key: bound.name, instrument: bound.name, point: { x: 0, y: 0 }, label: map.id ?? 'map', dim: false, map, ...(relief ? { relief } : {}) }];
+}
+
+/** The values a map draws, for its legend: those in its cells as they stand, in the order the layers declare them. */
+export function legendOf(bound: BoundMap, map: SpaceMap): { layer: string; value: string; look: ValueLook }[] {
+  const solid = map.levels === undefined ? undefined : new Set(map.blocksMove.map(cellKey));
+  return bound.layers.filter((layer) => layer.type === 'values').flatMap((layer) => {
+    const held = new Set<string>();
+    for (const cell of map.cells) {
+      const look = lookOf(layer, cell.values[layer.name]);
+      if (look && (look.given || !solid?.has(cellKey(cell)))) held.add(String(cell.values[layer.name]));
+    }
+    return [...layer.values].filter(([value]) => held.has(value)).map(([value, look]) => ({ layer: layer.name, value, look }));
+  });
+}
+
+/** Lines of a pattern over a cell's square, as pairs of points. */
+export function patternLines(into: number[], pattern: ValueLook['pattern'], x: number, top: number, y: number): void {
+  if (pattern === 'hatch') {
+    for (let i = 1; i < 12; i++) {
+      const low = Math.max(0, i / 6 - 1);
+      const high = Math.min(1, i / 6);
+      into.push(x + low, top, y + high, x + high, top, y + low);
+    }
+  } else if (pattern === 'dots') {
+    for (const [dx, dy] of [[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]]) into.push(x + dx - 0.05, top, y + dy, x + dx + 0.05, top, y + dy);
+  }
+}
 
 function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
   const ground = new THREE.Group();
@@ -156,23 +199,30 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
     const unit = map.grid === 'square' ? 1 : 0;
     for (const [name, place] of Object.entries(map.places)) {
       const look = bound.places[name];
+      // A place whose label is empty is somewhere to put things, and is not drawn.
+      if (look?.label === '') continue;
       const color = look?.color ?? theme.accent;
       const [w, h] = [place.width ?? unit, place.height ?? unit];
       const [x0, y0, x1, y1] = w === 0 ? [place.x - 0.25, place.y - 0.25, place.x + 0.25, place.y + 0.25] : [place.x, place.y, place.x + w, place.y + h];
       const outline = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color, dashSize: 0.16, gapSize: 0.1 }));
       outline.geometry.setAttribute('position', new THREE.Float32BufferAttribute([x0, 0.02, y0, x1, 0.02, y0, x1, 0.02, y1, x0, 0.02, y1, x0, 0.02, y0], 3));
+      const floor = place.z ?? 0;
+      if (floor > (cutOf(map)?.level ?? floor)) continue;
+      outline.position.y = floor;
       outline.computeLineDistances();
       places.add(outline);
       const label = kit.label(look?.label ?? name, { size: 0.3, color });
-      label.position.set((x0 + x1) / 2, 0.05, y0 - 0.22);
+      label.position.set((x0 + x1) / 2, floor + 0.05, y0 - 0.22);
       places.add(label);
     }
   };
 
   const drawCells = (map: SpaceMap) => {
     empty(cells);
+    const relief = reliefOf(map);
+    if (relief) return drawRelief(cells, bound, map, relief, kit);
     const theme = kit.theme();
-    const blocked = new Set(map.blocksMove.map((cell) => `${cell.x},${cell.y}`));
+    const blocked = new Set(map.blocksMove.map(cellKey));
     const matrix = new THREE.Matrix4();
     const upright = new THREE.Quaternion();
     for (const layer of bound.layers) {
@@ -187,7 +237,7 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
       const hatch: number[] = [];
       const shade: number[] = [];
       shown.forEach(({ cell, look }, index) => {
-        const height = look.raise ?? (blocked.has(`${cell.x},${cell.y}`) ? BLOCKED_RAISE : FLAT);
+        const height = look.raise ?? (blocked.has(cellKey(cell)) ? BLOCKED_RAISE : FLAT);
         mesh.setMatrixAt(index, matrix.compose(new THREE.Vector3(cell.x + 0.5, height / 2, cell.y + 0.5), upright, new THREE.Vector3(1, height, 1)));
         const color = new THREE.Color(surfaceColor(look, theme.ink, height));
         if (height > FLAT) {
@@ -196,16 +246,7 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
           color.lerp(new THREE.Color(theme.plane), 0.65);
         }
         mesh.setColorAt(index, color);
-        const top = height + 0.009;
-        if (look.pattern === 'hatch') {
-          for (let i = 1; i < 12; i++) {
-            const low = Math.max(0, i / 6 - 1);
-            const high = Math.min(1, i / 6);
-            hatch.push(cell.x + low, top, cell.y + high, cell.x + high, top, cell.y + low);
-          }
-        } else if (look.pattern === 'dots') {
-          for (const [dx, dy] of [[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]]) hatch.push(cell.x + dx - 0.05, top, cell.y + dy, cell.x + dx + 0.05, top, cell.y + dy);
-        }
+        patternLines(hatch, look.pattern, cell.x, height + 0.009, cell.y);
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -231,7 +272,7 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
         return;
       }
       const theme = kit.theme();
-      const now = `${map.grid}|${map.width}|${map.height}|${JSON.stringify(map.places)}|${theme.plane}|${theme.grid}`;
+      const now = `${map.grid}|${map.width}|${map.height}|${JSON.stringify(map.places)}|${theme.plane}|${theme.grid}|${cutOf(map)?.level}`;
       const off = bound.layers.filter((layer) => kit.layerHidden(layer.name)).map((layer) => layer.name).join();
       if (now !== shape) drawGround(map);
       // The ground is drawn again only when the map's identity changes: core hands back the same object for the same ground.
@@ -245,6 +286,7 @@ function mount(bound: BoundMap, kit: BoardKit): Drawn<MapItem> {
     pick(point) {
       if (!drawn) return null;
       for (const [name, place] of Object.entries(drawn.places)) {
+        if (bound.places[name]?.label === '') continue;
         const unit = drawn.grid === 'square' ? 1 : 0;
         const [w, h] = [place.width ?? unit, place.height ?? unit];
         const [x0, y0, x1, y1] = w === 0 ? [place.x - 0.25, place.y - 0.25, place.x + 0.25, place.y + 0.25] : [place.x, place.y, place.x + w, place.y + h];

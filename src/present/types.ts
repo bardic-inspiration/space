@@ -1,7 +1,7 @@
 // The presentation file (spec 7): how a ruleset looks and reads. Every part
 // is optional (S10), and none of it ever reaches a run (S20).
 
-import type { Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
+import type { Cell, Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
 import type { Issue } from '../engine/protocol.ts';
 
 export type Expr = string | number | boolean;
@@ -14,6 +14,14 @@ export interface LayerLookDoc {
   domain?: [number, number];
 }
 
+/** A place's look, and for one a table adds, where it is: a point, or a rectangle with `size`. */
+export interface PlaceDoc {
+  label?: string;
+  color?: string;
+  at?: [number, number];
+  size?: [number, number];
+}
+
 /** One entry under `instruments`: something the ruleset declares, bound to a form the studio draws. */
 export interface InstrumentDoc {
   form: string;
@@ -22,9 +30,11 @@ export interface InstrumentDoc {
   color?: ColorDoc;
   dim?: Expr;
   layers?: Record<string, LayerLookDoc>;
-  places?: Record<string, { label?: string; color?: string }>;
+  places?: Record<string, PlaceDoc>;
   checker?: string;
   label?: string;
+  /** The cells a token covers on a side, 1 when absent. Its `at` is then the lowest corner. For a table, `[width, height]`. */
+  size?: Expr | [number, number];
   icon?: string;
   icons?: Record<string, string>;
   count?: Expr;
@@ -32,10 +42,17 @@ export interface InstrumentDoc {
   cards?: Expr;
   face?: { rank?: Expr; suit?: Expr; text?: Expr };
   back?: boolean;
+  /** The `list<cell>` an area covers. */
+  cells?: Expr;
+  /** An expression for the key of the board an instrument's things are on, among `boards`. */
+  board?: Expr;
+  /** The report type a mark draws. */
+  report?: string;
+  glyph?: string | { by: string; values: Record<string, string> };
 }
 
 export type SentenceDoc = string | { text: string; then?: string[] };
-export type SentenceGroup = 'intent' | 'signal' | 'set' | 'global' | 'create' | 'destroy' | 'link' | 'unlink' | 'ground';
+export type SentenceGroup = 'intent' | 'signal' | 'set' | 'global' | 'create' | 'destroy' | 'link' | 'unlink' | 'ground' | 'observe' | 'withdraw' | 'memory';
 
 export interface SectionDoc {
   on: { global: string } | { signal: string };
@@ -65,6 +82,8 @@ export interface PresentationDoc {
   format: number;
   presentation: { ruleset: string; title?: string };
   instruments?: Record<string, InstrumentDoc>;
+  /** The map is drawn once for each entry, under its title. */
+  boards?: Record<string, string>;
   colors?: Record<string, Record<string, string>>;
   outcome?: string;
   sections?: SectionDoc[];
@@ -75,21 +94,31 @@ export interface PresentationDoc {
 export interface CheckContext {
   registry: Registry;
   scenario: Scenario;
+  /** The keys of `boards`, when the file lists them. */
+  boards?: string[];
   /** Reports a refusal at a path under the instrument, e.g. `.at`. */
   issue(path: string, message: string): void;
+  /** An expression that could not be worked out on a state. */
+  failed?(path: string, message: string, state: State): void;
 }
 
 /** Reads a value from a state: an instrument's `count`, `cards`, `at` or `dim`. `id` is the entity it is `of`. */
-export type Reader = (state: State, id?: string, vars?: Record<string, unknown>) => Value;
+export interface Reader {
+  (state: State, id?: string, vars?: Record<string, unknown>): Value;
+  /** On what one agent may know, whether the value is null because the agent can't see what it reads. */
+  hidden?(state: State, id?: string, vars?: Record<string, unknown>): boolean;
+}
 
 /** A point on the board, in the map's coordinates: cell `(x, y)` is the square from `(x, y)` to `(x + 1, y + 1)`. */
 export interface BoardPoint {
   x: number;
   y: number;
+  /** On a map with levels, the height of a thing's base, in cells up from the bottom of level 0. */
+  h?: number;
 }
 
 /** Where a component lies, before the container says where that is. */
-export type Where = { cell: { x: number; y: number } } | { place: string; offset: [number, number] };
+export type Where = { cell: Cell } | { place: string; offset: [number, number] };
 
 /** Inline markup for a log row: text, or an element with a class the stylesheet knows. Forms build these. */
 export type InlineNode = string | { class: string; style?: Record<string, string>; title?: string; children?: InlineNode[] };
@@ -113,6 +142,8 @@ export interface Pick {
   /** The entity the instrument is `of`, when it has one. */
   entity?: string;
   label: string;
+  /** How high what was picked stands, on a map with levels. */
+  height?: number;
 }
 
 export interface ItemBase {
@@ -124,6 +155,10 @@ export interface ItemBase {
   point: BoardPoint | null;
   label: string;
   dim: boolean;
+  /** The one board it is on, by its key in `boards`; absent when it is on every one. */
+  board?: string;
+  /** The centres of the cells a thing covers, when it is drawn as one shape over them. */
+  cells?: BoardPoint[];
 }
 
 export type { Issue };

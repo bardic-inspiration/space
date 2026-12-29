@@ -17,6 +17,7 @@ const colorBy = { anyOf: [color, closed({ by: text }, ['by'])] };
 const at = {
   anyOf: [expr, closed({ place: text, offset: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } }, ['place']), closed({ cell: expr }, ['cell'])],
 };
+const pair = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
 const look = closed({ color, pattern: { enum: ['hatch', 'dots'] }, raise: { type: 'number', minimum: 0 } });
 const layer = closed({
   values: record(look),
@@ -27,13 +28,15 @@ const layer = closed({
 const instrument = closed({
   form: text, of: text, at, color: colorBy, dim: expr,
   // map
-  layers: record(layer), places: record(closed({ label: text, color })), checker: color,
+  layers: record(layer), places: record(closed({ label: text, color, at: pair, size: pair })), checker: color,
   // token
-  label: text, icon: text, icons: record(text),
+  label: text, icon: text, icons: record(text), size: { anyOf: [expr, pair] },
   // chips
   count: expr, unit: { type: 'number', exclusiveMinimum: 0 },
   // cards
   cards: expr, face: closed({ rank: expr, suit: expr, text: expr }), back: { type: 'boolean' },
+  // area and mark, and `board` on any component
+  cells: expr, board: expr, report: text, glyph: { anyOf: [text, closed({ by: text, values: record(text) }, ['by', 'values'])] },
 }, ['form']);
 
 const sentence = { anyOf: [text, closed({ text, then: { type: 'array', items: text } }, ['text'])] };
@@ -61,6 +64,7 @@ const schemas = {
     format,
     presentation: closed({ ruleset: text, title: text }, ['ruleset']),
     instruments: record(instrument),
+    boards: record(text),
     tracked: record(closed({ default: tracked, scenarios: record(tracked), entities: record(tracked) })),
     effects: closed({ signal: record(effect) }, ['signal']),
     colors: record(record(color)),
@@ -72,6 +76,7 @@ const schemas = {
     sentences: closed({
       intent: record(sentence), signal: record(sentence), set: record(sentence), global: record(sentence),
       create: record(sentence), destroy: record(sentence), link: record(sentence), unlink: record(sentence), ground: record(sentence),
+      observe: record(sentence), withdraw: record(sentence), memory: record(sentence),
     }),
   }, ['format', 'presentation']),
   metrics: closed({
@@ -101,7 +106,7 @@ const schemas = {
         anyOf: [
           closed({ author: closed({ seat: text, changes: { type: 'array', items: { type: 'object' } } }, ['seat', 'changes']) }, ['author']),
           closed({ bind: record(text) }, ['bind']),
-          closed({ choose: closed({ intent: text, params: { type: 'object' } }, ['intent', 'params']) }, ['choose']),
+          closed({ choose: closed({ intent: text, params: { type: 'object' }, values: record({ type: 'number' }) }, ['intent', 'params']) }, ['choose']),
         ],
       },
     },

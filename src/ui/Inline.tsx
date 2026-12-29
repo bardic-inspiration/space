@@ -1,6 +1,7 @@
 // Inline markup from the forms and the sentence templates, as React.
 
 import type { ReactNode } from 'react';
+import { isCell, showCell } from '../core.ts';
 import type { InlineNode } from '../present/types.ts';
 
 export function Inline({ nodes }: { nodes: InlineNode[] }): ReactNode {
@@ -14,9 +15,8 @@ export function show(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (Array.isArray(value)) return `[${value.map(show).join(', ')}]`;
   if (typeof value === 'object') {
-    const held = value as Record<string, unknown>;
-    if (Object.keys(held).length === 2 && 'x' in held && 'y' in held) return `(${held.x}, ${held.y})`;
-    return `{ ${Object.entries(held).map(([key, item]) => `${key}: ${show(item)}`).join(', ')} }`;
+    if (isCell(value)) return showCell(value);
+    return `{ ${Object.entries(value).map(([key, item]) => `${key}: ${show(item)}`).join(', ')} }`;
   }
   return String(value);
 }

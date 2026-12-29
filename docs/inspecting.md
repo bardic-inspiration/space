@@ -1,0 +1,106 @@
+# Inspecting a match
+
+What Run tells about a decision, what agents are told, an entity and a cell.
+
+## A decision
+
+The inspector names the seat, the agent (the entity that decides), what drives the seat, and each option with its score. Scores are what core's `explainChoice` gives for the behavior bound to the seat. A seat that plays at random has none.
+
+Options are grouped under their intents, in the order offered. With more than 30 options the groups start folded, but for the chosen one's. The filter matches an option's intent and params: every word typed has to be in it.
+
+A score opens to its terms, each with its input, what the curve makes of it, its weight and what it adds, and to the goals that scale the intent. Under `sum` the score is what the terms add; under `product`, the curves multiplied, each to its share of the weight; a plain expression is one term. Each active goal then multiplies it.
+
+An option may have ranges, such as how much to raise. It is listed once, with each range and a value for each: the amount in the log for the option the match chose, else what the behavior would choose, else the least.
+
+## Why an option was or wasn't offered
+
+The debug overlay lists the intents that have a legal option, and any other intent of the ruleset can be asked about by name. An intent is explained when it is asked about: its candidates, legal ones first, each with its gates marked `pass`, `fail` or `error`, and how many are legal and how many not. The first 200 are listed. The overlay is only on a map with a grid.
+
+A domain, a candidate or a gate draws the calls it made to core's grid host. A host knows only the grid, so the overlay lays over its answer what blocks movement and what a closed corner cuts off, as core does. A cut cell has a cross.
+
+A domain can make thousands of calls, so marks of one shape are drawn as one object: how many the board holds doesn't grow with the calls.
+
+## What the session worker sends
+
+A decision is its options, their scores and what each comes of. An explanation is made when the first intent of a decision is asked about, and kept until another decision is explained. An answer is for one intent, and gives a number in place of each set of host calls, which are nearly all of an explanation: for a D&D turn with 523 options, 43 MB. The calls of one domain, candidate or gate are sent when it is drawn.
+
+## Forks
+
+A fork picks an option in the list. One with ranges asks for a value within each, on the range's step, starting at the value the list shows.
+
+A step that chooses an option holds its `intent`, its `params` and, for an option with ranges, `values`:
+
+```yaml
+steps:
+  - choose: { intent: raise, params: {}, values: { to: 120 } }
+```
+
+A fork that chooses what its parent chose, amount included, gives its parent's log.
+
+## What agents are told
+
+Core logs what each agent is told and forgets, and these are about a third of a D&D log. A row reads:
+
+| Entry | Row |
+|---|---|
+| `observe` | *Brakka is told dice: test check, total 11* |
+| `withdraw` | *Brakka no longer holds dice* |
+| `memory` | *Oda forgets contact zombie*; by its `op`, also *misremembers*, *falsely remembers* and *remembers rightly again* |
+
+An `observe` row names the fields that differ from what the agent held under that report type and key, and all of them when it held nothing. One that changes none ends *as before*. The difference is read from the states before and after the entry. A key that repeats the report's name is left out.
+
+A presentation file may word a row by report type, under `sentences.observe`, `sentences.withdraw` and `sentences.memory`. A template reads `{agent}`, `{report}`, `{key}`, `{fields.<name>}` and, for `memory`, `{op}`. A report type the ruleset doesn't declare is an issue.
+
+**Told** in the log's header shows these rows. They start hidden. A cursor on a hidden row marks the last row before it that is shown. Stepping and seeking count every entry, and the log on disk and batches hold every entry.
+
+## An entity
+
+At a point of a match the inspector lists the fields that are worth reading: those away from their default, those with none, and those the last entry changed, which are marked. A D&D creature has some 460 fields, of which this lists a few dozen. The filter looks over the names of every field, and **All fields** lists every one. A field that the presentation file shows as cards shows its cards. Build's inspector lists an entity as the scenario starts it in the same way, with nothing marked and each value as written.
+
+Derived values are folded, and worked out only while open.
+
+For an agent, **Told** lists the reports it holds and what it recalls, by type and key, as `match.experience` gives them at the cursor. Each opens to its fields. Those the last entry added or changed are marked. One that was withdrawn is no longer listed.
+
+## A cell
+
+A cell reads `(3, 4)` on a flat map and `(3, 4, 2)` on a map with levels, the third number being its level. It reads so in the log, the inspector, the overlay and as the pointer passes.
+
+Which cell a click on a map with levels picks is in [`board.md`](board.md#looking-into-a-map). A referee's change to the ground is written with all three numbers. A heatmap counts by column.
+
+The Map tab shows a map with levels and doesn't edit it. The Files tab edits its text. Moving creatures on it is in [`building.md`](building.md#moving).
+
+## Seeing as one agent
+
+**View as**, beside the board in Run, shows what one agent may know at the cursor, to check that the rules hide what they should. It lists **Everything**, which it starts on, **The one deciding**, and each live agent by its label and seat, with its id where two have both the same. It changes no record, variant hash or replay position (INV-1).
+
+**The one deciding** is the agent of the decision at the cursor or next after it, and past the last decision the agent that made that one. An agent that doesn't exist yet at the cursor, or has died, falls back to Everything, and the control says so. An agent has died when it is gone, or when its field `dead` is true, as a D&D creature's is. A kind with no `dead` says it with `defeated`, as a Pathfinder creature's does: there a hero who is down is dying, and not yet defeated. D&D has both, and its `defeated` alone isn't death.
+
+**The state** is what core's `match.agentView` gives: what a ruleset's `visible` hides is left out, with the catalogue entries the agent has not been told of. The board, the tray and the inspector draw it, and with a fork open both boards do. How an instrument draws what is left out is in [`board.md`](board.md#what-cant-be-worked-out).
+
+**Private, not hidden.** Core leaves out what a `visible` hides and nothing else. A field that is not public, with no `visible` of its own or of its kind, is shown, and marked: an engine's view would leak it. The inspector marks each such field, and the board marks the chips and cards that read one. Globals are not marked.
+
+**The inspector** lists a field the agent can't see as `?`, and works out derived values as the agent would, `?` where one reads something hidden. A selected entity the agent can't see stays selected and reads *Not known to*. What another agent is told is not shown. Another's decision shows no options, and neither the inspector nor the log says how many there were, until **Show them, to fork** is pressed.
+
+**The log** hides the **Told** rows of other agents and keeps the rest. A row about something the agent can't see is marked **unseen**, and what it can't see reads as `?`:
+
+- the value of a field or global left out of its view;
+- a number, list or cell that another's decision names and that shows in nothing the agent then sees, such as a card passed face down;
+- a roll, when what it led to is hidden: the card it dealt, or the number it set. A roll that a signal the agent knows of announces is shown, as an attack roll is.
+
+The log lists what comes after the cursor too. There a card the agent doesn't know at the cursor reads as `?`, by its face or its number, and so does the roll that deals it. It knows a card it has seen face up, held or been told of since the deck was last made full. Any other is unknown, wherever it is at the cursor, between a deck and a hand included. A list with one unknown card reads wholly as `?`. An entry the agent doesn't know of plays no effect on the board.
+
+**Which numbers are cards.** In a list of numbers, any may be one. But in a report with a `cards` field another list is not, unless the look shows it as cards: gin rummy's `left` is deadwood. A number alone is taken for a card only when its field or param is named `card`, or the look shows that field as cards: an instrument with a `face` draws it as `[self.<field>]` or `[game.<field>]`, or a sentence takes its `.face`. So stud's bet of 40 stays a bet. A card kept in a field that none of these names reads as its number.
+
+**Not hidden.** A signal's numbers are shown, core having no `visible` for them. A card that comes later tells what follows from it in public globals, such as the suit led. A report's other numbers are shown, such as the deadwood and `left` of a gin rummy hand, or the strength of a stud hand, though they are worked out from cards that may read `?`. The roll of a face-up deal is shown, and says a little about the cards already gone.
+
+Forking, the debug overlay and scores are the tester's, and take no view. Build and Analyze show everything.
+
+## Compiled once
+
+Compiling takes two steps. The first compiles the rules: the kit, ruleset, modules, extensions, behavior sets and content. The second loads the scenario on its map and binds its seats. The page, the session worker and each batch worker keep the rules of the last two rulesets, and the last few variants loaded against them. So editing a scenario, a map or a binding, or switching between scenarios that share their rules, compiles no rules.
+
+A document is hashed once for as long as its text stands. The variant hash is taken over the hashes of the documents, the bindings and the core commit.
+
+A worker is sent an input once per variant hash. A worker that has dropped it asks again.
+
+While the page parses and compiles rules it doesn't hold, the top bar says "Loading the rules…".

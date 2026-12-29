@@ -17,7 +17,7 @@ updates:
       actions:
         patterns: ["*"]
 
-  # npm. Core (rpg-core) is pinned to a commit and bumped by hand: a new core
+  # npm. Core is pinned to a commit and bumped by hand: a new core
   # re-runs parity and can mark batches stale, so it is never automatic.
   - package-ecosystem: npm
     directory: /
@@ -26,7 +26,7 @@ updates:
     commit-message:
       prefix: build
     ignore:
-      - dependency-name: rpg-core
+      - dependency-name: "@bardic-inspiration/core"
     groups:
       npm:
         patterns: ["*"]

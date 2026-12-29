@@ -8,6 +8,7 @@
     "strict": true,
     "allowImportingTsExtensions": true,
     "noEmit": true,
+    "paths": { "core/*": ["./node_modules/@bardic-inspiration/core/*"] },
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
