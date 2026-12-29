@@ -74,7 +74,7 @@ describe('a D&D creature in the inspector', () => {
     await page.screenshot({ path: `${shots}told-inspector.png` });
   });
 
-  test('finds any field by the filter, and lists every one by the switch', async () => {
+  test('INV-1: the filter finds any field and the switch lists every one, and neither changes the match, the variant hash nor the replay position', async () => {
     const before = await held();
     const absent = await page.evaluate(() => {
       const watched = studio.watched!;
@@ -105,7 +105,7 @@ describe('a D&D creature in the inspector', () => {
     expect(await held()).toEqual(before);
   });
 
-  test('lists what the agent holds and recalls, by type and key', async () => {
+  test('INV-1: lists what the agent holds and recalls, by type and key, and opening a report changes neither the match nor the replay position', async () => {
     const expected = await page.evaluate(() => {
       const watched = studio.watched!;
       const experience = watched.cache.at(studio.state.cursor).experience[studio.state.selection!.entity!];
