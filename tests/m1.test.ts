@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { cellsOf } from '../src/board/overlay.ts';
-import { hashLog, sameCell, type GameEvent } from '../src/core.ts';
+import { hashLog, sameCell, showType, type GameEvent } from '../src/core.ts';
 import type { Compiled } from '../src/engine/input.ts';
 import { choiceOf, decisionAt, play, type Played } from '../src/engine/session.ts';
 import { StateCache, decisionsOf } from '../src/log/cursor.ts';
@@ -50,7 +50,12 @@ describe('with no presentation file', () => {
     expect(tree.roots.at(-1)!.kind).toBe('end');
     // A ruleset with a space has its map, and nothing says a number is a stack or a list a hand.
     expect(Boolean(presentation.container)).toBe(compiled.registry.hasSpace);
-    expect(presentation.components.every((instrument) => instrument.form.id === 'token')).toBe(true);
+    // A kind with a cell is a token; one that covers a list of cells and has no cell of its own is an area.
+    for (const { form, bound } of presentation.components) {
+      const fields = [...compiled.registry.kinds.get(bound.of!)!.fields.values()].map((field) => showType(field.type));
+      expect(form.id).toBe(fields.includes('cell') ? 'token' : 'area');
+      if (form.id === 'area') expect(fields).toContain('list<cell>');
+    }
   });
 
   test('the junkyard gets a token for machines and piles, colored by seat where there is one', () => {

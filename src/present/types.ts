@@ -34,6 +34,13 @@ export interface InstrumentDoc {
   cards?: Expr;
   face?: { rank?: Expr; suit?: Expr; text?: Expr };
   back?: boolean;
+  /** The `list<cell>` an area covers. */
+  cells?: Expr;
+  /** An expression for the key of the board an instrument's things are on, among `boards`. */
+  board?: Expr;
+  /** The report type a mark draws. */
+  report?: string;
+  glyph?: string | { by: string; values: Record<string, string> };
 }
 
 export type SentenceDoc = string | { text: string; then?: string[] };
@@ -67,6 +74,8 @@ export interface PresentationDoc {
   format: number;
   presentation: { ruleset: string; title?: string };
   instruments?: Record<string, InstrumentDoc>;
+  /** The map is drawn once for each entry, under its title. */
+  boards?: Record<string, string>;
   colors?: Record<string, Record<string, string>>;
   outcome?: string;
   sections?: SectionDoc[];
@@ -77,6 +86,8 @@ export interface PresentationDoc {
 export interface CheckContext {
   registry: Registry;
   scenario: Scenario;
+  /** The keys of `boards`, when the file lists them. */
+  boards?: string[];
   /** Reports a refusal at a path under the instrument, e.g. `.at`. */
   issue(path: string, message: string): void;
 }
@@ -130,6 +141,10 @@ export interface ItemBase {
   point: BoardPoint | null;
   label: string;
   dim: boolean;
+  /** The one board it is on, by its key in `boards`; absent when it is on every one. */
+  board?: string;
+  /** The centres of the cells a thing covers, when it is drawn as one shape over them. */
+  cells?: BoardPoint[];
 }
 
 export type { Issue };

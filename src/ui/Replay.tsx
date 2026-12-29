@@ -87,8 +87,8 @@ export function Replay({ board, scene, layout, active, interactive }: {
     last.current = scene.replay;
     const next = enabled ? effectsAt(scene.presentation, cache, cursor, (id) => {
       for (const { items } of layout) {
-        const point = items.find((item) => item.entity === id && item.point)?.point;
-        if (point) return point;
+        const item = items.find((one) => one.entity === id && one.point);
+        if (item) return board.along(item.point!, item.board);
       }
       return null;
     }) : [];
@@ -109,6 +109,6 @@ export function Replay({ board, scene, layout, active, interactive }: {
       ))}
     </svg>}
     {scene.presentation.hasTracked && layout.map(({ instrument, items }) => instrument.form.id === 'token' && items.map((item) => item.entity && item.point && !isAbove(item.point.h, level) &&
-      <Token key={item.key} item={item} scene={scene} project={project} active={item.entity === active} interactive={interactive} />))}
+      <Token key={item.key} item={{ ...item, point: board.along(item.point, item.board) }} scene={scene} project={project} active={item.entity === active} interactive={interactive} />))}
   </div>;
 }

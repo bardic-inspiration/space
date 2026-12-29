@@ -32,6 +32,7 @@ export function BoardView({ name, scene, heat, interactive, caption }: { name: s
   const level = useStudio((state) => state.level);
   const hidden = useStudio((state) => state.hiddenLayers);
   const overlay = useStudio((state) => state.overlay);
+  const decider = useStudio((state) => state.decision?.info?.agent);
   const inspecting = useStudio((state) => state.panel === 'inspect');
   const selection = useStudio((state) => state.selection);
   const marks = useStudio((state) => state.marks);
@@ -82,7 +83,7 @@ export function BoardView({ name, scene, heat, interactive, caption }: { name: s
   useLayoutEffect(() => {
     if (board && scene) board.show(scene.state, { animate: scene.animate, map, layout });
   }, [board, scene?.state, map, presentation, theme]);
-  useEffect(() => board?.setOverlay(interactive ? overlay : null), [board, overlay, interactive, scene?.state, map]);
+  useEffect(() => board?.setOverlay(interactive ? overlay : null, decider), [board, overlay, decider, interactive, scene?.state, map]);
   useEffect(() => board?.setSelection(interactive ? selection : null), [board, selection, interactive, scene?.state]);
   useEffect(() => board?.setHeatmap(heat ?? null), [board, heat, scene?.state, map]);
   useEffect(() => board?.setMarks(interactive ? marks : []), [board, marks, interactive, scene?.state, map]);

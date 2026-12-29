@@ -11,6 +11,7 @@ export interface Common extends Bound {
   at: { cell: Reader } | { place: Part[]; offset: [number, number] } | null;
   color: { fixed: string } | { by: string } | null;
   dim?: Reader;
+  board?: Reader;
 }
 
 /** Checks the parts every component has. Undefined when `of` names no kind, since nothing else can then be read. */
@@ -36,7 +37,12 @@ export function checkCommon(name: string, doc: InstrumentDoc, ctx: CheckContext)
     else color = { by: doc.color.by };
   }
   const dim = doc.dim === undefined ? undefined : reader(ctx, doc.dim, '.dim', { of: doc.of, expect: 'bool' })?.read;
-  return { name, of: doc.of, doc, at, color, dim };
+  let board: Reader | undefined;
+  if (doc.board !== undefined) {
+    if (!ctx.boards) ctx.issue('.board', 'the file lists no `boards`');
+    else board = reader(ctx, doc.board, '.board', { of: doc.of, expect: ['string', 'seat'] })?.read;
+  }
+  return { name, of: doc.of, doc, at, color, dim, board };
 }
 
 /** The entities an instrument has one component for: the live ones of its kind, or the match itself. */

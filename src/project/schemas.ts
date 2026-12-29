@@ -34,6 +34,8 @@ const instrument = closed({
   count: expr, unit: { type: 'number', exclusiveMinimum: 0 },
   // cards
   cards: expr, face: closed({ rank: expr, suit: expr, text: expr }), back: { type: 'boolean' },
+  // area and mark, and `board` on any component
+  cells: expr, board: expr, report: text, glyph: { anyOf: [text, closed({ by: text, values: record(text) }, ['by', 'values'])] },
 }, ['form']);
 
 const sentence = { anyOf: [text, closed({ text, then: { type: 'array', items: text } }, ['text'])] };
@@ -61,6 +63,7 @@ const schemas = {
     format,
     presentation: closed({ ruleset: text, title: text }, ['ruleset']),
     instruments: record(instrument),
+    boards: record(text),
     tracked: record(closed({ default: tracked, scenarios: record(tracked), entities: record(tracked) })),
     effects: closed({ signal: record(effect) }, ['signal']),
     colors: record(record(color)),

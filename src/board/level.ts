@@ -18,7 +18,14 @@ type Layout = { instrument: Instrument; items: ItemBase[] }[];
 export function shownOn(layout: Layout, map: SpaceMap | undefined): Layout {
   const level = map && cutOf(map)?.level;
   if (level === undefined) return layout;
-  return layout.map(({ instrument, items }) => ({ instrument, items: items.filter((item) => !isAbove(item.point?.h, level)) }));
+  return layout.map(({ instrument, items }) => ({ instrument, items: items.flatMap((item) => {
+    // A shape over several cells keeps those the cut leaves.
+    if (item.cells) {
+      const cells = item.cells.filter((cell) => !isAbove(cell.h, level));
+      return cells.length > 0 ? [{ ...item, cells }] : [];
+    }
+    return isAbove(item.point?.h, level) ? [] : [item];
+  }) }));
 }
 
 /** How many pieces of a layout stand above a level: entities, however many instruments each has. */
