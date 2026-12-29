@@ -1,0 +1,17 @@
+# What a batch of the Pathfinder slice measures, beside core's own record. The
+# "first" side is that of the first creature the scenario lists: the heroes. No
+# signal says who dealt damage, so it is counted by who took it, as the other
+# side's.
+format: 1
+metrics:
+  rounds: { value: "game.round" }
+  standing: { value: "all.creature.filter(c, c.able).size()" }
+  standingFirst: { value: "all.creature.filter(c, c.able && c.side == all.creature[0].side).size()" }
+  standingOther: { value: "all.creature.filter(c, c.able && c.side != all.creature[0].side).size()" }
+  damage: { at: { signal: hp.lose }, value: "amount", fold: sum }
+  damageByFirst: { at: { signal: hp.lose }, when: "target.side != all.creature[0].side", value: "amount", fold: sum }
+  damageByOther: { at: { signal: hp.lose }, when: "target.side == all.creature[0].side", value: "amount", fold: sum }
+  hitsByFirst: { at: { signal: hp.lose }, when: "target.side != all.creature[0].side", value: "true", fold: count }
+  hitsByOther: { at: { signal: hp.lose }, when: "target.side == all.creature[0].side", value: "true", fold: count }
+  # Where creatures fell.
+  deaths: { at: { signal: hp.empty }, value: "target.pos", fold: cells }
