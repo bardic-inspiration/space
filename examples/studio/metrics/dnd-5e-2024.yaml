@@ -1,9 +1,19 @@
-# What a batch of the D&D ruleset measures, beside core's own record.
+# What a batch of D&D measures, beside core's own record. Each scenario has two
+# sides, whatever they are called. The "first" side is that of the first
+# creature the scenario lists, which in core's scenarios is the adventurers, or
+# red in the duel.
 format: 1
 metrics:
   rounds: { value: "game.round" }
+  standing: { value: "all.creature.filter(c, c.fighting).size()" }
+  standingFirst: { value: "all.creature.filter(c, c.fighting && c.side == all.creature[0].side).size()" }
+  standingOther: { value: "all.creature.filter(c, c.fighting && c.side != all.creature[0].side).size()" }
   bloodied: { value: "all.creature.filter(c, c.hp * 2 <= c.hpMax).size()" }
-  standing: { value: "all.creature.filter(c, !c.defeated).size()" }
-  bigHits: { at: { signal: hp.lose }, value: "amount >= target.hpMax / 2", fold: count }
   damage: { at: { signal: hp.lose }, value: "amount", fold: sum }
-  deaths: { at: { signal: hp.lose }, when: "amount >= target.hp", value: "target.pos", fold: cells }
+  damageByFirst: { at: { signal: damage.landed }, when: "by.side == all.creature[0].side && target.side != by.side", value: "amount", fold: sum }
+  damageByOther: { at: { signal: damage.landed }, when: "by.side != all.creature[0].side && target.side != by.side", value: "amount", fold: sum }
+  hitsByFirst: { at: { signal: blow.landed }, when: "attacker.side == all.creature[0].side", value: "true", fold: count }
+  hitsByOther: { at: { signal: blow.landed }, when: "attacker.side != all.creature[0].side", value: "true", fold: count }
+  bigHits: { at: { signal: hp.lose }, value: "amount >= target.hpMax / 2", fold: count }
+  # Where creatures fell.
+  deaths: { at: { signal: hp.empty }, value: "target.pos", fold: cells }

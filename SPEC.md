@@ -6,7 +6,6 @@ The design is in one file per area, so that sessions working side by side delete
 
 | Read | For |
 |---|---|
-| [`spec/board.md`](spec/board.md) | The looks that ship |
 | [`spec/inspecting.md`](spec/inspecting.md) | Decisions with hundreds of options, what agents are told, and seeing a match as one agent |
 
 ## Open questions
