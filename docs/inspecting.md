@@ -87,11 +87,11 @@ The Map tab shows a map with levels and doesn't edit it. The Files tab edits its
 - a number, list or cell that another's decision names and that shows in nothing the agent then sees, such as a card passed face down;
 - a roll, when what it led to is hidden: the card it dealt, or the number it set. A roll that a signal the agent knows of announces is shown, as an attack roll is.
 
-The log lists what comes after the cursor too. There a card the agent can't see at the cursor reads as `?`, by its face or its number, and so does the roll that deals it. A card it can see elsewhere, as the top of a pile or one it holds a report of, reads as itself. An entry the agent doesn't know of plays no effect on the board.
+The log lists what comes after the cursor too. There a card the agent doesn't know at the cursor reads as `?`, by its face or its number, and so does the roll that deals it. It knows a card it has seen face up, held or been told of since the deck was last made full. Any other is unknown, wherever it is at the cursor, between a deck and a hand included. A list with one unknown card reads wholly as `?`. An entry the agent doesn't know of plays no effect on the board.
 
-**Which numbers are cards.** In a list of numbers, any may be one. A number alone is taken for a card only when its field or param is named `card`, or the look shows that field as cards: an instrument with a `face` draws it as `[self.<field>]` or `[game.<field>]`, or a sentence takes its `.face`. So stud's bet of 40 stays a bet. A card kept in a field that none of these names reads as its number.
+**Which numbers are cards.** In a list of numbers, any may be one. But in a report with a `cards` field another list is not, unless the look shows it as cards: gin rummy's `left` is deadwood. A number alone is taken for a card only when its field or param is named `card`, or the look shows that field as cards: an instrument with a `face` draws it as `[self.<field>]` or `[game.<field>]`, or a sentence takes its `.face`. So stud's bet of 40 stays a bet. A card kept in a field that none of these names reads as its number.
 
-**Not hidden.** A signal's numbers are shown, core having no `visible` for them. A card that comes later tells what follows from it in public globals, such as the suit led.
+**Not hidden.** A signal's numbers are shown, core having no `visible` for them. A card that comes later tells what follows from it in public globals, such as the suit led. A report's other numbers are shown, such as the deadwood and `left` of a gin rummy hand, or the strength of a stud hand, though they are worked out from cards that may read `?`. The roll of a face-up deal is shown, and says a little about the cards already gone.
 
 Forking, the debug overlay and scores are the tester's, and take no view. Build and Analyze show everything.
 

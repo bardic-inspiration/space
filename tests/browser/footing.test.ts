@@ -102,6 +102,34 @@ test('a large creature put half into rock is refused, with no id typed or its se
   expect(await page.evaluate(() => studio.state.variant)).toBe('@ravine-bridge');
 });
 
+test('with a content file in error, a creature is still added both ways, unmeasured, and the page doesn’t throw', async () => {
+  await entities('@ravine-bridge');
+  const file = 'content/armor.yaml';
+  const sound = await page.evaluate((rel) => studio.document(rel).text!, file);
+  const write = (written: string) => page.evaluate(([rel, text]) => { studio.writeDocument(rel, text); }, [file, written]);
+  const listed = () => page.locator('[data-testid="entity-list"] li').count();
+  const before = await listed();
+  answer('broken');
+  await write(`${sound}zzz: 1\n`);
+  await page.waitForFunction(() => studio.state.variant === 'broken' && studio.state.issues.length > 0);
+  await page.evaluate(() => studio.set({ error: null, notice: null }));
+  await page.getByRole('combobox', { name: 'Kind' }).selectOption('creature');
+  await page.locator('[aria-label="pos"]').fill('5,4,3');
+  await page.getByRole('textbox', { name: 'Entity id' }).fill('typed-in');
+  await page.getByRole('button', { name: 'Add the creature' }).click();
+  await expect.poll(listed).toBe(before + 1);
+  expect(await page.evaluate(() => [studio.state.error, studio.state.notice])).toEqual([null, expect.stringContaining('size can’t be worked out')]);
+  if (!(await page.locator('details.content').getAttribute('open') !== null)) await page.locator('details.content summary').click();
+  await page.getByRole('textbox', { name: 'Find content' }).fill('worg');
+  await page.locator('[data-kind="creature"] [data-entry="worg"]').click();
+  await page.getByRole('combobox', { name: 'Place seat' }).selectOption({ index: 1 });
+  await page.getByRole('combobox', { name: 'Place side' }).fill('monsters');
+  for (const [part, value] of [['x', 3], ['y', 4], ['level', 3]] as const) await page.getByRole('spinbutton', { name: `Place pos ${part}` }).fill(String(value));
+  await page.getByRole('button', { name: 'Add it' }).click();
+  await expect.poll(listed).toBe(before + 2);
+  expect(errors).toEqual([]);
+});
+
 test('an expression that can’t be worked out is noted, and is not an error', async () => {
   await select('dnd-5e-2024', '@worg-vs-scout');
   await page.evaluate(() => {

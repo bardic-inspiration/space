@@ -413,7 +413,13 @@ function sizeWritten(text: string): number | null {
   if (!compiled || !resolved) return null;
   const { registry, behaviors } = compiled;
   const { entities = [], links, seats } = parseYaml(text) as ScenarioDoc;
-  const content = loadContent(registry, resolved.input.content);
+  let content: ReturnType<typeof loadContent>;
+  try {
+    content = loadContent(registry, resolved.input.content);
+  } catch (error) {
+    if (!(error instanceof CompileError)) throw error;
+    return null;
+  }
   const last = entities.length - 1;
   const added = entities[last];
   const entry = added.from === undefined ? undefined : content.entries.get(added.from);

@@ -160,28 +160,116 @@ function shownBy(compiled: Compiled, tree: LogTree, seq: number, stateAt: (count
   return shown;
 }
 
-/**
- * The card numbers a view leaves out: those of the lists of them it doesn't
- * have, but for the cards it shows elsewhere, as the top of a pile. The log
- * lists what comes after the cursor too, where a card the agent can't see yet
- * may be played.
- */
-export function secretCards({ drawn }: { drawn: ReadonlySet<string> }, registry: Registry, view: State, truth: State, agent: string): ReadonlySet<number> {
-  const secret = new Set<number>();
-  const shown: Value[] = [];
-  const add = (name: string, value: Value | undefined, held: Value | undefined, type: ValueType) => {
-    if (!holdsCard(name, type, drawn)) return;
-    if (held !== undefined) shown.push(held);
-    else if (type.k === 'list') for (const card of [value ?? []].flat()) secret.add(card as number);
+interface Knowledge {
+  /** Every card the log puts in a list that a `visible` can hide. */
+  cards: ReadonlySet<number>;
+  /** The entries read so far, and what the view then showed, by where. */
+  read: number;
+  held: Map<string, number[]>;
+  /** At which entry the agent came to see a card, or lost track of it. */
+  changes: { seq: number; card: number; seen: boolean }[];
+  /** The last cursor asked about, and its answer. */
+  last?: { cursor: number; secret: ReadonlySet<number> };
+}
+
+const knowledge = new WeakMap<ReadonlySet<string>, WeakMap<LogTree, Map<string, Knowledge>>>();
+
+/** The cards that can be out of an agent's sight, as a deck's are. */
+function cardsOf(registry: Registry, tree: LogTree, drawn: ReadonlySet<string>): Set<number> {
+  const cards = new Set<number>();
+  const kinds = new Map<string, string>();
+  const add = (name: string, value: Value | undefined, type: ValueType | undefined, hidable: boolean) => {
+    if (hidable && type?.k === 'list' && holdsCard(name, type, drawn)) for (const card of [value ?? []].flat()) cards.add(card as number);
   };
-  for (const [id, entity] of Object.entries(truth.entities)) {
-    for (const [name, spec] of registry.kinds.get(entity.kind)!.fields) add(name, entity.fields[name], view.entities[id]?.fields[name], spec.type);
+  const field = (kind: string, name: string, value: Value | undefined) => {
+    const spec = registry.kinds.get(kind);
+    const held = spec?.fields.get(name);
+    add(name, value, held?.type, held?.visible !== undefined || spec?.visible !== undefined);
+  };
+  for (const node of tree.bySeq) {
+    const entry = node?.entry;
+    if (entry?.t === 'create') {
+      kinds.set(entry.id, entry.kind);
+      for (const [name, value] of Object.entries(entry.fields)) field(entry.kind, name, value);
+    } else if (entry?.t === 'set' && entry.key === undefined) field(kinds.get(entry.id) ?? '', entry.field, entry.value);
+    else if (entry?.t === 'global' && entry.key === undefined) {
+      const spec = registry.globals.get(entry.field);
+      add(entry.field, entry.value, spec?.type, spec?.visible !== undefined);
+    }
   }
-  for (const [name, spec] of registry.globals) add(name, truth.game[name], view.game[name], spec.type);
+  return cards;
+}
+
+/** The cards a view shows, by where it shows them. */
+function shownAt(registry: Registry, view: State, agent: string, drawn: ReadonlySet<string>): Map<string, number[]> {
+  const found = new Map<string, number[]>();
+  const add = (where: string, value: Value | undefined) => {
+    if (value !== undefined) found.set(where, [value].flat() as number[]);
+  };
+  for (const [id, entity] of Object.entries(view.entities)) {
+    for (const [name, spec] of registry.kinds.get(entity.kind)!.fields) {
+      if (holdsCard(name, spec.type, drawn)) add(`${id}.${name}`, entity.fields[name]);
+    }
+  }
+  for (const [name, spec] of registry.globals) if (holdsCard(name, spec.type, drawn)) add(name, view.game[name]);
   // What it holds a report of, it knows.
-  for (const reports of Object.values(view.experience[agent] ?? {})) {
-    for (const { current } of Object.values(reports)) shown.push(current?.fields.card ?? [], current?.fields.cards ?? []);
+  for (const [report, byKey] of Object.entries(view.experience[agent] ?? {})) {
+    for (const [key, { current }] of Object.entries(byKey)) {
+      add(`${report}.${key}.card`, current?.fields.card);
+      add(`${report}.${key}.cards`, current?.fields.cards);
+    }
   }
-  for (const card of shown.flat()) secret.delete(card as number);
+  return found;
+}
+
+/** Reads the log on to a cursor. */
+function readTo(known: Knowledge, compiled: Compiled, tree: LogTree, cursor: number, stateAt: (count: number) => State, agent: string, drawn: ReadonlySet<string>): void {
+  const { registry } = compiled;
+  for (; known.read < cursor; known.read++) {
+    const seq = known.read;
+    const entry = tree.bySeq[seq]?.entry;
+    if (entry?.t !== 'set' && entry?.t !== 'global' && entry?.t !== 'create' && entry?.t !== 'destroy' && entry?.t !== 'observe' && entry?.t !== 'withdraw' && entry?.t !== 'memory') continue;
+    const state = stateAt(seq + 1);
+    if (!isAgent(registry, state, agent)) continue;
+    // A list no one ever sees that takes several cards at once is a deck made full again: where they are is lost.
+    if (entry.t === 'global' && entry.key === undefined && registry.globals.get(entry.field)?.visible?.constant === false && Array.isArray(entry.value)) {
+      const before = new Set([stateAt(seq).game[entry.field] ?? []].flat());
+      const back = entry.value.filter((card) => !before.has(card as number)) as number[];
+      if (back.length > 1) for (const card of back) known.changes.push({ seq, card, seen: false });
+    }
+    const held = shownAt(registry, viewFor(compiled, state, agent), agent, drawn);
+    // Only what newly shows somewhere: a hand not yet cleared says nothing of the next deal.
+    for (const [where, cards] of held) {
+      const was = known.held.get(where);
+      for (const card of cards) if (!was?.includes(card)) known.changes.push({ seq, card, seen: true });
+    }
+    known.held = held;
+  }
+}
+
+/**
+ * The cards `agent` doesn't know at a cursor: every one of the match's but those
+ * it has seen face up, held or been told of since the deck was last made full.
+ * The log lists what comes after the cursor too, where one of them may be named.
+ */
+export function secretCards({ drawn }: { drawn: ReadonlySet<string> }, compiled: Compiled, tree: LogTree, cursor: number, stateAt: (count: number) => State, agent: string): ReadonlySet<number> {
+  let trees = knowledge.get(drawn);
+  if (!trees) knowledge.set(drawn, trees = new WeakMap());
+  let agents = trees.get(tree);
+  if (!agents) trees.set(tree, agents = new Map());
+  let known = agents.get(agent);
+  if (!known) agents.set(agent, known = { cards: cardsOf(compiled.registry, tree, drawn), read: 0, held: new Map(), changes: [] });
+  if (known.last?.cursor === cursor) return known.last.secret;
+  const secret = new Set(known.cards);
+  // No card can be hidden: nothing to read.
+  if (secret.size > 0) {
+    readTo(known, compiled, tree, cursor, stateAt, agent, drawn);
+    for (const change of known.changes) {
+      if (change.seq >= cursor) break;
+      if (change.seen) secret.delete(change.card);
+      else if (known.cards.has(change.card)) secret.add(change.card);
+    }
+  }
+  known.last = { cursor, secret };
   return secret;
 }

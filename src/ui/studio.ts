@@ -443,7 +443,7 @@ export class Studio {
 
   private secretOf(watched: Watched, agent: string): ReadonlySet<number> {
     const truth = watched.cache.at(this.state.cursor);
-    return isLive(watched.compiled.registry, truth, agent) ? secretCards(watched.presentation, watched.compiled.registry, viewFor(watched.compiled, truth, agent), truth, agent) : new Set();
+    return isLive(watched.compiled.registry, truth, agent) ? secretCards(watched.presentation, watched.compiled, watched.tree, this.state.cursor, (count) => watched.rows.at(count), agent) : new Set();
   }
 
   /** What of an entry `agent` doesn't know. */

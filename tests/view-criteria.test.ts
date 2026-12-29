@@ -17,6 +17,7 @@ import { hiddenField, isLive, leaks, viewFor } from '../src/present/view.ts';
 import { MemoryFiles } from '../src/project/files.ts';
 import { Project } from '../src/project/project.ts';
 import { compiledOf, exampleFiles } from './helpers.ts';
+import { cursorsOf, seenAt } from './seen.ts';
 import { hideCreatures } from './view-variant.ts';
 
 const project = await Project.open(new MemoryFiles(exampleFiles()));
@@ -63,15 +64,13 @@ function watch(ruleset: string, variant = scenarioOf(ruleset), from = project) {
     registry: compiled.registry, presentation, tree, stateAt: (count) => rows.at(count),
     ...(agent === undefined ? {} : {
       unseen: (one: GameEvent) => unseenIn(compiled, tree, one, (count) => rows.at(count), agent),
-      secret: entry.seq < cursor ? undefined : secretCards(presentation, compiled.registry, viewFor(compiled, cache.at(cursor), agent), cache.at(cursor), agent),
+      secret: entry.seq < cursor ? undefined : secretOf(agent, cursor),
     }),
   }));
   const unseen = (entry: GameEvent, agent: string) => unseenIn(compiled, tree, entry, (count) => rows.at(count), agent);
-  return { compiled, log, cache, presentation, look, row, unseen };
+  const secretOf = (agent: string, cursor: number) => secretCards(presentation, compiled, tree, cursor, (count) => rows.at(count), agent);
+  return { compiled, log, cache, presentation, look, row, unseen, secretOf };
 }
-
-/** A ruleset's shipped look, bound to a match of it. */
-const look = (compiled: Compiled, ruleset: string) => bindPresentation(project.doc<PresentationDoc>(`studio/presentation/${ruleset}/default.yaml`), compiled);
 
 const items = (presentation: Presentation, state: Parameters<Presentation['layout']>[0], name: string) =>
   presentation.layout(state).find(({ instrument }) => instrument.name === name)!.items;
@@ -137,6 +136,7 @@ describe.each([
 // The fields, params and reports that hold a card as its number, as a row names them.
 const NUMBERED = /(?:\.(?:cards|passing|played|hand|down|up|hole|board|top|barred)|\b(?:cards|card|theirs)|\b(?:holds|holds down|shows|is dealt|board:|dealt)) (\d+(?:, \d+)*)(?![\d♣♦♥♠])/g;
 const IN_GAME = /\bgame\.(?:top|barred) /;
+const FACE = /(?:10|[2-9JQKA])[♣♦♥♠]/g;
 
 const isTold = (entry: GameEvent) => entry.t === 'observe' || entry.t === 'withdraw' || entry.t === 'memory';
 const roll = /^roll \d+d\d+: /;
@@ -151,12 +151,11 @@ describe.each([
   const playersOf = (cache: StateCache, at: number) => Object.entries(cache.at(at).entities).filter(([, entity]) => entity.kind === 'player').map(([id]) => id);
 
   test('gives the number of no card that reads as `?`', () => {
-    const { compiled, log, cache, row } = watch(ruleset);
+    const { log, cache, row, secretOf } = watch(ruleset);
     const [me] = playersOf(cache, log.length);
     let hidden = 0;
     for (const seq of decisionsOf(log).filter((_, index) => [2, 9, 30, 70].includes(index))) {
-      const truth = cache.at(seq);
-      const secret = secretCards(look(compiled, ruleset), compiled.registry, viewFor(compiled, truth, me), truth, me);
+      const secret = secretOf(me, seq);
       expect(secret.size).toBeGreaterThan(0);
       for (const entry of log.slice(seq)) {
         if (isTold(entry) && (entry as { agent: string }).agent !== me) continue;
@@ -169,6 +168,45 @@ describe.each([
       }
     }
     expect(hidden).toBeGreaterThan(0);
+  });
+
+  // Between two decisions a card can be in no list at all.
+  test('names no card it hasn’t seen at any cursor, and every one it has', () => {
+    const { log, cache, row, secretOf, compiled } = watch(ruleset);
+    const stud = ruleset === 'seven-card-stud';
+    const stateAt = (count: number) => cache.at(count);
+    const cursors = cursorsOf(log, stateAt);
+    /** The card each roll dealt: the one its draw took from the deck. */
+    const dealt = new Map(log.flatMap((entry) => {
+      if (entry.t !== 'roll') return [];
+      const next = log[entry.seq + 1] as Extract<GameEvent, { t: 'global' }>;
+      const left = new Set(next.value as number[]);
+      return [[entry.seq, (cache.at(next.seq).game[next.field] as number[]).find((card) => !left.has(card))!] as const];
+    }));
+    for (const agent of playersOf(cache, log.length)) {
+      const seen = seenAt(compiled, log, stateAt, agent, cursors, stud);
+      for (const cursor of cursors) {
+        const known = seen.get(cursor)!;
+        // Worked out from the views alone, so that the rows are judged apart from what the code takes for secret.
+        const secret = new Set([...Array(52).keys()].filter((card) => !known.has(card)));
+        const faces = new Set([...secret].map(faceOf));
+        const leaked: string[] = [];
+        for (const entry of log.slice(cursor)) {
+          if (isTold(entry) && (entry as { agent: string }).agent !== agent) continue;
+          if (entry.t === 'roll') {
+            if (secret.has(dealt.get(entry.seq)!) && !row(entry, agent, cursor).endsWith('?')) leaked.push(`${entry.seq} rolls ${faceOf(dealt.get(entry.seq)!)}`);
+            continue;
+          }
+          if (entry.t === 'seed' || entry.t === 'end') continue;
+          const said = row(entry, agent, cursor);
+          if (stud && IN_GAME.test(said)) continue;
+          const named = [...said.matchAll(NUMBERED)].flatMap((found) => found[1].split(', ').map(Number)).filter((card) => secret.has(card));
+          if (named.length > 0 || said.match(FACE)?.some((face) => faces.has(face))) leaked.push(`${entry.seq} ${said}`);
+        }
+        expect(leaked.slice(0, 3), `${agent} at ${cursor}`).toEqual([]);
+        expect([...secretOf(agent, cursor)].sort((a, b) => a - b), `${agent} at ${cursor}`).toEqual([...secret]);
+      }
+    }
   });
 
   test('gives no roll that dealt a card it can’t see, and every roll that dealt one it can', () => {
@@ -208,15 +246,26 @@ test('a view’s log keeps what the agent may know: its own card, a card face up
   const player = Object.entries(gin.cache.at(gin.log.length).entities).find(([, entity]) => entity.kind === 'player')![0];
   const at = decisionsOf(gin.log)[4];
   const top = gin.cache.at(at).game.top as number;
-  expect(secretCards(look(gin.compiled, 'gin-rummy'), gin.compiled.registry, viewFor(gin.compiled, gin.cache.at(at), player), gin.cache.at(at), player).has(top)).toBe(false);
+  expect(gin.secretOf(player, at).has(top)).toBe(false);
 
   // Stud's largest bet is a number that a card of the deck has too.
   const stud = watch('seven-card-stud');
   const first = Object.entries(stud.cache.at(stud.log.length).entities).find(([, entity]) => entity.kind === 'player')![0];
   const before = decisionsOf(stud.log)[2];
-  const secret = secretCards(look(stud.compiled, 'seven-card-stud'), stud.compiled.registry, viewFor(stud.compiled, stud.cache.at(before), first), stud.cache.at(before), first);
+  const secret = stud.secretOf(first, before);
   const bet = stud.log.slice(before).find((entry) => entry.t === 'global' && entry.field === 'top' && secret.has(entry.value as number)) as Extract<GameEvent, { t: 'global' }>;
   expect(stud.row(bet, first, before)).toBe(`set game.top ${bet.value}`);
+});
+
+test('a report’s other numbers read the same whatever the cards are', () => {
+  const { log, cache, row } = watch('gin-rummy');
+  const me = Object.entries(cache.at(log.length).entities).find(([, entity]) => entity.kind === 'player')![0];
+  const before = decisionsOf(log)[2];
+  const hands = log.slice(before).filter((entry) => entry.t === 'observe' && entry.agent === me && entry.report === 'hand');
+  const left = hands.map((entry) => row(entry, me, before)).filter((said) => said.includes('left '));
+  expect(left.length).toBeGreaterThan(0);
+  for (const said of left) expect(said).not.toContain('left ?');
+  expect(left.some((said) => /left \d/.test(said))).toBe(true);
 });
 
 test('pathfinder as one creature: the roll of another’s initiative reads `?`, and an attack roll doesn’t', () => {
