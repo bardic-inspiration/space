@@ -74,12 +74,12 @@ describe('the shipped presentation files', () => {
     expect(bindPresentation(doc, compiledFor(ruleset, variant), id).issues).toEqual([]);
   });
 
-  test('between them they use all four forms', () => {
+  test('between them they use all five forms', () => {
     const forms = new Set(shipped.flatMap(([ruleset, id, variant]) => {
       const presentation = bindPresentation(presentationDoc(ruleset, id), compiledFor(ruleset, variant));
       return [presentation.container!, ...presentation.components].map((instrument) => instrument.form.id);
     }));
-    expect([...forms].sort()).toEqual(['cards', 'chips', 'map', 'token']);
+    expect([...forms].sort()).toEqual(['area', 'cards', 'chips', 'map', 'token']);
   });
 
   test('a refused part is reported by path and falls back', () => {
