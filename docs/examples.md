@@ -18,7 +18,7 @@ A ruleset with no look gets the default instruments. An intent's sentence can na
 
 Both `default` looks give each creature an icon for its role and its side's color, dim one that is out of the fight, and give it an HP bar, which shows on hover, focus or selection. The log is cut into rounds and turns.
 
-- **D&D** looks its layers apart: difficult ground, stairs, ladders, water, bars, low walls, obscurement, dim light and darkness, and ice. Rock has no color of its own: on a map with levels its height shows it, and the light on it shows. Effects mark a weapon's hit and miss, a spell on its target, the aim of an area spell and those caught in it, and a saving throw.
+- **D&D** looks its layers apart: difficult ground, stairs, ladders, water, bars, low walls, obscurement, dim light and darkness, and ice. Effects mark a weapon's hit and miss, a spell on its target, the aim of an area spell and those caught in it, and a saving throw.
 - **Pathfinder** marks a loss of Hit Points and a check.
 
 The log has a sentence for every intent chosen in seeds 1 to 3 of the two rulesets' scenarios, and for every signal emitted ten times or more, but for those that only wire rules together. `tests/looks.test.ts` lists those, with why.
@@ -29,6 +29,7 @@ The log has a sentence for every intent chosen in seeds 1 to 3 of the two rulese
 
 - An intent's `target` is a string, so a sentence shows the entity's id and not its chip.
 - A sentence can't put words to a number: a Pathfinder check gives its degree as 0 to 3.
+- A solid cell takes the color of one layer only, and rock comes first, so dim light or darkness on solid rock doesn't show.
 - An effect can't draw a spell's area: no D&D signal carries its cells.
 
 ## Notices
