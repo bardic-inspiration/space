@@ -94,12 +94,20 @@ describe('at their height', () => {
     const kit = { theme: () => ({ good: '#000002', bad: '#ff0000' }) } as unknown as BoardKit;
     const group = new THREE.Group();
     drawOverlay(group, [call], bridgeMap, kit);
-    const [bar, from, to] = group.children as THREE.Mesh[];
-    expect(from.position.y).toBeCloseTo(5.12);
-    expect(to.position.y).toBeCloseTo(1.12);
-    bar.updateMatrixWorld();
+    // Bars share one mesh and dots another: each mark is an instance, with a matrix of its own.
+    const [bar, dots] = ['bar', 'dot'].map((name) => group.getObjectByName(name) as THREE.InstancedMesh);
+    const placed = (mesh: THREE.InstancedMesh, at: number) => {
+      const matrix = new THREE.Matrix4();
+      mesh.getMatrixAt(at, matrix);
+      return matrix;
+    };
+    expect(dots.count).toBe(2);
+    // The farther from the camera is drawn first: from above, the lower.
+    const [to, from] = [0, 1].map((at) => new THREE.Vector3().setFromMatrixPosition(placed(dots, at)));
+    expect(from.y).toBeCloseTo(5.12);
+    expect(to.y).toBeCloseTo(1.12);
     bar.geometry.computeBoundingBox();
-    const box = bar.geometry.boundingBox!.clone().applyMatrix4(bar.matrixWorld);
+    const box = bar.geometry.boundingBox!.clone().applyMatrix4(placed(bar, 0));
     expect([box.min.y, box.max.y].map(Math.round)).toEqual([1, 5]);
 
     const cut = new THREE.Group();
