@@ -1,8 +1,10 @@
-// Seeing as one agent (`docs/inspecting.md`): what a view draws in the shipped
-// looks, what it leaves out, what reads as unknown, and what the log may say.
+// Seeing as one agent (`docs/inspecting.md`): that the state drawn for an agent
+// is core's, what a view draws in the shipped looks, what it leaves out, what
+// reads as unknown, and what the log may say. Each match is played once.
 
 import { describe, expect, test } from 'vitest';
-import type { GameEvent } from '../src/core.ts';
+import { Match, type GameEvent } from '../src/core.ts';
+import type { Compiled } from '../src/engine/input.ts';
 import { play } from '../src/engine/session.ts';
 import type { CardsItem } from '../src/forms/cards.ts';
 import { decisionsOf, StateCache } from '../src/log/cursor.ts';
@@ -19,9 +21,38 @@ import { hideCreatures } from './view-variant.ts';
 
 const project = await Project.open(new MemoryFiles(exampleFiles()));
 
-function watch(ruleset: string, variant = project.variants(ruleset).find((held) => held.base)!.id, from = project) {
-  const compiled = compiledOf(from, ruleset, variant);
-  const { log } = play(compiled, 1);
+/** The scenario a ruleset is tried on. D&D's first is its longest by far. */
+const scenarioOf = (ruleset: string): string => (ruleset === 'dnd-5e-2024' ? '@worg-vs-scout' : project.variants(ruleset).find((held) => held.base)!.id);
+
+/** Seed 1 of a shipped scenario, stepped once: its log, and each decision where the state drawn isn't `match.agentView`. */
+const stepped = new Map<string, { compiled: Compiled; log: GameEvent[]; decisions: number; differ: number[] }>();
+function step(ruleset: string, variant: string) {
+  let found = stepped.get(`${ruleset}/${variant}`);
+  if (found) return found;
+  const compiled = compiledOf(project, ruleset, variant);
+  const match = new Match(compiled.registry, compiled.scenario, 1);
+  const seats = compiled.seats();
+  const differ: number[] = [];
+  let decisions = 0;
+  for (let decision = match.advance(); decision; decision = match.advance()) {
+    // As text: `toEqual` over a whole state at every decision is slow.
+    if (JSON.stringify(viewFor(compiled, match.state, decision.agent)) !== JSON.stringify(match.agentView(decision.agent))) differ.push(decisions);
+    decisions += 1;
+    match.step(seats);
+  }
+  stepped.set(`${ruleset}/${variant}`, found = { compiled, log: match.log, decisions, differ });
+  return found;
+}
+
+test.each(project.rulesets())('%s: the state drawn for the deciding agent equals match.agentView of it', (ruleset) => {
+  const { decisions, differ } = step(ruleset, scenarioOf(ruleset));
+  expect(decisions).toBeGreaterThan(0);
+  expect(differ).toEqual([]);
+});
+
+/** A match to look at: a shipped one, or one of another project's. */
+function watch(ruleset: string, variant = scenarioOf(ruleset), from = project) {
+  const { compiled, log } = from === project ? step(ruleset, variant) : ((held: Compiled) => ({ compiled: held, log: play(held, 1).log }))(compiledOf(from, ruleset, variant));
   const cache = new StateCache(log);
   const rows = new StateCache(log);
   const look = () => bindPresentation(from.doc<PresentationDoc>(`studio/presentation/${ruleset}/default.yaml`), compiled);
@@ -117,7 +148,7 @@ test('a view raises no note, and leaves none that would hide a real one', () => 
 
 test('the private fields of the shipped rulesets that no `visible` hides are these', () => {
   const found = Object.fromEntries(project.rulesets().map((ruleset) => {
-    const { registry } = compiledOf(project, ruleset, project.variants(ruleset).find((held) => held.base)!.id);
+    const { registry } = step(ruleset, scenarioOf(ruleset)).compiled;
     return [ruleset, [...registry.kinds.values()].flatMap((kind) => [...kind.fields.keys()].filter((field) => leaks(registry, kind.name, field)).map((field) => `${kind.name}.${field}`))];
   }));
   const { 'dnd-5e-2024': dnd, ...others } = found;
