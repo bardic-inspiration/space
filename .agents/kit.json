@@ -5,7 +5,13 @@
     "npx playwright install chromium"
   ],
   "checks": "npm run validate",
-  "docs": { "except": ["docs/studio.md"] },
+  "docs": { "except": ["docs/studio.md", "docs/examples.md"] },
+  "groups": {
+    "site": [
+      "src/**", "examples/**", "index.html", "tests/browser/**", "tests/helpers.ts",
+      "package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", ".github/workflows/ci.yml"
+    ]
+  },
   "title": {
     "pattern": "^(feat|fix|docs|test|refactor|chore|ci|build|style)(\\([a-z0-9][a-z0-9._/-]*\\))?!?: \\S",
     "help": "type(scope): imperative subject, where type is feat, fix, docs, test, refactor, chore, ci, build or style",
