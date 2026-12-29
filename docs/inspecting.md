@@ -27,7 +27,7 @@ A cell reads `(3, 4)` on a flat map and `(3, 4, 2)` on a map with levels, the th
 
 Which cell a click on a map with levels picks is in [`board.md`](board.md#looking-into-a-map). A referee's change to the ground is written with all three numbers. A heatmap counts by column.
 
-The Map tab shows a map with levels and doesn't edit it. The Files tab edits its text. Dragging a creature there leaves it on its level.
+The Map tab shows a map with levels and doesn't edit it. The Files tab edits its text. Moving creatures on it is in [`building.md`](building.md#moving).
 
 ## Compiled once
 

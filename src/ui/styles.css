@@ -324,3 +324,17 @@ progress { width: 160px; }
   .mode-run:not(.presenting) .work[data-panel] { grid-template-columns: 52% 48%; grid-template-rows: 100%; }
   .mode-run .close-panel { top: 12px; }
 }
+
+/* Placing from content. */
+.content input { width: 100%; }
+.files button.group { padding: 2px 8px; color: var(--muted); font-size: 11px; text-transform: uppercase; background: var(--band); }
+.files button.on { font-weight: 600; }
+ul.entities { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.cell-value, .field-value { display: flex; gap: 4px; min-width: 0; }
+.cell-value input { width: 56px; }
+.field-value > input, .field-value > select { flex: 1; min-width: 0; }
+.content summary::before { content: '▸ '; }
+.content[open] summary::before { content: '▾ '; }
+.content summary { padding: 4px 0; font-weight: 600; }
+ul.entities button.on:hover:not(:disabled), .content button.on:hover:not(:disabled) { background: var(--ink); }
+.cell-value small { align-self: center; color: var(--muted); }
