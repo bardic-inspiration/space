@@ -4,6 +4,8 @@
 
 import { compileRules, loadInput, type Compiled, type Rules, type RunInput } from './input.ts';
 
+/** How many loaded variants a thread keeps. */
+export const HELD = 4;
 /** How many compiled rules a thread keeps. */
 const RULES = 2;
 

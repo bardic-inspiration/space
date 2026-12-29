@@ -3,7 +3,7 @@
 
 import type { GameEvent, MatchRecord } from '../core.ts';
 import type { BatchRecord, MetricsDoc } from '../analyze/metrics.ts';
-import type { Run } from './cache.ts';
+import { HELD, type Run } from './cache.ts';
 import type { BatchReply, BatchRequest, Issue, SessionReply, SessionRequest } from './protocol.ts';
 import type { DecisionInfo, ForkSteps } from './session.ts';
 
@@ -20,9 +20,6 @@ export class Cancelled extends Error {}
 export type { Run };
 
 type Unsent<T> = T extends unknown ? Omit<T, 'id' | 'hash' | 'rules' | 'input'> : never;
-
-/** How many variants a worker keeps loaded. */
-export const HELD = 4;
 
 export class SessionClient {
   private readonly worker: Worker;

@@ -3,8 +3,7 @@
 // older one, and a cancelled request is answered as cancelled.
 
 import { CompileError, type Snapshot } from '../core.ts';
-import { CompiledCache } from './cache.ts';
-import { HELD } from './client.ts';
+import { CompiledCache, HELD } from './cache.ts';
 import type { SessionReply, SessionRequest } from './protocol.ts';
 import { branch, decisionAt, play, replayLog, snapshotsOf } from './session.ts';
 

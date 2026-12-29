@@ -40,7 +40,7 @@ function MatchMenu() {
       <summary title="Match settings">
         <strong>{title}</strong><Icon name="down" size={15} />
         <span className="seed-number">Seed {seed}</span>
-        {loading && <span className="hint" role="status">Loading the rules…</span>}
+        {loading && <span className="hint loading-rules" role="status">Loading the rules…</span>}
       </summary>
       <div className="popover">
         <h2>Match</h2>

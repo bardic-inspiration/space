@@ -3,8 +3,7 @@
 
 import { CompileError } from '../core.ts';
 import { runJob } from '../analyze/metrics.ts';
-import { CompiledCache } from './cache.ts';
-import { HELD } from './client.ts';
+import { CompiledCache, HELD } from './cache.ts';
 import type { BatchReply, BatchRequest } from './protocol.ts';
 
 const scope = self as unknown as { onmessage: (event: MessageEvent<BatchRequest>) => void; postMessage(message: BatchReply): void };

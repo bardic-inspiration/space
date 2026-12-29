@@ -11,8 +11,8 @@ import {
 import { compileMetrics, type BatchRecord, type CompiledMetrics, type MetricsDoc } from '../analyze/metrics.ts';
 import type { BoardPointer, Mark } from '../board/board.ts';
 import { CORE_COMMIT, CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State } from '../core.ts';
-import { BatchPool, Cancelled, HELD, InputErrors, SessionClient, type BatchHandle, type Run } from '../engine/client.ts';
-import { CompiledCache } from '../engine/cache.ts';
+import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, type Run } from '../engine/client.ts';
+import { CompiledCache, HELD } from '../engine/cache.ts';
 import { rulesHash, variantHash, type Compiled } from '../engine/input.ts';
 import type { DecisionInfo, ForkSteps } from '../engine/session.ts';
 import { StateCache, decisionsOf } from '../log/cursor.ts';
