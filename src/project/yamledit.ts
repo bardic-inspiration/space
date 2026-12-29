@@ -100,3 +100,21 @@ export function removeItem(text: string, key: string, index: number): string {
   const from = lineStart(text, text.lastIndexOf('-', item.range![0]));
   return text.slice(0, from) + text.slice(lineEnd(text, item.range![1] - 1));
 }
+
+/** Removes a key of the map at a path, with what separated it from its neighbors. */
+export function removeKey(text: string, path: (string | number)[], key: string): string {
+  const map = nodeAt(text, path);
+  if (!isMap(map) || !map.range) return text;
+  const at = map.items.findIndex((item) => isScalar(item.key) && String(item.key.value) === key);
+  if (at < 0) return text;
+  const start = (index: number) => (map.items[index].key as Node).range![0];
+  const end = (index: number) => ((map.items[index].value ?? map.items[index].key) as Node).range![1];
+  if (map.flow) {
+    if (at > 0) return text.slice(0, end(at - 1)) + text.slice(end(at));
+    if (map.items.length > 1) return text.slice(0, start(0)) + text.slice(start(1));
+    return `${text.slice(0, map.range[0])}{}${text.slice(map.range[1])}`;
+  }
+  // The only key of a block map leaves an empty map behind, not a key with no value.
+  if (map.items.length === 1) return `${text.slice(0, map.range[0])}{}\n${text.slice(lineEnd(text, end(at) - 1))}`;
+  return text.slice(0, lineStart(text, start(at))) + text.slice(lineEnd(text, end(at) - 1));
+}
