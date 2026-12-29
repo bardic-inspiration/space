@@ -368,3 +368,18 @@ button.told-rows { float: right; font-size: 11px; text-transform: none; letter-s
 .told .report table.fields { margin-left: 14px; width: calc(100% - 14px); }
 .entity .derived > summary::before, .told summary::before { content: '▸ '; color: var(--muted); }
 .entity .derived[open] > summary::before, .told details[open] > summary::before { content: '▾ '; }
+
+/* Seeing as one agent. */
+.view-as { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 12px; white-space: nowrap; }
+.view-as select { max-width: 160px; }
+.view-as .hint { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.log-row.beyond .sentence { color: var(--muted); }
+.log-row .unseen { margin-left: auto; flex: none; font-size: 11px; color: var(--muted); border: 1px dashed currentColor; border-radius: 4px; padding: 0 4px; }
+.log-row .unseen ~ :is(.of, .by) { margin-left: 4px; }
+.leak { font-size: 11px; color: #b56a14; white-space: nowrap; }
+.leak-key .swatch { background: #d9822b; }
+@container (max-width: 900px) {
+  /* The control takes a line of its own rather than widen the page. */
+  .board-tools .actions:has(.view-as) { flex-wrap: wrap; justify-content: center; }
+  .view-as { flex-basis: 100%; justify-content: center; min-width: 0; }
+}

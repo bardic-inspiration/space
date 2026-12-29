@@ -103,7 +103,11 @@ export interface CheckContext {
 }
 
 /** Reads a value from a state: an instrument's `count`, `cards`, `at` or `dim`. `id` is the entity it is `of`. */
-export type Reader = (state: State, id?: string, vars?: Record<string, unknown>) => Value;
+export interface Reader {
+  (state: State, id?: string, vars?: Record<string, unknown>): Value;
+  /** On what one agent may know, whether the value is null because the agent can't see what it reads. */
+  hidden?(state: State, id?: string, vars?: Record<string, unknown>): boolean;
+}
 
 /** A point on the board, in the map's coordinates: cell `(x, y)` is the square from `(x, y)` to `(x + 1, y + 1)`. */
 export interface BoardPoint {

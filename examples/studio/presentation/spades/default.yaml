@@ -37,7 +37,8 @@ instruments:
   passing:
     form: cards
     of: player
-    cards: "self.passing"
+    # Cards are set aside only while a side that bid nil blind exchanges, so nothing hidden is read at other times.
+    cards: "game.turn == 0 && all.player.exists(p, p.blind && p.side == self.side) ? self.passing : []"
     at: { place: "trick{chair}" }
     face: { rank: "card / 4 + 2", suit: "card % 4" }
   played:

@@ -2,10 +2,11 @@
 // timeline scrubs it, the log tree and the inspector read the state at it.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { cellOf, compileExpression, sameCell, showCell, type Cell, type GameEvent, type State, type Value } from '../core.ts';
+import { RuleError, cellOf, compileExpression, sameCell, showCell, type Cell, type GameEvent, type State, type Value } from '../core.ts';
 import { type DecisionInfo } from '../engine/session.ts';
 import { isTold, toldOf, type ToldReport } from '../log/told.ts';
 import { flatten, rowOf, type Row } from '../log/tree.ts';
+import { hiddenField, leaks, seenBy } from '../present/view.ts';
 import { Amounts, OptionList, Overlay, draftedIndex, optionText, refusalsOf } from './Decision.tsx';
 import { EntityFields, Fields } from './EntityFields.tsx';
 import { Icon } from './Icon.tsx';
@@ -115,10 +116,11 @@ export function Transport() {
 
 // ── The log tree ────────────────────────────────────────────────────────────
 
-function LogRow({ row, watched, at, open }: { row: Row; watched: Watched; at: boolean; open: boolean }) {
+function LogRow({ row, watched, at, open, agent }: { row: Row; watched: Watched; at: boolean; open: boolean; agent?: string }) {
   const { node, depth } = row;
   const entry = node.entry;
   const fold = row.children > 0;
+  const beyond = agent !== undefined && !!entry && studio.unseen(watched, entry, agent).beyond;
   const onToggle = (event: React.MouseEvent) => {
     event.stopPropagation();
     window.dispatchEvent(new CustomEvent('studio:fold', { detail: node.id }));
@@ -135,10 +137,10 @@ function LogRow({ row, watched, at, open }: { row: Row; watched: Watched; at: bo
     else if (named) studio.selectEntity(named);
   };
   return (
-    <div className={`log-row t-${entry?.t ?? node.kind}${at ? ' at' : ''}${entry?.by ? ' referee' : ''}`} style={{ paddingLeft: 6 + depth * 14, height: ROW }} onClick={onClick} data-seq={entry?.seq}>
+    <div className={`log-row t-${entry?.t ?? node.kind}${at ? ' at' : ''}${entry?.by ? ' referee' : ''}${beyond ? ' beyond' : ''}`} style={{ paddingLeft: 6 + depth * 14, height: ROW }} onClick={onClick} data-seq={entry?.seq}>
       <span className="fold" onClick={fold ? onToggle : undefined}>{fold ? (open ? '▾' : '▸') : ''}</span>
       {entry
-        ? <><span className="sentence"><Inline nodes={studio.sentence(watched, entry)} /></span>{entry.t === 'intent' && entry.of !== undefined && <span className="of" title="Legal options it chose among">1 of {entry.of}</span>}{entry.by && <span className="by" title="A referee's">referee</span>}</>
+        ? <><span className="sentence"><Inline nodes={studio.sentence(watched, entry, agent)} /></span>{beyond && <span className="unseen" title={`About something ${agent} can’t see`}>unseen</span>}{entry.t === 'intent' && entry.of !== undefined && <span className="of" title="Legal options it chose among">1 of {entry.of}</span>}{entry.by && <span className="by" title="A referee's">referee</span>}</>
         : <span className="section-title">{node.title}{node.kind === 'setup' ? ` · ${row.children} entries` : ''}</span>}
     </div>
   );
@@ -151,7 +153,9 @@ export function LogPanel() {
   // Keep fold state mounted, but don't index and scroll hidden rows on every replay effect.
   const cursor = useStudio((state) => state.panel === 'log' ? state.cursor : 0);
   const told = useStudio((state) => state.told);
-  const hidden = told ? undefined : isTold;
+  const agent = useStudio(() => studio.viewer().agent);
+  // What other agents are told is theirs alone.
+  const hidden = told && agent === undefined ? undefined : (entry: GameEvent) => isTold(entry) && (!told || (entry as { agent: string }).agent !== agent);
   const watched = studio.watched;
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [opened, setOpened] = useState<Set<string>>(new Set());
@@ -182,7 +186,7 @@ export function LogPanel() {
     return () => observer.disconnect();
   }, [watched === null]);
 
-  const rows = useMemo(() => (watched ? flatten(watched.tree, closed, opened, hidden) : []), [watched?.tree, closed, opened, told]);
+  const rows = useMemo(() => (watched ? flatten(watched.tree, closed, opened, hidden) : []), [watched?.tree, closed, opened, told, agent]);
   const current = watched && cursor > 0 ? rowOf(watched.tree, rows, cursor - 1, hidden) : -1;
   // The row at the cursor is kept in view.
   useLayoutEffect(() => {
@@ -208,7 +212,7 @@ export function LogPanel() {
       <div className="log-view" ref={view} onScroll={(event) => setScroll(event.currentTarget.scrollTop)} data-rows={rows.length}>
         <div style={{ height: rows.length * ROW, position: 'relative' }}>
           <div style={{ position: 'absolute', top: first * ROW, left: 0, right: 0 }}>
-            {rows.slice(first, last).map((row, index) => <LogRow key={row.node.id} row={row} watched={watched} at={first + index === current} open={row.node.kind === 'setup' ? opened.has(row.node.id) : !closed.has(row.node.id)} />)}
+            {rows.slice(first, last).map((row, index) => <LogRow key={row.node.id} row={row} watched={watched} agent={agent} at={first + index === current} open={row.node.kind === 'setup' ? opened.has(row.node.id) : !closed.has(row.node.id)} />)}
           </div>
         </div>
       </div>
@@ -226,13 +230,15 @@ function fieldValue(watched: Watched, entity: string, kind: string, field: strin
 
 /** An entity's derived values, worked out only once they are opened: a D&D creature has hundreds. */
 function Derived({ watched, id, kind, state }: { watched: Watched; id: string; kind: string; state: State }) {
+  const view = seenBy(state);
   const [open, setOpen] = useState(false);
   const { registry, scenario } = watched.compiled;
   const names = [...registry.kinds.get(kind)!.derived.keys()];
   const rows = useMemo(() => (!open ? [] : names.map((name): [string, string] => {
     try {
-      return [name, show(compileExpression(registry, `self.${name}`, { vars: { self: kind } }).evaluate(state, scenario, { vars: { self: id } }))];
+      return [name, show(compileExpression(registry, `self.${name}`, { vars: { self: kind } }).evaluate(view?.truth ?? state, scenario, { vars: { self: id }, ...(view ? { viewer: view.agent } : {}) }))];
     } catch (error) {
+      if (error instanceof RuleError && error.code === 'hidden') return [name, '?'];
       return [name, `(${(error as Error).message.split('\n')[0]})`];
     }
   })), [open, state, id]);
@@ -271,19 +277,34 @@ function Told({ watched, id, state, before }: { watched: Watched; id: string; st
   );
 }
 
-function EntityInspector({ watched, id, state, before }: { watched: Watched; id: string; state: State; before: State }) {
+/** An entity of a view with `?` in place of each field the view leaves out. */
+function withUnknown(state: State, id: string): State['entities'][string] {
   const entity = state.entities[id];
+  const view = seenBy(state);
+  const unknown = view ? Object.keys(view.truth.entities[id]?.fields ?? {}).filter((field) => hiddenField(state, id, field)) : [];
+  return unknown.length === 0 ? entity : { ...entity, fields: { ...entity.fields, ...Object.fromEntries(unknown.map((field) => [field, '?'])) } };
+}
+
+function EntityInspector({ watched, id, state, before }: { watched: Watched; id: string; state: State; before: State }) {
+  const view = seenBy(state);
+  const truth = view?.truth.entities[id];
   const { registry } = watched.compiled;
+  if (view && truth && !state.entities[id]) return <p className="hint">Not known to {studio.agentName(watched, view.agent)}: <b>{id}</b>.</p>;
+  // What the agent can't see of it is listed, as unknown.
+  const entity = state.entities[id] && withUnknown(state, id);
   if (!entity) return <p className="hint"><b>{id}</b> does not exist at this point of the match.</p>;
   const kind = registry.kinds.get(entity.kind)!;
   const links = Object.entries(state.links).flatMap(([rel, pairs]) => pairs.filter(([from, to]) => from === id || to === id).map(([from, to]) => `${rel}: ${from} → ${to}`));
   return (
     <div className="entity">
       <h3>{id} <span className="hint">{entity.kind}</span></h3>
-      <EntityFields kind={kind} entity={entity} before={before.entities[id]} show={(name, value) => fieldValue(watched, id, entity.kind, name, value, state)} />
+      <EntityFields kind={kind} entity={entity} before={before.entities[id] && withUnknown(before, id)} show={(name, value) => (view && leaks(registry, entity.kind, name)
+        ? <>{fieldValue(watched, id, entity.kind, name, value, state)} <span className="leak">private, not hidden</span></>
+        : fieldValue(watched, id, entity.kind, name, value, state))} />
       <Derived key={id} watched={watched} id={id} kind={entity.kind} state={state} />
       {links.length > 0 && <><h4>Links</h4><ul className="plain">{links.map((link) => <li key={link}>{link}</li>)}</ul></>}
-      {kind.agent && <Told watched={watched} id={id} state={state} before={before} />}
+      {kind.agent && (view && view.agent !== id ? <p className="hint">What {id} is told is not known to {studio.agentName(watched, view.agent)}.</p>
+        : <Told watched={watched} id={id} state={state} before={before} />)}
     </div>
   );
 }
@@ -372,19 +393,29 @@ function ForkControls({ info, watched }: { info: DecisionInfo; watched: Watched 
 
 function DecisionInspector({ watched }: { watched: Watched }) {
   const decision = useStudio((state) => state.decision);
+  const agent = useStudio(() => studio.viewer().agent);
+  const [shown, setShown] = useState('');
   if (!decision) return null;
   const entry = watched.log[decision.seq] as Extract<GameEvent, { t: 'intent' }>;
   const info = decision.info;
   if (!info) return <div className="decision"><h3>Decision</h3><p className="hint">{decision.error ?? `${entry.seat} chose among ${entry.of} options…`}</p></div>;
   const grid = watched.compiled.scenario.map?.grid === 'square';
+  // Another's options name what it holds, so they are folded away until the tester asks.
+  const folded = agent !== undefined && agent !== info.agent && shown !== `${watched.record.logHash}:${decision.seq}:${agent}`;
   // What the list and the overlay hold is this decision's, of this log.
   const at = `${watched.record.logHash}:${decision.seq}`;
   return (
     <div className="decision">
       <h3>Decision <span className="hint">entry {decision.seq}</span></h3>
       <Fields rows={[['seat', info.seat], ['agent', info.agent], ['driven by', info.driver], ['options', String(info.options.length)]]} />
-      <OptionList key={at} info={info} />
-      <ForkControls info={info} watched={watched} />
+      {folded ? (
+        <p className="hint">The options are not known to {studio.agentName(watched, agent!)}. <button onClick={() => setShown(`${at}:${agent}`)}>Show them, to fork</button></p>
+      ) : (
+        <>
+          <OptionList key={at} info={info} />
+          <ForkControls info={info} watched={watched} />
+        </>
+      )}
       {grid ? <Overlay key={at} info={info} intents={new Set(watched.compiled.registry.intents.keys())} /> : <p className="hint">The debug overlay is unavailable: this map has no grid, so core asks no spatial question of it.</p>}
     </div>
   );
@@ -424,6 +455,7 @@ export function Inspector() {
   useStudio((state) => state.focus);
   const cursor = useStudio((state) => state.cursor);
   const selection = useStudio((state) => state.selection);
+  useStudio((state) => state.viewAs);
   const hash = useStudio((state) => state.hash);
   const variant = useStudio((state) => state.variant);
   const compiled = useStudio((state) => state.compiled);
@@ -445,8 +477,8 @@ export function Inspector() {
       </div>
     );
   }
-  const state = watched.cache.at(cursor);
-  const before = watched.cache.at(Math.max(0, cursor - 1));
+  const state = studio.seen(watched, cursor);
+  const before = studio.seen(watched, Math.max(0, cursor - 1));
   const record = watched.record;
   return (
     <div className="panel inspector">
