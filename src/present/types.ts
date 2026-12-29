@@ -14,6 +14,14 @@ export interface LayerLookDoc {
   domain?: [number, number];
 }
 
+/** A place's look, and for one a table adds, where it is: a point, or a rectangle with `size`. */
+export interface PlaceDoc {
+  label?: string;
+  color?: string;
+  at?: [number, number];
+  size?: [number, number];
+}
+
 /** One entry under `instruments`: something the ruleset declares, bound to a form the studio draws. */
 export interface InstrumentDoc {
   form: string;
@@ -22,11 +30,11 @@ export interface InstrumentDoc {
   color?: ColorDoc;
   dim?: Expr;
   layers?: Record<string, LayerLookDoc>;
-  places?: Record<string, { label?: string; color?: string }>;
+  places?: Record<string, PlaceDoc>;
   checker?: string;
   label?: string;
-  /** The cells a token covers on a side, 1 when absent. Its `at` is then the lowest corner. */
-  size?: Expr;
+  /** The cells a token covers on a side, 1 when absent. Its `at` is then the lowest corner. For a table, `[width, height]`. */
+  size?: Expr | [number, number];
   icon?: string;
   icons?: Record<string, string>;
   count?: Expr;

@@ -1,0 +1,102 @@
+# A table for up to six: at each chair a stack, the cards face down and the
+# cards showing, with the pot and the deck in the middle. The ruleset has no
+# space, so the table is the look's own.
+format: 1
+presentation: { ruleset: seven-card-stud, title: Felt }
+
+instruments:
+  table:
+    form: table
+    size: [16, 10]
+    places:
+      chair0: { at: [3, 1.2], label: "" }
+      chair1: { at: [8, 1.2], label: "" }
+      chair2: { at: [13, 1.2], label: "" }
+      chair3: { at: [13, 7.6], label: "" }
+      chair4: { at: [8, 7.6], label: "" }
+      chair5: { at: [3, 7.6], label: "" }
+      street: { at: [8, 3.2], label: "" }
+      deck: { at: [4.3, 4.2], size: [1.4, 1.6], label: Deck }
+      pot: { at: [7.3, 4.2], size: [1.4, 1.6], label: Pot }
+      board: { at: [10.3, 4.2], size: [1.4, 1.6], label: Board }
+  stack:
+    form: chips
+    of: player
+    count: "self.chips"
+    unit: 50
+    at: { place: "chair{chair}", offset: [-2.1, 0.45] }
+    color: { by: seat }
+    dim: "self.folded"
+  down:
+    form: cards
+    of: player
+    cards: "self.down"
+    at: { place: "chair{chair}" }
+    face: { rank: "card / 4 + 2", suit: "card % 4" }
+    dim: "self.folded"
+  up:
+    form: cards
+    of: player
+    cards: "self.up"
+    at: { place: "chair{chair}", offset: [0, 0.95] }
+    face: { rank: "card / 4 + 2", suit: "card % 4" }
+    dim: "self.folded"
+  turn:
+    form: cards
+    of: player
+    # The lowest card showing brings it in, or the next with chips. After that play passes left from the last to act.
+    cards: >-
+      [string(self.seat)] + (game.street != 'done' && !self.folded && self.up.size() > 0 && self.chips > 0
+      && (game.street == 'third' && game.bet == 0
+        ? cel.bind(low, sortBy(all.player.filter(p, !p.folded && p.up.size() > 0),
+              all.player.filter(p, !p.folded && p.up.size() > 0).map(p, p.up[0]))[0],
+            self.id == sortBy(all.player.filter(p, !p.folded && p.chips > 0),
+              all.player.filter(p, !p.folded && p.chips > 0).map(p, (p.chair - low.chair + all.player.size()) % all.player.size()))[0].id)
+        : (self.staked < game.bet || !self.acted)
+          && self.id == sortBy(all.player.filter(p, !p.folded && p.chips > 0 && (p.staked < game.bet || !p.acted)),
+            all.player.filter(p, !p.folded && p.chips > 0 && (p.staked < game.bet || !p.acted))
+              .map(p, (p.chair - game.last - 1 + all.player.size()) % all.player.size()))[0].id)
+      ? ['to act'] : [])
+    at: { place: "chair{chair}", offset: [1.9, 0] }
+  street:
+    form: cards
+    cards: "[string(game.street)]"
+    at: { place: street }
+  deck:
+    form: cards
+    count: "game.deck.size()"
+    back: true
+    at: { place: deck }
+  community:
+    form: cards
+    cards: "game.board"
+    at: { place: board }
+    face: { rank: "card / 4 + 2", suit: "card % 4" }
+  pot:
+    form: chips
+    count: "all.player.map(p, p.committed).sum()"
+    unit: 50
+    at: { place: pot }
+
+outcome: winner
+
+sections:
+  - { on: { global: hand }, title: "Hand {value}" }
+
+sentences:
+  intent:
+    bringIn: "{seat} brings it in"
+    fold: "{seat} folds"
+    check: "{seat} checks"
+    call: "{seat} calls"
+    raise: "{seat} raises to {params.to}"
+    allIn: "{seat} goes all in"
+  signal:
+    pot.win: "{args.player.seat} wins {args.amount}"
+  set:
+    player.down: "{id.seat} holds down {value}"
+    player.up: "{id.seat} shows {value}"
+    player.chips: "{id.seat} stack {was} → {value}"
+  global:
+    hand: "hand {value}"
+    street: "street: {value}"

@@ -1,5 +1,6 @@
 // Cards: a `list<int>` or `list<string>`, drawn as a row of faces in list
-// order. A face is a rank and a suit read from each card, or words.
+// order. A face is a rank and a suit read from each card, or words. A list
+// whose cards are nobody's to see is one card face down with its `count`.
 
 import * as THREE from 'three';
 import type { Value } from '../core.ts';
@@ -16,7 +17,8 @@ export interface Face {
 }
 
 export interface BoundCards extends Common {
-  cards: Reader;
+  cards?: Reader;
+  count?: Reader;
   rank?: Reader;
   suit?: Reader;
   text?: Reader;
@@ -27,6 +29,8 @@ export interface BoundCards extends Common {
 
 export interface CardsItem extends ItemBase {
   faces: Face[];
+  /** How many cards a face-down pile holds, when that is all that is shown of it. */
+  count?: number;
   back: boolean;
   hidden: boolean;
 }
@@ -34,8 +38,15 @@ export interface CardsItem extends ItemBase {
 function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundCards | undefined {
   const common = checkCommon(name, doc, ctx);
   if (!common) return undefined;
+  if (doc.count !== undefined) {
+    if (doc.cards !== undefined) ctx.issue('.count', 'a `count` is in place of `cards`');
+    if (doc.back !== true) ctx.issue('.count', 'a `count` is for cards face down: `back: true`');
+    if (doc.cards !== undefined || doc.back !== true) return undefined;
+    const count = reader(ctx, doc.count, '.count', { of: common.of, expect: 'int' });
+    return count && { ...common, count: count.read, back: true, hidden: false };
+  }
   if (doc.cards === undefined) {
-    ctx.issue('.cards', 'cards need `cards`: the list they show');
+    ctx.issue('.cards', 'cards need `cards`: the list they show, or a `count` face down');
     return undefined;
   }
   const cards = reader(ctx, doc.cards, '.cards', { of: common.of, expect: ['list<int>', 'list<string>'] });
@@ -58,13 +69,17 @@ function faceOf(bound: BoundCards, frame: Frame, id: string | undefined, card: V
 }
 
 const layout = (bound: BoundCards, frame: Frame): CardsItem[] => subjects(bound, frame).map((id) => {
-  const cards = (bound.cards(frame.state, id) ?? []) as Value[];
+  const count = bound.count ? Number(bound.count(frame.state, id) ?? 0) : undefined;
+  const cards = (bound.cards?.(frame.state, id) ?? []) as Value[];
   return {
     key: `${bound.name}:${id ?? ''}`, instrument: bound.name, entity: id, point: pointOf(bound, frame, id),
-    label: `${bound.name}${id === undefined ? '' : ` of ${id}`}`, dim: isDim(bound, frame, id),
-    faces: cards.map((card) => faceOf(bound, frame, id, card)), back: bound.back, hidden: bound.hidden,
+    label: `${bound.name}${id === undefined ? '' : ` of ${id}`}${count === undefined ? '' : `: ${count} cards`}`, dim: isDim(bound, frame, id),
+    faces: cards.map((card) => faceOf(bound, frame, id, card)), count, back: bound.back, hidden: bound.hidden,
   };
 });
+
+/** The cards an item draws side by side: a counted pile is one. */
+const drawnOf = (item: CardsItem): Face[] => (item.count === undefined ? item.faces : [{}]);
 
 const WIDTH = 0.62;
 const HEIGHT = 0.86;
@@ -139,14 +154,15 @@ function mount(bound: BoundCards, kit: BoardKit): Drawn<CardsItem> {
           kit.group.add(entry.group);
         }
         entry.group.position.set(item.point.x, (item.point.h ?? 0) + 0.03, item.point.y);
-        const look = JSON.stringify([item.faces, item.dim, item.back]);
+        const look = JSON.stringify([item.faces, item.dim, item.back, item.count]);
         if (entry.look === look) continue;
         for (const child of [...entry.group.children]) {
           entry.group.remove(child);
           ((child as THREE.Mesh).material as THREE.Material).dispose();
         }
-        const span = item.faces.length * WIDTH + (item.faces.length - 1) * GAP;
-        item.faces.forEach((face, index) => {
+        const faces = drawnOf(item);
+        const span = faces.length * WIDTH + (faces.length - 1) * GAP;
+        faces.forEach((face, index) => {
           const shown = item.back ? null : face;
           const key = `card|${shown ? showFace(shown) : 'back'}|${item.hidden}|${item.dim}`;
           const mesh = new THREE.Mesh(card, new THREE.MeshBasicMaterial({
@@ -160,8 +176,14 @@ function mount(bound: BoundCards, kit: BoardKit): Drawn<CardsItem> {
           entry!.group.add(mesh);
           kit.glide(mesh, to, dealt);
         });
+        if (item.count !== undefined) {
+          const theme = kit.theme();
+          const label = kit.label(String(item.count), { size: 0.34, color: theme.ink, plate: theme.background });
+          label.position.set(0, 0.1, 0);
+          entry.group.add(label);
+        }
         entry.look = look;
-        entry.count = item.faces.length;
+        entry.count = faces.length;
       }
       for (const [key, entry] of held) {
         if (seen.has(key)) continue;
@@ -172,12 +194,13 @@ function mount(bound: BoundCards, kit: BoardKit): Drawn<CardsItem> {
     },
     pick(ground, sight) {
       const hit = last.find((item) => {
-        if (!item.point || item.faces.length === 0) return false;
+        const cards = drawnOf(item).length;
+        if (!item.point || cards === 0) return false;
         const point = sight && item.point.h !== undefined ? sight(item.point.h) : ground;
-        const span = item.faces.length * WIDTH + (item.faces.length - 1) * GAP;
+        const span = cards * WIDTH + (cards - 1) * GAP;
         return Math.abs(point.x - item.point.x) <= span / 2 && Math.abs(point.y - item.point.y) <= HEIGHT / 2;
       });
-      return hit ? { instrument: bound.name, entity: hit.entity, label: `${hit.label}: ${hit.faces.map(showFace).join(' ')}`, ...(hit.point!.h === undefined ? {} : { height: hit.point!.h }) } : null;
+      return hit ? { instrument: bound.name, entity: hit.entity, label: hit.count === undefined ? `${hit.label}: ${hit.faces.map(showFace).join(' ')}` : hit.label, ...(hit.point!.h === undefined ? {} : { height: hit.point!.h }) } : null;
     },
     dispose() {
       for (const entry of held.values()) kit.group.remove(entry.group);

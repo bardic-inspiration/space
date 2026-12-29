@@ -76,6 +76,8 @@ export interface Form<B extends Bound = Bound, Item extends ItemBase = ItemBase>
 export interface ContainerForm<B extends Bound = Bound, Item extends ItemBase = ItemBase> extends Form<B, Item> {
   role: 'container';
   locate(bound: B, map: SpaceMap, where: Where): BoardPoint | null;
+  /** The map it draws, when that isn't the scenario's own: a table adds places, or stands where there is no map. */
+  stage?(bound: B, map: SpaceMap | undefined): SpaceMap;
 }
 
 /** The fixed categorical palette, in the order values take colors from it. */
