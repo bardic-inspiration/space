@@ -1,9 +1,10 @@
 // Run (spec 9): a cursor on a finished log. The transport moves it, the
 // timeline scrubs it, the log tree and the inspector read the state at it.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { cellOf, compileExpression, sameCell, showCell, type Cell, type GameEvent, type State } from '../core.ts';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { cellOf, compileExpression, sameCell, showCell, type Cell, type GameEvent, type State, type Value } from '../core.ts';
 import { type DecisionInfo } from '../engine/session.ts';
+import { isTold, toldOf, worthReading, type ToldReport } from '../log/told.ts';
 import { flatten, rowOf, type Row } from '../log/tree.ts';
 import { Amounts, OptionList, Overlay, draftedIndex, optionText, refusalsOf } from './Decision.tsx';
 import { Icon } from './Icon.tsx';
@@ -116,7 +117,7 @@ export function Transport() {
 function LogRow({ row, watched, at, open }: { row: Row; watched: Watched; at: boolean; open: boolean }) {
   const { node, depth } = row;
   const entry = node.entry;
-  const fold = node.children.length > 0;
+  const fold = row.children > 0;
   const onToggle = (event: React.MouseEvent) => {
     event.stopPropagation();
     window.dispatchEvent(new CustomEvent('studio:fold', { detail: node.id }));
@@ -137,7 +138,7 @@ function LogRow({ row, watched, at, open }: { row: Row; watched: Watched; at: bo
       <span className="fold" onClick={fold ? onToggle : undefined}>{fold ? (open ? '▾' : '▸') : ''}</span>
       {entry
         ? <><span className="sentence"><Inline nodes={studio.sentence(watched, entry)} /></span>{entry.t === 'intent' && entry.of !== undefined && <span className="of" title="Legal options it chose among">1 of {entry.of}</span>}{entry.by && <span className="by" title="A referee's">referee</span>}</>
-        : <span className="section-title">{node.title}{node.kind === 'setup' ? ` · ${node.children.length} entries` : ''}</span>}
+        : <span className="section-title">{node.title}{node.kind === 'setup' ? ` · ${row.children} entries` : ''}</span>}
     </div>
   );
 }
@@ -148,6 +149,8 @@ export function LogPanel() {
   useStudio((state) => state.focus);
   // Keep fold state mounted, but don't index and scroll hidden rows on every replay effect.
   const cursor = useStudio((state) => state.panel === 'log' ? state.cursor : 0);
+  const told = useStudio((state) => state.told);
+  const hidden = told ? undefined : isTold;
   const watched = studio.watched;
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [opened, setOpened] = useState<Set<string>>(new Set());
@@ -178,8 +181,8 @@ export function LogPanel() {
     return () => observer.disconnect();
   }, [watched === null]);
 
-  const rows = useMemo(() => (watched ? flatten(watched.tree, closed, opened) : []), [watched?.tree, closed, opened]);
-  const current = watched && cursor > 0 ? rowOf(watched.tree, rows, cursor - 1) : -1;
+  const rows = useMemo(() => (watched ? flatten(watched.tree, closed, opened, hidden) : []), [watched?.tree, closed, opened, told]);
+  const current = watched && cursor > 0 ? rowOf(watched.tree, rows, cursor - 1, hidden) : -1;
   // The row at the cursor is kept in view.
   useLayoutEffect(() => {
     const element = view.current;
@@ -193,7 +196,7 @@ export function LogPanel() {
   const last = Math.min(rows.length, Math.ceil((scroll + height) / ROW) + 8);
   return (
     <div className="panel log">
-      <h2>Log <span className="hint">{watched.record.ruleset}@{watched.record.version} · {watched.record.scenario} · seed {watched.seed}{watched.fork ? ' · fork' : ''}</span></h2>
+      <h2>Log <span className="hint">{watched.record.ruleset}@{watched.record.version} · {watched.record.scenario} · seed {watched.seed}{watched.fork ? ' · fork' : ''}</span> <button className={`told-rows${told ? ' on' : ''}`} aria-pressed={told} title="Show what agents are told" onClick={() => studio.set({ told: !told })}>Told</button></h2>
       {studio.state.branch ? (
         <div className="row">
           <button className={studio.state.focus === 'match' ? 'on' : ''} onClick={() => studio.set({ focus: 'match' })}>Parent</button>
@@ -214,7 +217,7 @@ export function LogPanel() {
 
 // ── The inspector ───────────────────────────────────────────────────────────
 
-function Fields({ rows }: { rows: [string, string, boolean?][] }) {
+function Fields({ rows }: { rows: [string, ReactNode, boolean?][] }) {
   return (
     <table className="fields"><tbody>
       {rows.map(([name, value, changed]) => <tr key={name} className={changed ? 'changed' : ''}><th>{name}</th><td>{value}</td></tr>)}
@@ -222,29 +225,88 @@ function Fields({ rows }: { rows: [string, string, boolean?][] }) {
   );
 }
 
+/** A stored value of an entity: cards as their faces, where the presentation shows the field as cards. */
+function fieldValue(watched: Watched, entity: string, kind: string, field: string, value: Value, state: State): ReactNode {
+  const drawn = watched.presentation.inlineValue({ kind, field, entity }, value, state);
+  return drawn && typeof drawn !== 'string' && drawn.class.startsWith('i-cards') ? <Inline nodes={[drawn]} /> : show(value);
+}
+
+/** An entity's derived values, worked out only once they are opened: a D&D creature has hundreds. */
+function Derived({ watched, id, kind, state }: { watched: Watched; id: string; kind: string; state: State }) {
+  const [open, setOpen] = useState(false);
+  const { registry, scenario } = watched.compiled;
+  const names = [...registry.kinds.get(kind)!.derived.keys()];
+  const rows = useMemo(() => (!open ? [] : names.map((name): [string, string] => {
+    try {
+      return [name, show(compileExpression(registry, `self.${name}`, { vars: { self: kind } }).evaluate(state, scenario, { vars: { self: id } }))];
+    } catch (error) {
+      return [name, `(${(error as Error).message.split('\n')[0]})`];
+    }
+  })), [open, state, id]);
+  if (names.length === 0) return null;
+  return (
+    <details className="derived" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Derived <span className="hint">{names.length}</span></summary>
+      {open && <Fields rows={rows} />}
+    </details>
+  );
+}
+
+function Reports({ title, reports }: { title: string; reports: ToldReport[] }) {
+  return (
+    <section data-told={title}>
+      <h5>{title} <span className="hint">{reports.length}</span></h5>
+      {reports.map(({ type, key, fields, changed }) => (
+        <details key={`${type}/${key}`} className={changed ? 'report changed' : 'report'}>
+          <summary>{key === type ? type : `${type} ${key}`}</summary>
+          <Fields rows={Object.entries(fields).map(([name, value]) => [name, show(value)])} />
+        </details>
+      ))}
+    </section>
+  );
+}
+
+/** What an agent holds and recalls at the cursor, with what the last entry changed marked. */
+function Told({ watched, id, state, before }: { watched: Watched; id: string; state: State; before: State }) {
+  const told = useMemo(() => toldOf(watched.compiled.registry, state, before, id), [watched, state, before, id]);
+  return (
+    <div className="told">
+      <h4>Told</h4>
+      <Reports title="Holds" reports={told.reports} />
+      <Reports title="Recalls" reports={told.recall} />
+    </div>
+  );
+}
+
 function EntityInspector({ watched, id, state, before }: { watched: Watched; id: string; state: State; before: State }) {
   const entity = state.entities[id];
-  const { registry, scenario } = watched.compiled;
-  const derived = useMemo(() => {
-    if (!entity) return [];
-    const kind = registry.kinds.get(entity.kind)!;
-    return [...kind.derived.keys()].map((name): [string, string] => {
-      try {
-        return [name, show(compileExpression(registry, `self.${name}`, { vars: { self: entity.kind } }).evaluate(state, scenario, { vars: { self: id } }))];
-      } catch (error) {
-        return [name, `(${(error as Error).message.split('\n')[0]})`];
-      }
-    });
-  }, [entity, state, id]);
+  const { registry } = watched.compiled;
+  const [filter, setFilter] = useState('');
+  const [all, setAll] = useState(false);
   if (!entity) return <p className="hint"><b>{id}</b> does not exist at this point of the match.</p>;
+  const kind = registry.kinds.get(entity.kind)!;
+  const fields = worthReading(kind, entity, before.entities[id]);
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  // A filter looks over every field, whether or not it is worth reading.
+  const listed = fields.filter((field) => (words.length > 0 ? words.every((word) => field.name.toLowerCase().includes(word)) : all || field.worth));
   const links = Object.entries(state.links).flatMap(([rel, pairs]) => pairs.filter(([from, to]) => from === id || to === id).map(([from, to]) => `${rel}: ${from} → ${to}`));
   return (
-    <>
+    <div className="entity">
       <h3>{id} <span className="hint">{entity.kind}</span></h3>
-      <Fields rows={Object.entries(entity.fields).map(([name, value]) => [name, show(value), JSON.stringify(before.entities[id]?.fields[name]) !== JSON.stringify(value)])} />
-      {derived.length > 0 && <><h4>Derived</h4><Fields rows={derived} /></>}
+      <div className="row">
+        <input
+          type="search" className="field-filter" aria-label="Filter fields" placeholder={`Filter ${fields.length} fields`} value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Escape' && filter) { event.stopPropagation(); setFilter(''); } }}
+        />
+        <label><input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /> All fields</label>
+      </div>
+      {listed.length > 0 ? <Fields rows={listed.map(({ name, value, changed }) => [name, fieldValue(watched, id, entity.kind, name, value, state), changed])} />
+        : <p className="hint">{words.length > 0 ? 'No field matches.' : 'Every field is at its default.'}</p>}
+      <Derived key={id} watched={watched} id={id} kind={entity.kind} state={state} />
       {links.length > 0 && <><h4>Links</h4><ul className="plain">{links.map((link) => <li key={link}>{link}</li>)}</ul></>}
-    </>
+      {kind.agent && <Told watched={watched} id={id} state={state} before={before} />}
+    </div>
   );
 }
 
@@ -409,7 +471,7 @@ export function Inspector() {
       <h2>Inspector</h2>
       <BranchBar watched={watched} />
       <DecisionInspector watched={watched} />
-      {selection?.entity && <EntityInspector watched={watched} id={selection.entity} state={state} before={before} />}
+      {selection?.entity && <EntityInspector key={selection.entity} watched={watched} id={selection.entity} state={state} before={before} />}
       {selection?.cell && <CellInspector watched={watched} cell={selection.cell} state={state} />}
       <h3>Match</h3>
       <Fields rows={[

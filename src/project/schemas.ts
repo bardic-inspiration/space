@@ -76,6 +76,7 @@ const schemas = {
     sentences: closed({
       intent: record(sentence), signal: record(sentence), set: record(sentence), global: record(sentence),
       create: record(sentence), destroy: record(sentence), link: record(sentence), unlink: record(sentence), ground: record(sentence),
+      observe: record(sentence), withdraw: record(sentence), memory: record(sentence),
     }),
   }, ['format', 'presentation']),
   metrics: closed({

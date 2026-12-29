@@ -65,6 +65,8 @@ export interface StudioState {
   notice: string | null;
   theme: 'light' | 'dark';
   mode: Mode;
+  /** Whether the log shows what agents are told. */
+  told: boolean;
   panel: 'log' | 'inspect' | null;
   ruleset: string;
   variant: string;
@@ -133,6 +135,7 @@ const initial: StudioState = {
   error: null,
   notice: null,
   theme: 'light',
+  told: false,
   mode: 'run',
   panel: null,
   ruleset: '',
@@ -233,7 +236,7 @@ export class Studio {
       const ruleset = example?.ruleset ?? (project.rulesets().includes(this.state.ruleset) ? this.state.ruleset : project.rulesets()[0]);
       this.history.clear();
       this.set({
-        ...initial, theme: this.state.theme, mode: this.state.mode, project, opening: false, ruleset, variant: example?.variant ?? project.variants(ruleset)[0]?.id ?? '',
+        ...initial, theme: this.state.theme, told: this.state.told, mode: this.state.mode, project, opening: false, ruleset, variant: example?.variant ?? project.variants(ruleset)[0]?.id ?? '',
         notice: project.staleCore ? `This project was last used with core ${project.staleCore.slice(0, 7)}; this studio runs ${CORE_COMMIT.slice(0, 7)}. Its batches are stale.` : null,
       });
       await this.recompile(true);

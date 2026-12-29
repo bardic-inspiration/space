@@ -19,12 +19,21 @@ interface Described {
   members: Record<string, Map<string, ValueType>>;
   /** The state entity fields are read from: as the entry left it, or before a `destroy`. */
   state: State;
+  /** The fields of an `observe` that differ from what the agent held: all of them when it held nothing. */
+  changed?: string[];
 }
 
-/** What an entry holds, as a template's scope: `seat`, `intent`, `params.*`, `args.*`, `id`, `field`, `key`, `value`, `was`, `at`, `layer`. */
+/** What an agent holds now under an entry's report type and key. Keys are authored, so only own ones are read. */
+function heldFields(state: State, at: { agent: string; report: string; key: string }): Record<string, Value> | undefined {
+  const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map && Object.hasOwn(map, key) ? map[key] : undefined);
+  return own(own(own(state.experience, at.agent), at.report), at.key)?.current?.fields;
+}
+
+/** What an entry holds, as a template's scope: `seat`, `intent`, `params.*`, `args.*`, `id`, `field`, `key`, `value`, `was`, `at`, `layer`, `report`, `fields.*`, `op`. */
 function describe(entry: GameEvent, registry: Registry, before: State, after: State): Described {
   const scope: Record<string, Typed> = { seq: { value: entry.seq } };
   const members: Described['members'] = {};
+  let changed: string[] | undefined;
   const out = (group?: SentenceGroup, key?: string, state = after): Described => ({ group, key, scope, members, state });
   switch (entry.t) {
     case 'intent': {
@@ -82,9 +91,20 @@ function describe(entry: GameEvent, registry: Registry, before: State, after: St
       return out();
     case 'observe':
     case 'withdraw':
-    case 'memory':
-      Object.assign(scope, { agent: { value: entry.agent, type: ref((before.entities[entry.agent] ?? after.entities[entry.agent])?.kind ?? '') }, report: { value: entry.report }, key: { value: entry.key ?? null } });
-      return out();
+    case 'memory': {
+      // What is now held, read from the state: the entry may come to hold only what changed.
+      const fields = entry.t === 'observe' ? heldFields(after, entry) : 'fields' in entry ? entry.fields : undefined;
+      Object.assign(scope, {
+        agent: { value: entry.agent, type: ref((before.entities[entry.agent] ?? after.entities[entry.agent])?.kind ?? '') },
+        report: { value: entry.report }, key: { value: entry.key ?? null }, fields: { value: fields }, op: { value: entry.t === 'memory' ? entry.op : null },
+      });
+      members.fields = registry.reports.get(entry.report)?.fields ?? new Map();
+      if (entry.t === 'observe') {
+        const held = heldFields(before, entry);
+        changed = Object.keys(fields!).filter((name) => !held || JSON.stringify(held[name]) !== JSON.stringify(fields![name]));
+      }
+      return { ...out(entry.t, entry.report), changed };
+    }
     case 'end':
       Object.assign(scope, { outcome: { value: entry.outcome } });
       return out();
@@ -149,6 +169,20 @@ function written(described: Described, ctx: SentenceContext, value: Value | unde
 const pairs = (values: Record<string, Value>, holder: string, described: Described, ctx: SentenceContext): InlineNode[] =>
   Object.keys(values).flatMap((name, index) => [index === 0 ? ' ' : ', ', `${name} `, ...show(read([holder, name], described, ctx), described, ctx)]);
 
+const MEMORY = { forget: 'forgets', replaceMemory: 'misremembers', fabricate: 'falsely remembers', restoreMemory: 'remembers rightly again' } as const;
+
+/** What an agent is told, forgets or is made to recall: `<agent> is told <report> [<key>]: <field> <value>, …`. */
+function told(entry: Extract<GameEvent, { t: 'observe' | 'withdraw' | 'memory' }>, described: Described, ctx: SentenceContext): InlineNode[] {
+  const verb = entry.t === 'observe' ? 'is told' : entry.t === 'withdraw' ? 'no longer holds' : MEMORY[entry.op];
+  // A key that only repeats the report's name says nothing.
+  const what = entry.key === undefined || entry.key === entry.report ? entry.report : `${entry.report} ${entry.key}`;
+  const head: InlineNode[] = [...show(described.scope.agent, described, ctx), ` ${verb} ${what}`];
+  const fields = described.scope.fields.value as Record<string, Value> | undefined;
+  const names = described.changed ?? Object.keys(fields ?? {});
+  if (names.length === 0) return entry.t === 'observe' ? [...head, ', as before'] : head;
+  return [...head, ':', ...names.flatMap((name, index): InlineNode[] => [index === 0 ? ' ' : ', ', { class: 'i-field', children: [name] }, ' ', ...show(read(['fields', name], described, ctx), described, ctx)])];
+}
+
 /** The sentence an entry gets with no template: built from its own fields, e.g. *set worg.hp 12*. */
 function generic(entry: GameEvent, described: Described, ctx: SentenceContext): InlineNode[] {
   const value = () => {
@@ -167,9 +201,7 @@ function generic(entry: GameEvent, described: Described, ctx: SentenceContext): 
     case 'roll': return [`roll ${entry.n}d${entry.d}: ${entry.values.join(' + ')}${entry.values.length > 1 ? ` = ${described.scope.total.value}` : ''}`];
     case 'intent': return [`${entry.seat}: ${entry.intent}`, ...pairs(entry.params, 'params', described, ctx)];
     case 'signal': return [entry.name, ...pairs(entry.args, 'args', described, ctx)];
-    // What an agent is told, by the names the log gives it.
-    case 'observe': case 'withdraw': case 'memory':
-      return [`${entry.t === 'memory' ? entry.op : entry.t} `, ...show(described.scope.agent, described, ctx), ` ${entry.report}${entry.key === undefined ? '' : ` ${entry.key}`}`];
+    case 'observe': case 'withdraw': case 'memory': return told(entry, described, ctx);
     case 'end': return ['end:', ...Object.entries(entry.outcome).map(([name, held]) => ` ${name} ${plain(held)}`)];
   }
 }

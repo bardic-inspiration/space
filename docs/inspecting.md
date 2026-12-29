@@ -1,6 +1,6 @@
 # Inspecting a match
 
-What Run tells about a decision and a cell.
+What Run tells about a decision, what agents are told, an entity and a cell.
 
 ## A decision
 
@@ -34,6 +34,30 @@ steps:
 ```
 
 A fork that chooses what its parent chose, amount included, gives its parent's log.
+
+## What agents are told
+
+Core logs what each agent is told and forgets, and these are about a third of a D&D log. A row reads:
+
+| Entry | Row |
+|---|---|
+| `observe` | *Brakka is told dice: test check, total 11* |
+| `withdraw` | *Brakka no longer holds dice* |
+| `memory` | *Oda forgets contact zombie*; by its `op`, also *misremembers*, *falsely remembers* and *remembers rightly again* |
+
+An `observe` row names the fields that differ from what the agent held under that report type and key, and all of them when it held nothing. One that changes none ends *as before*. The difference is read from the states before and after the entry. A key that repeats the report's name is left out.
+
+A presentation file may word a row by report type, under `sentences.observe`, `sentences.withdraw` and `sentences.memory`. A template reads `{agent}`, `{report}`, `{key}`, `{fields.<name>}` and, for `memory`, `{op}`. A report type the ruleset doesn't declare is an issue.
+
+**Told** in the log's header shows these rows. They start hidden. A cursor on a hidden row marks the last row before it that is shown. Stepping and seeking count every entry, and the log on disk and batches hold every entry.
+
+## An entity
+
+At a point of a match the inspector lists the fields that are worth reading: those away from their default, those with none, and those the last entry changed, which are marked. A D&D creature has some 460 fields, of which this lists a few dozen. The filter looks over the names of every field, and **All fields** lists every one. A field that the presentation file shows as cards shows its cards.
+
+Derived values are folded, and worked out only while open.
+
+For an agent, **Told** lists the reports it holds and what it recalls, by type and key, as `match.experience` gives them at the cursor. Each opens to its fields. Those the last entry added or changed are marked. One that was withdrawn is no longer listed.
 
 ## A cell
 
