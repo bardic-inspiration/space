@@ -3,6 +3,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Board, type Heat } from '../board/board.ts';
+import { cutAt } from '../forms/relief.ts';
 import type { SpaceMap, State } from '../core.ts';
 import type { Presentation } from '../present/presentation.ts';
 import type { StateCache } from '../log/cursor.ts';
@@ -28,6 +29,7 @@ export function BoardView({ name, scene, heat, interactive, caption }: { name: s
   useLayoutEffect(() => setHover(undefined), [scene?.replay?.cache]);
   const theme = useStudio((state) => state.theme);
   const tilt = useStudio((state) => state.tilt);
+  const level = useStudio((state) => state.level);
   const hidden = useStudio((state) => state.hiddenLayers);
   const overlay = useStudio((state) => state.overlay);
   const inspecting = useStudio((state) => state.panel === 'inspect');
@@ -63,7 +65,12 @@ export function BoardView({ name, scene, heat, interactive, caption }: { name: s
   }, [board, interactive]);
 
   const presentation = scene?.presentation ?? null;
-  const layout = useMemo(() => scene?.presentation.layout(scene.state, scene.map ?? undefined), [presentation, scene?.state, scene?.map]);
+  // The map as the board draws it: cut at the level chosen.
+  const map = useMemo(() => {
+    const whole = scene && (scene.map ?? scene.presentation.scenario.mapAt(scene.state));
+    return whole ? cutAt(whole, level) : undefined;
+  }, [presentation, scene?.state, scene?.map, level]);
+  const layout = useMemo(() => scene?.presentation.layout(scene.state, map), [presentation, scene?.state, map]);
   useLayoutEffect(() => board?.setPresentation(presentation), [board, presentation]);
   useEffect(() => board?.refreshTheme(), [board, theme]);
   useEffect(() => board?.setTilt(tilt), [board, tilt]);
@@ -73,12 +80,12 @@ export function BoardView({ name, scene, heat, interactive, caption }: { name: s
   }, [board, presentation, hidden]);
   // Before the browser paints, so the board and the panels move in the same frame.
   useLayoutEffect(() => {
-    if (board && scene) board.show(scene.state, { animate: scene.animate, map: scene.map, layout });
-  }, [board, scene?.state, scene?.map, presentation, theme]);
-  useEffect(() => board?.setOverlay(interactive ? overlay : null), [board, overlay, interactive, scene?.state]);
+    if (board && scene) board.show(scene.state, { animate: scene.animate, map, layout });
+  }, [board, scene?.state, map, presentation, theme]);
+  useEffect(() => board?.setOverlay(interactive ? overlay : null), [board, overlay, interactive, scene?.state, map]);
   useEffect(() => board?.setSelection(interactive ? selection : null), [board, selection, interactive, scene?.state]);
-  useEffect(() => board?.setHeatmap(heat ?? null), [board, heat, scene?.state]);
-  useEffect(() => board?.setMarks(interactive ? marks : []), [board, marks, interactive, scene?.state]);
+  useEffect(() => board?.setHeatmap(heat ?? null), [board, heat, scene?.state, map]);
+  useEffect(() => board?.setMarks(interactive ? marks : []), [board, marks, interactive, scene?.state, map]);
 
   const tray = board && scene ? board.tray() : [];
   return (

@@ -3,6 +3,7 @@
 // log, a cursor and a selection), and what Analyze and Build are working on.
 // Panels read it with `useStudio` and change it through its methods.
 
+import { isAbove } from '../board/level.ts';
 import { useSyncExternalStore } from 'react';
 import { parse } from 'yaml';
 import {
@@ -95,6 +96,8 @@ export interface StudioState {
   draft: ForkSteps;
   refereeTool: { layer: string; value: unknown } | null;
   tilt: boolean;
+  /** The level the boards are cut at, on a map with levels; null for all of them. */
+  level: number | null;
   /** A map being edited, drawn in place of the compiled one: work in progress shows even when it fails a check. */
   preview: SpaceMap | null;
   marks: Mark[];
@@ -146,6 +149,7 @@ const initial: StudioState = {
   draft: {},
   refereeTool: null,
   tilt: false,
+  level: null,
   preview: null,
   marks: [],
   hiddenLayers: [],
@@ -249,7 +253,7 @@ export class Studio {
     this.pause();
     this.flight = null;
     this.set({
-      running: false, ruleset, variant: id, panel: null, hover: null, match: null, branch: null, focus: 'match', cursor: 0, selection: null, decision: null, overlay: null, draft: {}, refereeTool: null,
+      running: false, ruleset, variant: id, panel: null, hover: null, match: null, branch: null, focus: 'match', cursor: 0, selection: null, level: null, decision: null, overlay: null, draft: {}, refereeTool: null,
       ...(ruleset === this.state.ruleset ? {} : { compiled: null, presentation: null, look: 'default', hiddenLayers: [], selectedBatches: [], heat: null }),
     });
     return this.recompile(true);
@@ -499,7 +503,17 @@ export class Studio {
 
   selectEntity(entity: string | undefined, cell?: Cell): void {
     const selection = entity || cell ? { entity, cell } : null;
-    this.set({ selection, ...(selection && this.state.mode === 'run' ? { panel: 'inspect' } : {}) });
+    this.set({ ...(entity && this.cutAway(entity) ? { level: null } : {}), selection, ...(selection && this.state.mode === 'run' ? { panel: 'inspect' } : {}) });
+  }
+
+  /** Whether an entity stands above the level the boards are cut at, as the state on show has it. */
+  private cutAway(entity: string): boolean {
+    const { level, mode, compiled, presentation, cursor } = this.state;
+    if (level === null) return false;
+    const watched = mode === 'run' ? this.watched : null;
+    const shown = watched?.presentation ?? presentation;
+    const state = watched ? watched.cache.at(cursor) : compiled && this.startState(compiled);
+    return !!shown && !!state && shown.layout(state).some(({ items }) => items.some((item) => item.entity === entity && isAbove(item.point?.h, level)));
   }
 
   // ── Forks (spec 9.1) ────────────────────────────────────────────────────

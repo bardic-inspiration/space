@@ -36,11 +36,17 @@ export interface BoardKit {
   layerHidden(layer: string): boolean;
 }
 
+/** Where the line of sight under the pointer meets the plane at a height; with none, the board's ground. */
+export type Sight = (height: number | undefined) => BoardPoint;
+
 /** A form's drawing on one board. */
 export interface Drawn<Item> {
   update(items: Item[], options: { animate: boolean }): void;
-  /** What lies at a point of the board, if anything of this instrument does. */
-  pick(point: BoardPoint): Pick | null;
+  /**
+   * What lies at a point of the board, if anything of this instrument does.
+   * With `sight`, each thing is looked for on the plane at its own height.
+   */
+  pick(point: BoardPoint, sight?: Sight): Pick | null;
   dispose(): void;
 }
 

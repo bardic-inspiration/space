@@ -139,6 +139,8 @@ function separate(items: TokenItem[]): void {
 /** How far the lowest and the highest piece of a column are moved apart, each way, in cells. */
 const APART = 0.44;
 const RADIUS = 0.437;
+/** How far a counter's face is over the floor it stands on. */
+const FACE = 0.147;
 
 function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
   const rim = new THREE.CylinderGeometry(RADIUS, RADIUS, 0.11, 64);
@@ -261,11 +263,13 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
       }
       last = items;
     },
-    pick(point) {
+    pick(ground, sight) {
       // The one drawn uppermost wins, then the nearest, so a fan can be told apart. A large one also has the corners of its cells.
       let best: { item: TokenItem; rank: number; distance: number } | undefined;
       for (const item of last) {
         if (!item.point) continue;
+        // The pointer is tried at the height of the counter's face.
+        const point = sight && item.point.h !== undefined ? sight(item.point.h + FACE) : ground;
         const distance = Math.hypot(item.point.x - point.x, item.point.y - point.y);
         const foot = item.foot;
         const on = distance <= RADIUS * item.scale * (foot?.size ?? 1) + 0.04;
@@ -273,7 +277,7 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
         const rank = on ? (item.point.h ?? 0) + (item.over ?? 0) * 0.12 : -1;
         if (!best || rank > best.rank || (rank === best.rank && distance < best.distance)) best = { item, rank, distance };
       }
-      return best ? { instrument: bound.name, entity: best.item.entity, label: best.item.label } : null;
+      return best ? { instrument: bound.name, entity: best.item.entity, label: best.item.label, ...(best.item.point!.h === undefined ? {} : { height: best.item.point!.h }) } : null;
     },
     dispose() {
       for (const entry of held.values()) remove(entry.group);

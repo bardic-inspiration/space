@@ -138,7 +138,7 @@ function mount(bound: BoundCards, kit: BoardKit): Drawn<CardsItem> {
           held.set(item.key, entry);
           kit.group.add(entry.group);
         }
-        entry.group.position.set(item.point.x, 0.03, item.point.y);
+        entry.group.position.set(item.point.x, (item.point.h ?? 0) + 0.03, item.point.y);
         const look = JSON.stringify([item.faces, item.dim, item.back]);
         if (entry.look === look) continue;
         for (const child of [...entry.group.children]) {
@@ -170,13 +170,14 @@ function mount(bound: BoundCards, kit: BoardKit): Drawn<CardsItem> {
       }
       last = items;
     },
-    pick(point) {
+    pick(ground, sight) {
       const hit = last.find((item) => {
         if (!item.point || item.faces.length === 0) return false;
+        const point = sight && item.point.h !== undefined ? sight(item.point.h) : ground;
         const span = item.faces.length * WIDTH + (item.faces.length - 1) * GAP;
         return Math.abs(point.x - item.point.x) <= span / 2 && Math.abs(point.y - item.point.y) <= HEIGHT / 2;
       });
-      return hit ? { instrument: bound.name, entity: hit.entity, label: `${hit.label}: ${hit.faces.map(showFace).join(' ')}` } : null;
+      return hit ? { instrument: bound.name, entity: hit.entity, label: `${hit.label}: ${hit.faces.map(showFace).join(' ')}`, ...(hit.point!.h === undefined ? {} : { height: hit.point!.h }) } : null;
     },
     dispose() {
       for (const entry of held.values()) kit.group.remove(entry.group);

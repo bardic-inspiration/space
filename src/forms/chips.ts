@@ -70,12 +70,12 @@ function mount(bound: BoundChips, kit: BoardKit): Drawn<ChipsItem> {
           const outline = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: theme.muted }));
           outline.geometry.setAttribute('position', new THREE.Float32BufferAttribute(ring, 3));
           group.add(stack, outline);
-          group.position.set(item.point.x, 0.02, item.point.y);
+          group.position.set(item.point.x, (item.point.h ?? 0) + 0.02, item.point.y);
           kit.group.add(group);
           entry = { group, stack, outline, look: '', discs: item.discs };
           held.set(item.key, entry);
         }
-        kit.glide(entry.group, { x: item.point.x, y: 0.02, z: item.point.y }, false);
+        kit.glide(entry.group, { x: item.point.x, y: (item.point.h ?? 0) + 0.02, z: item.point.y }, false);
         const look = `${item.count}|${item.color}|${item.dim}|${theme.ink}|${theme.background}`;
         if (entry.look !== look) {
           const color = new THREE.Color(item.dim ? theme.dim : item.color);
@@ -109,9 +109,13 @@ function mount(bound: BoundChips, kit: BoardKit): Drawn<ChipsItem> {
       }
       last = items;
     },
-    pick(point) {
-      const hit = last.find((item) => item.point && Math.hypot(item.point.x - point.x, item.point.y - point.y) <= RADIUS + 0.05);
-      return hit ? { instrument: bound.name, entity: hit.entity, label: hit.label } : null;
+    pick(ground, sight) {
+      const hit = last.find((item) => {
+        if (!item.point) return false;
+        const point = sight && item.point.h !== undefined ? sight(item.point.h) : ground;
+        return Math.hypot(item.point.x - point.x, item.point.y - point.y) <= RADIUS + 0.05;
+      });
+      return hit ? { instrument: bound.name, entity: hit.entity, label: hit.label, ...(hit.point!.h === undefined ? {} : { height: hit.point!.h }) } : null;
     },
     dispose() {
       for (const entry of held.values()) kit.group.remove(entry.group);

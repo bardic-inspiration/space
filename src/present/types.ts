@@ -117,6 +117,8 @@ export interface Pick {
   /** The entity the instrument is `of`, when it has one. */
   entity?: string;
   label: string;
+  /** How high what was picked stands, on a map with levels. */
+  height?: number;
 }
 
 export interface ItemBase {

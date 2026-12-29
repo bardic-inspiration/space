@@ -17,7 +17,17 @@ A map whose ruleset is vertical is drawn as ground that rises and falls. One lev
 
 **Layers.** A value is drawn on the floor of its cell, and further values of that cell inside the first. A value that goes on up a column, as fog does, is drawn once, on its lowest floor. A solid cell takes a color only where the look gives its value one, mixed with the shade of its height. `raise` and `checker` are for flat maps, and do nothing here.
 
-A point with no height of its own, such as a cell an effect names, is taken to lie at the height most columns have. The selection ring, map marks, heatmaps and the debug overlay are drawn at the bottom of the map, so higher ground hides them.
+## At their height
+
+The selection ring, map marks, replay effects, the debug overlay's host calls and the chips and cards placed on a cell are drawn at their cell's height. A line joins two heights. A circle or a cone lies on its center's level. A heatmap lies on the top of each column. A point with no height of its own is taken to lie at the height most columns have.
+
+## Looking into a map
+
+The board's tools have **Level** on a map with levels: All, or one of them. Choosing one cuts the map there. What is above is left out, and solid cells at that level are drawn as cut, in ink. Pieces above are counted beside the control, such as "2 above". An effect or an overlay line that reaches above the level is left out whole.
+
+Following a match doesn't change the level. Selecting an entity that stands above it, from the log for instance, sets it back to All. So does opening another variant. It is a view control: it changes no record, variant hash or replay position (INV-1).
+
+**Picking.** A click takes the nearest piece under the pointer, at its height, tilted or not. Otherwise it takes a cell: the cell of the level chosen, or, with All, the cell that rests on the top of the column the line of sight meets. A referee paints the cell a click picks.
 
 ## Which layers and values are shown
 

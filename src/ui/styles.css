@@ -123,6 +123,8 @@ hr { margin: 18px 0; border: 0; border-top: 1px solid var(--line); }
 .swatch.wide { width: 48px; }
 .look, .layers { position: relative; }
 .look select { position: absolute; inset: 0; width: 100%; opacity: 0; }
+.level { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 12px; white-space: nowrap; }
+.level .above { color: var(--muted); font-family: var(--mono); }
 .layers .popover { bottom: 40px; right: 0; min-width: 180px; }
 .tray { position: absolute; right: 6px; top: 6px; display: flex; flex-direction: column; gap: 3px; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; max-height: 60%; overflow: auto; }
 

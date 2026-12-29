@@ -25,6 +25,6 @@ A fork that chooses what its parent chose, amount included, gives its parent's l
 
 A cell reads `(3, 4)` on a flat map and `(3, 4, 2)` on a map with levels, the third number being its level. It reads so in the log, the inspector, the overlay and as the pointer passes.
 
-A square picked on the board of a map with levels is the highest cell of its column that blocks movement, or level 0 when none does. A referee's change to the ground is written with all three numbers. A heatmap counts by column.
+Which cell a click on a map with levels picks is in [`board.md`](board.md#looking-into-a-map). A referee's change to the ground is written with all three numbers. A heatmap counts by column.
 
 The Map tab shows a map with levels and doesn't edit it. The Files tab edits its text. Dragging a creature there leaves it on its level.

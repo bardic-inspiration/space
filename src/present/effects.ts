@@ -38,12 +38,12 @@ type Locate = (id: string) => BoardPoint | null;
 
 function cell(value: Value): BoardPoint | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const { x, y } = value;
+  const { x, y, z } = value;
   return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y)
-    ? { x: x + 0.5, y: y + 0.5 } : null;
+    ? { x: x + 0.5, y: y + 0.5, ...(typeof z === 'number' ? { h: z } : {}) } : null;
 }
 
-/** Reduce a circle or sector to board vertices before projecting into the tilted view. */
+/** Reduce a circle or sector to board vertices before projecting into the tilted view. It lies on its center's level. */
 function region(center: BoardPoint, radius: number, toward: BoardPoint | null, angle: Value): BoardPoint[] {
   let start = 0;
   let arc = 2 * Math.PI;
@@ -57,7 +57,7 @@ function region(center: BoardPoint, radius: number, toward: BoardPoint | null, a
   }
   for (let i = 0; i <= 64; i++) {
     const a = start + arc * i / 64;
-    points.push({ x: center.x + radius * Math.cos(a), y: center.y + radius * Math.sin(a) });
+    points.push({ ...center, x: center.x + radius * Math.cos(a), y: center.y + radius * Math.sin(a) });
   }
   return points;
 }
