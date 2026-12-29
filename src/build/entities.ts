@@ -3,7 +3,7 @@
 // shape (see `yamledit.ts`).
 
 import type { Scenario } from '../core.ts';
-import { appendItem, removeItem, setKey } from '../project/yamledit.ts';
+import { appendItem, removeItem, removeKey, setKey } from '../project/yamledit.ts';
 import { parse } from 'yaml';
 
 /**
@@ -42,11 +42,25 @@ export interface LinkDoc {
 /** A scenario's links, as written. */
 export const linksOf = (doc: unknown): LinkDoc[] => ((doc as { links?: LinkDoc[] } | undefined)?.links ?? []);
 
-/** Removes an entity, and every link to or from it. */
+/** Adds an entity placed from a content entry. A shared entry's takes neither an id nor fields. */
+export function addFrom(text: string, entity: { id?: string; from: string; fields?: Record<string, unknown> }): string {
+  const fields = entity.fields && Object.keys(entity.fields).length > 0 ? entity.fields : undefined;
+  return appendItem(text, 'entities', { ...(entity.id ? { id: entity.id } : {}), from: entity.from, ...(fields ? { fields } : {}) });
+}
+
+/** Takes a field back out of an entity, and `fields` with it when nothing is left in it. */
+export function removeField(text: string, index: number, field: string): string {
+  const fields = (parse(text) as { entities?: { fields?: Record<string, unknown> }[] }).entities?.[index]?.fields;
+  if (!fields || !(field in fields)) return text;
+  return Object.keys(fields).length === 1 ? removeKey(text, ['entities', index], 'fields') : removeKey(text, ['entities', index, 'fields'], field);
+}
+
+/** Removes an entity, and every link to or from it or a copy made for it, which is named `<id>/<entry>`. */
 export function deleteEntity(text: string, index: number, id: string): string {
   let next = text;
   const links = linksOf(parse(text));
-  for (let at = links.length - 1; at >= 0; at--) if (links[at].from === id || links[at].to === id) next = removeItem(next, 'links', at);
+  const names = (end: string) => end === id || end.startsWith(`${id}/`);
+  for (let at = links.length - 1; at >= 0; at--) if (names(links[at].from) || names(links[at].to)) next = removeItem(next, 'links', at);
   return removeItem(next, 'entities', index);
 }
 
