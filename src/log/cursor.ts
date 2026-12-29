@@ -6,6 +6,11 @@ import { apply, emptyState, type GameEvent, type State } from '../core.ts';
 
 export const KEYFRAME_EVERY = 256;
 
+const counts = new WeakMap<State, number>();
+
+/** How many entries a state from a cache was folded from; undefined for a state made any other way. */
+export const entriesOf = (state: State): number | undefined => counts.get(state);
+
 export class StateCache {
   readonly log: readonly GameEvent[];
   /** `keyframes[k]` is the state after `k * KEYFRAME_EVERY` entries. */
@@ -23,7 +28,10 @@ export class StateCache {
   at(count: number): State {
     const target = Math.max(0, Math.min(this.log.length, Math.floor(count)));
     const held = this.recent.get(target);
-    if (held) return held;
+    if (held) {
+      counts.set(held, target);
+      return held;
+    }
     // The inspector and effects read both sides of the last event, even
     // when it lands on a keyframe. Keep its input during the same fold.
     const frame = Math.min(this.keyframes.length - 1, Math.floor(Math.max(0, target - 1) / KEYFRAME_EVERY));
@@ -38,6 +46,7 @@ export class StateCache {
     this.last = { at: target, state };
     this.recent.set(target, state);
     while (this.recent.size > 48) this.recent.delete(this.recent.keys().next().value!);
+    counts.set(state, target);
     return state;
   }
 }

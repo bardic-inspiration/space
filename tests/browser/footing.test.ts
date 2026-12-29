@@ -1,0 +1,91 @@
+// Where a creature may be put, and what a look notes, in the built site.
+
+import { expect, test } from 'vitest';
+import type { Studio } from '../../src/ui/studio.ts';
+import { openSite } from './site.ts';
+
+declare const studio: Studio;
+
+const { page, errors, answer, select, cell, settle } = await openSite();
+
+const text = (path: string) => page.evaluate((file) => studio.state.project!.text(file)!, path);
+const entities = async (variant: string) => {
+  await select('dnd-5e-2024', variant);
+  await page.evaluate(() => studio.set({ mode: 'build' }));
+  await page.locator('.tabs button', { hasText: 'Entities' }).click();
+  await settle();
+};
+const played = () => page.waitForFunction(() => !studio.state.running && studio.state.match?.hash === studio.state.hash && studio.state.hash !== null && studio.state.issues.length === 0);
+const drag = async (from: [number, number], to: [number, number]) => {
+  const [a, b] = [await cell(...from), await cell(...to)];
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  await page.mouse.up();
+};
+
+test('a large creature dragged by each of its cells to each edge stays on the map, and the variant plays', async () => {
+  await entities('@worg-vs-scout');
+  answer('edges');
+  const file = 'studio/variants/dnd-5e-2024/edges/files/scenarios/worg-vs-scout.yaml';
+  const map = await page.evaluate(() => ({ width: studio.state.compiled!.scenario.map!.width, height: studio.state.compiled!.scenario.map!.height }));
+  const stood = async () => {
+    const held = await page.evaluate((path) => studio.state.project!.text(path) ?? studio.document('scenarios/worg-vs-scout.yaml').text!, file);
+    return held.match(/id: worg,.*pos: \[ ?(-?\d+), (-?\d+)/)!.slice(1).map(Number) as [number, number];
+  };
+  for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    for (const to of [[0, 5], [map.width - 1, 5], [6, 0], [6, map.height - 1]] as [number, number][]) {
+      const [x, y] = await stood();
+      await drag([x + dx, y + dy], to);
+      const after = await stood();
+      expect(after[0] >= 0 && after[1] >= 0 && after[0] + 2 <= map.width && after[1] + 2 <= map.height, `grabbed (${dx}, ${dy}), dropped on (${to}): at (${after})`).toBe(true);
+      await played();
+    }
+  }
+  expect(await page.evaluate(() => studio.state.error)).toBeNull();
+});
+
+test('a solid cell typed is refused with the reason, and a creature typed above the level is shown', async () => {
+  await entities('@ravine-bridge');
+  await page.locator('details.content summary').click();
+  await page.getByRole('textbox', { name: 'Find content' }).fill('worg');
+  await page.locator('[data-kind="creature"] [data-entry="worg"]').click();
+  await page.getByRole('combobox', { name: 'Place seat' }).selectOption({ index: 1 });
+  await page.getByRole('combobox', { name: 'Place side' }).fill('monsters');
+  await page.evaluate(() => studio.set({ level: 2 }));
+  const type = async (x: number, y: number, level: number) => {
+    for (const [part, value] of [['x', x], ['y', y], ['level', level]] as const) await page.getByRole('spinbutton', { name: `Place pos ${part}` }).fill(String(value));
+    await page.getByRole('button', { name: 'Add it' }).click();
+  };
+  await type(13, 7, 4);
+  await expect.poll(() => page.locator('[data-testid="placing"] [role="alert"]').innerText()).toContain('solid');
+  expect(await page.evaluate(() => studio.state.variant)).toBe('@ravine-bridge');
+  answer('typed');
+  await type(5, 4, 3);
+  await page.waitForFunction(() => studio.state.variant === 'typed');
+  await expect.poll(() => page.evaluate(() => [studio.state.level, studio.state.selection?.entity])).toEqual([null, 'worg']);
+  await played();
+
+  // The same for a cell typed on an entity that is there.
+  await page.evaluate(() => studio.set({ level: null }));
+  const before = await text('studio/variants/dnd-5e-2024/typed/files/scenarios/ravine-bridge.yaml');
+  // It stands on the bridge, so two levels down is inside it.
+  await page.getByRole('spinbutton', { name: 'worg pos level' }).fill('1');
+  await page.getByRole('spinbutton', { name: 'worg pos level' }).press('Enter');
+  await expect.poll(() => page.evaluate(() => studio.state.error)).toContain('solid');
+  expect(await text('studio/variants/dnd-5e-2024/typed/files/scenarios/ravine-bridge.yaml')).toBe(before);
+});
+
+test('an expression that can’t be worked out is noted, and is not an error', async () => {
+  await select('dnd-5e-2024', '@worg-vs-scout');
+  await page.evaluate(() => {
+    const path = studio.presentationPath();
+    studio.writeFile(path, studio.state.project!.text(path)!.replace(/(\n {2}creature:\n(?: {4}.*\n)*? {4}at: )"self\.pos"/, '$1"[self.pos][1]"'));
+  });
+  const note = page.locator('[data-testid="look-note"]');
+  await expect.poll(() => note.count()).toBe(1);
+  expect(await note.innerText()).toContain('instruments.creature.at');
+  expect(await page.locator('.issue-head').count()).toBe(0);
+  await played();
+  expect(errors).toEqual([]);
+});

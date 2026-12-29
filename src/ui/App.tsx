@@ -213,7 +213,8 @@ function Issues() {
   const issues = useStudio((state) => state.issues);
   const error = useStudio((state) => state.error);
   const notice = useStudio((state) => state.notice);
-  if (issues.length === 0 && !error && !notice) return null;
+  const notes = useStudio((state) => state.notes);
+  if (issues.length === 0 && notes.length === 0 && !error && !notice) return null;
   return (
     <div className="issues">
       {notice && <div className="notice">{notice} <button onClick={() => studio.set({ notice: null })}>Dismiss</button></div>}
@@ -222,6 +223,11 @@ function Issues() {
       {issues.slice(0, 40).map((issue, index) => (
         <button key={index} className="issue bad" onClick={() => window.dispatchEvent(new CustomEvent('studio:goto', { detail: issue }))} title="Open in the editor">
           <code>{issue.file}{issue.line ? `:${issue.line}` : ''}</code> {issue.path && <i>{issue.path}</i>} {issue.message}
+        </button>
+      ))}
+      {notes.map((note) => (
+        <button key={`${note.file} ${note.path}`} className="issue" data-testid="look-note" onClick={() => window.dispatchEvent(new CustomEvent('studio:goto', { detail: note }))} title="Open in the editor">
+          Note: <code>{note.file}{note.line ? `:${note.line}` : ''}</code> <i>{note.path}</i> {note.message}
         </button>
       ))}
     </div>

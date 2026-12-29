@@ -71,11 +71,14 @@ A fork beside its parent is two boards of the page, each with all of these.
 
 ## What can't be worked out
 
-A look's expression is checked against the ruleset when the look is read, and one that names what isn't there is an issue. It can still fail on a particular state: before setup has written a global it reads, or on what one agent may know, where a field is hidden. Then its value is unknown, with no issue, and the rest of the board is drawn as usual.
+A look's expression is checked against the ruleset when the look is read, and one that names what isn't there is an issue. It can still fail on a particular state: before setup has written a global it reads, or on what one agent may know, where a field is hidden. Then its value is unknown and the rest of the board is drawn as usual.
+
+An expression that fails once setup has run is noted below the board, once, with its place in the file, the entry and core's reason. A note is not an error: the variant runs. It may be a mistake that compiles, such as `[self.pos][1]`, or a value that is missing on that state. A failure before setup has finished is not noted, since a global that setup writes isn't there yet.
 
 | Unknown | What is shown |
 |---|---|
-| `at`, `cells`, `board`, `cards` or `count` | That instrument draws nothing for that entity. An unknown count is not zero. |
+| A token's, chips' or cards' `at` | It has no place on the map, and goes to the Tray. |
+| `cells`, `board`, `cards` or `count` | That instrument draws nothing for that entity. An unknown count is not zero. |
 | `size`, `dim` | One cell; not faded. |
 | A card's `rank`, `suit` or `text` | `?` on the card. |
 | A tracked `value` or `max` | A dash; the value without a bar. |

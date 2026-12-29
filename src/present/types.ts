@@ -98,6 +98,8 @@ export interface CheckContext {
   boards?: string[];
   /** Reports a refusal at a path under the instrument, e.g. `.at`. */
   issue(path: string, message: string): void;
+  /** An expression that could not be worked out on a state. */
+  failed?(path: string, message: string, state: State): void;
 }
 
 /** Reads a value from a state: an instrument's `count`, `cards`, `at` or `dim`. `id` is the entity it is `of`. */

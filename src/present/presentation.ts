@@ -3,6 +3,7 @@
 // a ruleset with no file at all is fully usable (S10).
 
 import { showType, type Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
+import { entriesOf } from '../log/cursor.ts';
 import { FORMS, PALETTE, isContainer, type Bound, type ContainerForm, type Form } from '../forms/index.ts';
 import { bindTracked } from './tracked.ts';
 import { bindEffects } from './effects.ts';
@@ -45,6 +46,9 @@ export interface Presentation {
   issues: Issue[];
   /** Told of a refusal that only a later state shows: a board key that isn't listed. */
   onIssue?: (issue: Issue) => void;
+  /** Expressions that could not be worked out once setup had run, each once. Not errors: the variant runs. */
+  notes: Issue[];
+  onNote?: (note: Issue) => void;
   /** `map` stands in for the scenario's own: a map being edited, drawn before it is saved or sound. */
   frame(state: State, map?: SpaceMap): Frame;
   /** The map the board draws, given the scenario's: the container may add places to it, or be one where there is none. */
@@ -94,6 +98,18 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
   if (doc?.boards && !registry.hasSpace) issue('boards', 'the ruleset declares no space, so it has no map to draw on a board');
   const keys = boards?.length ? boards.map((board) => board.key) : undefined;
 
+  const notes: Issue[] = [];
+  const noted = new Set<string>();
+  /** Until setup has run, a global it writes isn't there to read, so a failure then says nothing about the look. */
+  const failed = (path: string, reason: string, state: State) => {
+    const entry = entriesOf(state);
+    if (noted.has(path) || (entry !== undefined && entry <= scenario.setup.length)) return;
+    noted.add(path);
+    const note = { path, message: `could not be worked out at ${entry === undefined ? 'the start of play' : `entry ${entry}`}, and shows as unknown: ${reason}` };
+    notes.push(note);
+    presentation.onNote?.(note);
+  };
+
   // Instruments. One that is refused is left out; with none listed, the defaults stand in.
   const bindAll = (docs: Record<string, InstrumentDoc>, report: boolean): Instrument[] => Object.entries(docs).flatMap(([name, instrument]) => {
     const form = FORMS[instrument.form];
@@ -102,7 +118,7 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
       if (report) issue(`${at}.form`, `there is no form "${instrument.form}": the forms are ${Object.keys(FORMS).join(', ')}`);
       return [];
     }
-    const bound = form.check(name, instrument, { registry, scenario, boards: keys, issue: (path, message) => report && issue(`${at}${path}`, message) });
+    const bound = form.check(name, instrument, { registry, scenario, boards: keys, issue: (path, message) => report && issue(`${at}${path}`, message), failed: (path, message, state) => failed(`${at}${path}`, message, state) });
     return bound ? [{ name, form, bound }] : [];
   });
   const listed = doc?.instruments && Object.keys(doc.instruments).length > 0;
@@ -224,9 +240,9 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
   const presentation: Presentation = {
     boards: keys ? boards : undefined,
     hasTracked: !!doc?.tracked,
-    tracked: bindTracked({ registry, scenario, issue }, doc?.tracked),
+    tracked: bindTracked({ registry, scenario, issue, failed }, doc?.tracked),
     effects: bindEffects({ registry, scenario, issue }, doc?.effects),
-    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, issues, frame, stage,
+    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, issues, notes, frame, stage,
     layout(state, map) {
       const at = frame(state, map);
       return (container ? [container, ...components] : components).map((instrument) => ({ instrument, items: onBoards(instrument, instrument.form.layout(instrument.bound, at), state) }));
