@@ -1,27 +1,8 @@
 # Spec: the board
 
-On core's new rulesets with no work here, Pathfinder reads well. D&D is one red rectangle, because every level of the map is drawn on the ground and rock covers the pieces. Battleship, spades and gin rummy show an empty board, stud shows none, and both sides of a chess game are gray.
+Battleship, spades and gin rummy show an empty board, and stud shows none.
 
-One level is one cell high. Board heights are in cells, up from the bottom of level 0.
-
-## Maps with levels
-
-Plan: #33, task #36.
-
-**What.** A map with levels is drawn as ground that rises and falls, with each piece at its height, so that a D&D fight can be followed: who is on the ledge, who is in the pit, who is flying. All seven D&D scenarios have levels, from 1 to 8.
-
-**Shape.**
-
-- **Relief.** The cells that block movement are solid. Each column is drawn to the top of its solid cells, shaded by height, with an ink edge wherever it drops to a neighbor, heavier for a longer drop. A gap under a solid cell, as under a bridge, shows when the board is tilted.
-- **Pieces stand at their level.** `BoardPoint` gains `h?: number`, the height of a thing's base. A piece above the top of its column has a badge with how many levels up it is. A piece under something solid is outlined through it, so none is ever lost.
-- **Pieces fan out** when they share a cell on one level. On different levels of a column the higher is drawn over the lower, offset enough to see both.
-- **Large creatures.** A token takes `size`, an expression for the cells it covers on a side, 1 when absent. Its `at` is the lowest corner. D&D's look gives `self.squares`.
-- **Layers.** With no look, the map draws the layers a ruleset says are public: 12 of D&D's 28, the rest being its own bookkeeping. A value is drawn on the floor of its cell. A solid cell is not tinted unless the look gives its value a color. The legend lists the values on the map as it stands, not every value a layer may take.
-- **A color for each side** with no look: a token takes the color of the kind's one field of type `seat`, whatever its name. Chess and draughts call it `owner`.
-
-**Not changing.** A flat map's picture, `raise` included. Board coordinates and the square under a cell.
-
-**Makes false.** [`docs/studio.md`](../docs/studio.md#board-view): "Square maps show zero-based coordinates" stays true, and "Continuous walls follow the footprint of raised cells" is for flat maps alone.
+How a map with levels is drawn is in [`docs/board.md`](../docs/board.md). Board heights are in cells, up from the bottom of level 0.
 
 ## Looking into a map
 

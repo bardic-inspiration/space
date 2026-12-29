@@ -25,6 +25,8 @@ export interface InstrumentDoc {
   places?: Record<string, { label?: string; color?: string }>;
   checker?: string;
   label?: string;
+  /** The cells a token covers on a side, 1 when absent. Its `at` is then the lowest corner. */
+  size?: Expr;
   icon?: string;
   icons?: Record<string, string>;
   count?: Expr;
@@ -86,6 +88,8 @@ export type Reader = (state: State, id?: string, vars?: Record<string, unknown>)
 export interface BoardPoint {
   x: number;
   y: number;
+  /** On a map with levels, the height of a thing's base, in cells up from the bottom of level 0. */
+  h?: number;
 }
 
 /** Where a component lies, before the container says where that is. */
