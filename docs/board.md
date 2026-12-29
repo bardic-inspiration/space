@@ -19,7 +19,7 @@ A map whose ruleset is vertical is drawn as ground that rises and falls. One lev
 
 ## At their height
 
-The selection ring, map marks, replay effects, the debug overlay's host calls and the chips and cards placed on a cell are drawn at their cell's height. A line joins two heights. A circle or a cone lies on its center's level. A heatmap lies on the top of each column. A point with no height of its own is taken to lie at the height most columns have.
+The selection ring, map marks, replay effects, the debug overlay's host calls and the chips and cards placed on a cell are drawn at their cell's height. The ring round a selected token is as wide as the cells the token covers. A line joins two heights. A circle or a cone lies on its center's level. A heatmap lies on the top of each column. A point with no height of its own is taken to lie at the height most columns have.
 
 ## Looking into a map
 

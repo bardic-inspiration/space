@@ -9,7 +9,7 @@ import { addEntity, addFrom, addLink, deleteEntity, entityIndex, linksOf, remove
 import {
   blankMap, checkModel, cloneModel, fill, paintRect, readMap, requiredPlace, resize, setCell, valueAt, writeMap, type Edge, type MapModel,
 } from '../build/mapedit.ts';
-import { FORMAT_VERSION, isVertical, showType, type FieldSpec, type MapDoc, type Registry, type ScenarioDoc, type Value } from '../core.ts';
+import { FORMAT_VERSION, isVertical, showType, type Cell, type FieldSpec, type SpaceMap, type MapDoc, type Registry, type ScenarioDoc, type Value } from '../core.ts';
 import { diffLines, type VariantDoc } from '../project/project.ts';
 import { flow } from '../project/yamledit.ts';
 import { Editor } from './Editor.tsx';
@@ -388,9 +388,42 @@ function FieldValue({ field, label, value, registry, seats, onSet }: { field: Fi
     onChange={(event) => setTyped([event.target.value])} onBlur={commit} onKeyDown={onKeyDown} />;
 }
 
+/**
+ * Where a drag leaves an entity: as far from where it stood as the cell dropped
+ * on is from the cell grabbed, whichever of its cells that was. Where that
+ * level is in the ground or off the map, it takes the level of the cell dropped
+ * on.
+ */
+function movedTo(at: Cell, from: Cell, to: Cell, map: SpaceMap | undefined): Cell {
+  const moved = { x: at.x + to.x - from.x, y: at.y + to.y - from.y };
+  if (at.z === undefined || from.z === undefined || to.z === undefined) return to.z === undefined ? moved : { ...moved, z: to.z };
+  const z = at.z + to.z - from.z;
+  const open = z >= 0 && z < (map?.levels ?? 1) && !map?.blocksMove.some((held) => held.x === moved.x && held.y === moved.y && held.z === z);
+  return { ...moved, z: open ? z : to.z };
+}
+
+/** Why a cell typed can't be placed on, or null when the map has it. With no map, core alone says. */
+function refusedCell(at: number[], parts: string[], map: SpaceMap | undefined): string | null {
+  if (!at.every(Number.isInteger)) return `A cell needs a whole number for ${parts.join(', ')}.`;
+  if (!map) return null;
+  const sizes = [map.width, map.height, map.levels ?? 1];
+  const wrong = parts.findIndex((_, index) => at[index] < 0 || at[index] >= sizes[index]);
+  return wrong < 0 ? null : `The map has no cell (${at.join(', ')}): its ${parts[wrong]} runs from 0 to ${sizes[wrong] - 1}.`;
+}
+
 /** An entry chosen from the content, before the board is clicked for where it goes. */
-function Placing({ entry, registry, seats, sides, taken, rel, onDone }: { entry: Entry; registry: Registry; seats: string[]; sides: string[]; taken: Set<string>; rel: string; onDone(): void }) {
+function Placing({ entry, registry, map, seats, sides, taken, rel, onDone }: { entry: Entry; registry: Registry; map: SpaceMap | undefined; seats: string[]; sides: string[]; taken: Set<string>; rel: string; onDone(): void }) {
   const [given, setGiven] = useState<Record<string, unknown>>({});
+  const [typed, setTyped] = useState<string[]>([]);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const parts = isVertical(registry) ? ['x', 'y', 'level'] : ['x', 'y'];
+  /** Adds it at the cell typed, when the map has that cell. */
+  const putTyped = () => {
+    const at = parts.map((_, index) => ((typed[index] ?? '').trim() === '' ? NaN : Number(typed[index])));
+    const why = refusedCell(at, parts, map);
+    setRefusal(why);
+    if (!why) put(at);
+  };
   const kind = registry.kinds.get(entry.kind)!;
   const needed = kind.shared ? [] : mustGive(kind, entry).map((name) => kind.fields.get(name)!);
   const cell = needed.find((field) => field.type.k === 'cell');
@@ -427,8 +460,21 @@ function Placing({ entry, registry, seats, sides, taken, rel, onDone }: { entry:
           </label>
         ))}
       </div>
+      {cell && (
+        <form className="row cell-value" noValidate onSubmit={(event) => { event.preventDefault(); putTyped(); }}>
+          {parts.map((part, index) => (
+            <Fragment key={part}>
+              <small>{part}</small>
+              <input aria-label={`Place ${cell.name} ${part}`} type="number" value={typed[index] ?? ''}
+                onChange={(event) => { setRefusal(null); setTyped(parts.map((_, at) => (at === index ? event.target.value : typed[at] ?? ''))); }} />
+            </Fragment>
+          ))}
+          <button type="submit" className="primary">Add it</button>
+        </form>
+      )}
+      {refusal && <p className="stale" role="alert">{refusal}</p>}
       <div className="row">
-        {cell ? <span className="hint">Click the board to place it.</span> : <button className="primary" onClick={() => put()}>Add it</button>}
+        {cell ? <span className="hint">Or click the board to place it.</span> : <button className="primary" onClick={() => put()}>Add it</button>}
         <button onClick={onDone}>Cancel</button>
       </div>
     </div>
@@ -537,11 +583,11 @@ function EntitiesTab() {
   useEffect(() => {
     if (!scenario || !start || !file?.text || chosenEntry) return undefined;
     let dragging: string | null = null;
-    let from = '';
+    let from: Cell | null = null;
     const tool: NonNullable<typeof studio.tool> = (event) => {
       if (event.type === 'down') {
         dragging = event.pick?.entity ?? null;
-        from = JSON.stringify(event.cell);
+        from = event.cell;
         if (dragging) studio.selectEntity(dragging);
         return dragging !== null;
       }
@@ -552,7 +598,10 @@ function EntitiesTab() {
         const row = written.find((held) => held.id === dragging);
         const place = Object.entries(scenario.map?.places ?? {}).find(([, spot]) => spot.width === undefined && spot.x === cell.x && spot.y === cell.y && spot.z === cell.z)?.[0];
         // A click that stays in its cell only selects: it must not bring a creature that is aloft down to the ground.
-        if (field && row && (event.alt || JSON.stringify(cell) !== from)) studio.writeDocument(rel, setField(file.text!, row.index, field, event.alt && place ? place : [cell.x, cell.y, ...(cell.z === undefined ? [] : [cell.z])]));
+        if (field && row && (event.alt || JSON.stringify(cell) !== JSON.stringify(from))) {
+          const to = movedTo(entity.fields[field] as unknown as Cell, from ?? (entity.fields[field] as unknown as Cell), cell, scenario.map);
+          studio.writeDocument(rel, setField(file.text!, row.index, field, event.alt && place ? place : [to.x, to.y, ...(to.z === undefined ? [] : [to.z])]));
+        }
         dragging = null;
       }
       return true;
@@ -601,7 +650,7 @@ function EntitiesTab() {
       <div className="row"><button disabled={!studio.canUndo(studio.shadowPath(rel))} onClick={() => studio.undo(studio.shadowPath(rel))}>Undo</button><button disabled={!studio.canRedo(studio.shadowPath(rel))} onClick={() => studio.undo(studio.shadowPath(rel), true)}>Redo</button></div>
       {refused.length > 0 && <ul className="plain" data-testid="entity-issues">{refused.map((issue, index) => <li key={index} className="stale">{issue.path}: {issue.message}</li>)}</ul>}
       {entries.length > 0 && <ContentList entries={entries} chosen={placing} onChoose={setPlacing} />}
-      {chosenEntry && <Placing key={chosenEntry.id} entry={chosenEntry} registry={registry} seats={seats} sides={sides} taken={everyId} rel={rel} onDone={() => setPlacing(null)} />}
+      {chosenEntry && <Placing key={chosenEntry.id} entry={chosenEntry} registry={registry} map={scenario.map} seats={seats} sides={sides} taken={everyId} rel={rel} onDone={() => setPlacing(null)} />}
       <h4>In this scenario</h4>
       <ul className="plain entities" data-testid="entity-list">
         {written.map((held) => {
