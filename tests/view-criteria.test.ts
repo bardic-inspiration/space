@@ -13,7 +13,7 @@ import { secretCards, unseenIn } from '../src/log/unseen.ts';
 import { bindPresentation, type Presentation } from '../src/present/presentation.ts';
 import { sentenceOf, textOf } from '../src/present/sentences.ts';
 import type { PresentationDoc } from '../src/present/types.ts';
-import { hiddenField, leaks, viewFor } from '../src/present/view.ts';
+import { hiddenField, isLive, leaks, viewFor } from '../src/present/view.ts';
 import { MemoryFiles } from '../src/project/files.ts';
 import { Project } from '../src/project/project.ts';
 import { compiledOf, exampleFiles } from './helpers.ts';
@@ -63,12 +63,15 @@ function watch(ruleset: string, variant = scenarioOf(ruleset), from = project) {
     registry: compiled.registry, presentation, tree, stateAt: (count) => rows.at(count),
     ...(agent === undefined ? {} : {
       unseen: (one: GameEvent) => unseenIn(compiled, tree, one, (count) => rows.at(count), agent),
-      secret: entry.seq < cursor ? undefined : secretCards(compiled.registry, viewFor(compiled, cache.at(cursor), agent), cache.at(cursor)),
+      secret: entry.seq < cursor ? undefined : secretCards(presentation, compiled.registry, viewFor(compiled, cache.at(cursor), agent), cache.at(cursor), agent),
     }),
   }));
   const unseen = (entry: GameEvent, agent: string) => unseenIn(compiled, tree, entry, (count) => rows.at(count), agent);
   return { compiled, log, cache, presentation, look, row, unseen };
 }
+
+/** A ruleset's shipped look, bound to a match of it. */
+const look = (compiled: Compiled, ruleset: string) => bindPresentation(project.doc<PresentationDoc>(`studio/presentation/${ruleset}/default.yaml`), compiled);
 
 const items = (presentation: Presentation, state: Parameters<Presentation['layout']>[0], name: string) =>
   presentation.layout(state).find(({ instrument }) => instrument.name === name)!.items;
@@ -131,6 +134,116 @@ describe.each([
   });
 });
 
+// The fields, params and reports that hold a card as its number, as a row names them.
+const NUMBERED = /(?:\.(?:cards|passing|played|hand|down|up|hole|board|top|barred)|\b(?:cards|card|theirs)|\b(?:holds|holds down|shows|is dealt|board:|dealt)) (\d+(?:, \d+)*)(?![\d♣♦♥♠])/g;
+const IN_GAME = /\bgame\.(?:top|barred) /;
+
+const isTold = (entry: GameEvent) => entry.t === 'observe' || entry.t === 'withdraw' || entry.t === 'memory';
+const roll = /^roll \d+d\d+: /;
+
+describe.each([
+  // A field each ruleset's cards are dealt into, and those that hold them.
+  { ruleset: 'holdem', fields: ['hole', 'board'] },
+  { ruleset: 'seven-card-stud', fields: ['down', 'up', 'board'] },
+  { ruleset: 'gin-rummy', fields: ['hand', 'top'] },
+  { ruleset: 'spades', fields: ['cards'] },
+])('$ruleset’s log as one player', ({ ruleset, fields }) => {
+  const playersOf = (cache: StateCache, at: number) => Object.entries(cache.at(at).entities).filter(([, entity]) => entity.kind === 'player').map(([id]) => id);
+
+  test('gives the number of no card that reads as `?`', () => {
+    const { compiled, log, cache, row } = watch(ruleset);
+    const [me] = playersOf(cache, log.length);
+    let hidden = 0;
+    for (const seq of decisionsOf(log).filter((_, index) => [2, 9, 30, 70].includes(index))) {
+      const truth = cache.at(seq);
+      const secret = secretCards(look(compiled, ruleset), compiled.registry, viewFor(compiled, truth, me), truth, me);
+      expect(secret.size).toBeGreaterThan(0);
+      for (const entry of log.slice(seq)) {
+        if (isTold(entry) && (entry as { agent: string }).agent !== me) continue;
+        const said = row(entry, me, seq);
+        const named = [...said.matchAll(NUMBERED)].flatMap((found) => found[1].split(', ').map(Number))
+          // A bet is no card: stud's `game.top 40`.
+          .filter(() => !(ruleset === 'seven-card-stud' && IN_GAME.test(said)));
+        expect(named.filter((card) => secret.has(card)), `after entry ${seq}: ${entry.seq} ${said}`).toEqual([]);
+        if (said.includes('?')) hidden += 1;
+      }
+    }
+    expect(hidden).toBeGreaterThan(0);
+  });
+
+  test('gives no roll that dealt a card it can’t see, and every roll that dealt one it can', () => {
+    const { log, cache, row, unseen, compiled } = watch(ruleset);
+    const [me] = playersOf(cache, log.length);
+    const wrong: string[] = [];
+    let [down, up] = [0, 0];
+    for (const entry of log) {
+      if (entry.t !== 'roll') continue;
+      const dealt = log.slice(entry.seq + 1).find((next) => next.t === 'set' && fields.includes(next.field) || next.t === 'global' && fields.includes(next.field)) as Extract<GameEvent, { t: 'set' | 'global' }>;
+      const view = viewFor(compiled, cache.at(dealt.seq + 1), me);
+      const held = dealt.t === 'set' ? view.entities[dealt.id]?.fields[dealt.field] : view.game[dealt.field];
+      if (held === undefined) down += 1;
+      else up += 1;
+      const said = row(entry, me);
+      if (said.endsWith('?') !== (held === undefined) || unseen(entry, me).beyond !== (held === undefined)) wrong.push(`${entry.seq} ${said}, dealt to ${dealt.t === 'set' ? dealt.id : ''}.${dealt.field}`);
+      expect(said).toMatch(roll);
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+    expect(down).toBeGreaterThan(0);
+    // Spades deals before anyone is told a hand, so no card is its owner's to see yet.
+    expect(up > 0).toBe(ruleset !== 'spades');
+  });
+});
+
+test('a view’s log keeps what the agent may know: its own card, a card face up and a bet', () => {
+  const spades = watch('spades');
+  const me = Object.entries(spades.cache.at(spades.log.length).entities).find(([, entity]) => entity.kind === 'player')![0];
+  const start = decisionsOf(spades.log)[5];
+  const mine = spades.cache.at(start).entities[me].fields.cards as number[];
+  // It plays one of them later, and the row that says which keeps its number.
+  const played = spades.log.slice(start).find((entry) => entry.t === 'set' && entry.id === me && entry.field === 'played' && mine.includes(entry.value as number)) as Extract<GameEvent, { t: 'set' }>;
+  expect(spades.row(played, me, start)).toBe(`set ${me}.played ${played.value}`);
+
+  // The top of gin's pile is in a list no one sees, and is face up all the same.
+  const gin = watch('gin-rummy');
+  const player = Object.entries(gin.cache.at(gin.log.length).entities).find(([, entity]) => entity.kind === 'player')![0];
+  const at = decisionsOf(gin.log)[4];
+  const top = gin.cache.at(at).game.top as number;
+  expect(secretCards(look(gin.compiled, 'gin-rummy'), gin.compiled.registry, viewFor(gin.compiled, gin.cache.at(at), player), gin.cache.at(at), player).has(top)).toBe(false);
+
+  // Stud's largest bet is a number that a card of the deck has too.
+  const stud = watch('seven-card-stud');
+  const first = Object.entries(stud.cache.at(stud.log.length).entities).find(([, entity]) => entity.kind === 'player')![0];
+  const before = decisionsOf(stud.log)[2];
+  const secret = secretCards(look(stud.compiled, 'seven-card-stud'), stud.compiled.registry, viewFor(stud.compiled, stud.cache.at(before), first), stud.cache.at(before), first);
+  const bet = stud.log.slice(before).find((entry) => entry.t === 'global' && entry.field === 'top' && secret.has(entry.value as number)) as Extract<GameEvent, { t: 'global' }>;
+  expect(stud.row(bet, first, before)).toBe(`set game.top ${bet.value}`);
+});
+
+test('pathfinder as one creature: the roll of another’s initiative reads `?`, and an attack roll doesn’t', () => {
+  const { log, cache, row, unseen } = watch('pathfinder-2e-slice');
+  const me = (log.find((entry) => entry.t === 'intent') as Extract<GameEvent, { t: 'intent' }>).agent;
+  const initiatives = log.filter((entry) => entry.t === 'set' && entry.field === 'initiative' && log[entry.seq - 1].t === 'roll') as Extract<GameEvent, { t: 'set' }>[];
+  expect(initiatives.map((entry) => entry.id)).toContain(me);
+  for (const entry of initiatives) expect(row(log[entry.seq - 1], me).endsWith('?'), entry.id).toBe(entry.id !== me);
+  const attacks = log.filter((entry) => entry.t === 'roll' && log[entry.seq + 1].t === 'signal' && (log[entry.seq + 1] as { name: string }).name === 'check.made');
+  expect(attacks.length).toBeGreaterThan(0);
+  for (const entry of attacks) expect([row(entry, me), unseen(entry, me).beyond]).toEqual([row(entry), false]);
+  expect(cache.at(log.length).entities[me]).toBeDefined();
+});
+
+test('a creature has died when it says `dead`, or says `defeated` and has no `dead` to say', () => {
+  for (const [ruleset, defeatedKills] of [['pathfinder-2e-slice', true], ['dnd-5e-2024', false]] as const) {
+    const { compiled, log, cache } = watch(ruleset);
+    const me = (log.find((entry) => entry.t === 'intent') as Extract<GameEvent, { t: 'intent' }>).agent;
+    const at = cache.at(log.findIndex((entry) => entry.t === 'intent'));
+    const live = (fields: Record<string, unknown>) => isLive(compiled.registry, { ...at, entities: { ...at.entities, [me]: { ...at.entities[me], fields: { ...at.entities[me].fields, ...fields } as typeof at.entities[string]['fields'] } } }, me);
+    // Down is not dead.
+    expect(live({ hp: 0 }), ruleset).toBe(true);
+    expect(live({ defeated: true }), ruleset).toBe(!defeatedKills);
+    if (!defeatedKills) expect(live({ dead: true })).toBe(false);
+  }
+});
+
 test('a view raises no note, and leaves none that would hide a real one', () => {
   for (const ruleset of project.rulesets()) {
     const { compiled, log, cache, look } = watch(ruleset);
@@ -152,7 +265,7 @@ test('the private fields of the shipped rulesets that no `visible` hides are the
     return [ruleset, [...registry.kinds.values()].flatMap((kind) => [...kind.fields.keys()].filter((field) => leaks(registry, kind.name, field)).map((field) => `${kind.name}.${field}`))];
   }));
   const { 'dnd-5e-2024': dnd, ...others } = found;
-  // D&D declares no `visible`, so every private field of its is one.
+  // D&D declares a `visible` on no kind or field, so every private field of its is one.
   expect(dnd.length).toBeGreaterThan(400);
   expect(Object.fromEntries(Object.entries(others).filter(([, fields]) => fields.length > 0))).toEqual({
     holdem: ['player.actedCount'], junkyard: ['part.drives'], spades: ['player.told'],
@@ -169,7 +282,7 @@ test('one cursor and agent give one view, so that a page that selects it settles
 
 test('a creature out of sight in a D&D match is absent from the view, and the log marks an entry about it', async () => {
   const hiding = await Project.open(new MemoryFiles(hideCreatures(exampleFiles())));
-  const { compiled, log, cache, presentation, unseen } = watch('dnd-5e-2024', '@worg-vs-scout', hiding);
+  const { compiled, log, cache, presentation, row, unseen } = watch('dnd-5e-2024', '@worg-vs-scout', hiding);
   let found: { seq: number; agent: string; other: string } | undefined;
   for (const seq of decisionsOf(log)) {
     const truth = cache.at(seq);
@@ -188,4 +301,8 @@ test('a creature out of sight in a D&D match is absent from the view, and the lo
   expect(drawn).toContain(agent);
   expect(drawn).not.toContain(other);
   expect(log.some((entry) => entry.t === 'set' && entry.id === other && unseen(entry, agent).beyond)).toBe(true);
+  // The roll of its initiative is its alone too.
+  const rolled = log.find((entry) => entry.t === 'set' && entry.id === other && entry.field === 'initiative')!;
+  const thrown = log.slice(0, rolled.seq).findLast((entry) => entry.t === 'roll')!;
+  expect(row(thrown, agent)).toMatch(/^roll 1d20: \?$/);
 });

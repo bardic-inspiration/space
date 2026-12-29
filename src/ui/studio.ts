@@ -20,7 +20,7 @@ import type { CallsAt, IntentAnswer } from '../engine/inspect.ts';
 import { StateCache, decisionsOf } from '../log/cursor.ts';
 import { buildTree, type LogTree } from '../log/tree.ts';
 import { bindPresentation, type Presentation } from '../present/presentation.ts';
-import { isLive, viewFor } from '../present/view.ts';
+import { isAgent, isLive, viewFor } from '../present/view.ts';
 import { secretCards, unseenIn } from '../log/unseen.ts';
 import { sentenceOf, textOf, titleOf } from '../present/sentences.ts';
 import type { InlineNode, PresentationDoc } from '../present/types.ts';
@@ -108,6 +108,8 @@ export interface StudioState {
   viewAs: string;
   /** A fork being put together at the decision the cursor stands at. */
   draft: ForkSteps;
+  /** The decision whose options the tester asked to be shown in a view: `<logHash>:<seq>:<agent>`. */
+  optionsShown: string;
   refereeTool: { layer: string; value: unknown } | null;
   tilt: boolean;
   /** The level the boards are cut at, on a map with levels; null for all of them. */
@@ -172,6 +174,7 @@ const initial: StudioState = {
   overlay: null,
   viewAs: 'all',
   draft: {},
+  optionsShown: '',
   refereeTool: null,
   tilt: false,
   level: null,
@@ -217,7 +220,10 @@ export class Studio {
   set(patch: Partial<StudioState>): void {
     // A hidden referee tool must never intercept the board's next click.
     const closeTool = ('panel' in patch && patch.panel !== 'inspect') || ('mode' in patch && patch.mode !== 'run');
+    // The text under the pointer was read as one agent: another mustn't be left with it.
+    const read = this.state.hover !== null && ('viewAs' in patch || 'cursor' in patch) ? { as: this.viewer().agent } : null;
     this.state = { ...this.state, ...patch, ...(closeTool ? { refereeTool: null } : {}) };
+    if (read && this.viewer().agent !== read.as) this.state = { ...this.state, hover: null };
     // Another scenario or map may have fewer levels than the one the level was chosen on.
     const { level, compiled, preview, mode } = this.state;
     const map = (mode === 'build' && preview) || compiled?.scenario.map;
@@ -437,7 +443,7 @@ export class Studio {
 
   private secretOf(watched: Watched, agent: string): ReadonlySet<number> {
     const truth = watched.cache.at(this.state.cursor);
-    return isLive(watched.compiled.registry, truth, agent) ? secretCards(watched.compiled.registry, viewFor(watched.compiled, truth, agent), truth) : new Set();
+    return isLive(watched.compiled.registry, truth, agent) ? secretCards(watched.presentation, watched.compiled.registry, viewFor(watched.compiled, truth, agent), truth, agent) : new Set();
   }
 
   /** What of an entry `agent` doesn't know. */
@@ -472,14 +478,21 @@ export class Studio {
     return agent !== undefined && isLive(watched.compiled.registry, truth, agent) ? viewFor(watched.compiled, truth, agent) : truth;
   }
 
-  /** An agent's label as its token has it, and its seat. */
+  /** An agent's label as its token has it, and its seat; its id too where another agent has both the same. */
   agentName(watched: Watched, id: string, cursor = this.state.cursor): string {
     const state = watched.cache.at(cursor);
-    const entity = state.entities[id];
-    if (!entity) return id;
-    const label = textOf([watched.presentation.inlineEntity(id, state)]);
-    const seat = String(entity.fields[watched.compiled.registry.kinds.get(entity.kind)!.agent!.seat]);
-    return label === seat ? label : `${label} (${seat})`;
+    const { registry } = watched.compiled;
+    if (!state.entities[id]) return id;
+    const named = (one: string) => {
+      const label = textOf([watched.presentation.inlineEntity(one, state)]);
+      const seat = String(state.entities[one].fields[registry.kinds.get(state.entities[one].kind)!.agent!.seat]);
+      return label === seat ? { label, seat: undefined } : { label, seat };
+    };
+    const { label, seat } = named(id);
+    // Over the dead as well, so that a name stands when one of its namesakes dies.
+    const shared = Object.keys(state.entities).some((other) => other !== id && isAgent(registry, state, other) && named(other).label === label && named(other).seat === seat);
+    const marks = [seat, shared ? id : undefined].filter((mark) => mark !== undefined);
+    return marks.length > 0 ? `${label} (${marks.join(', ')})` : label;
   }
 
   /** Plays the seed to its end in the session worker (S5), then stands at the start of play. */

@@ -40,6 +40,8 @@ export interface Presentation {
   outcome?: string;
   sections: Section[];
   sentences: Record<SentenceGroup, Map<string, Sentence>>;
+  /** The names of the fields and globals the look shows as cards: what an instrument with faces reads, and what a sentence takes a face of. */
+  drawn: ReadonlySet<string>;
   /** The boards the map is drawn on, side by side; absent when there is one. */
   boards?: { key: string; title: string }[];
   /** Refusals, by path into the file. Each refused part fell back to its default. */
@@ -200,6 +202,23 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     }
   }
 
+  // An instrument with faces draws a number alone as a list of one, `[self.played]`. What only decides which cards
+  // are drawn is no card.
+  const drawn = new Set<string>();
+  for (const { bound } of instruments) {
+    const { cards, face } = bound.doc;
+    if (face === undefined || typeof cards !== 'string') continue;
+    for (const [, name] of cards.matchAll(/\[\s*(?:self|game)\.(\w+)\s*\]/g)) drawn.add(name);
+  }
+  for (const [group, found] of Object.entries(sentences)) {
+    for (const [key, { text }] of found) {
+      for (const part of text) {
+        if (!('path' in part) || part.path.at(-1) !== 'face' || !['value', 'was'].includes(part.path[0])) continue;
+        drawn.add(group === 'set' ? key.split('.')[1] : key);
+      }
+    }
+  }
+
   const stage = (map: SpaceMap | undefined): SpaceMap | undefined => (container?.form.stage ? container.form.stage(container.bound, map) : map);
   const frame = (state: State, given?: SpaceMap): Frame => {
     const map = stage(given ?? scenario.mapAt(state));
@@ -242,7 +261,7 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     hasTracked: !!doc?.tracked,
     tracked: bindTracked({ registry, scenario, issue, failed }, doc?.tracked),
     effects: bindEffects({ registry, scenario, issue }, doc?.effects),
-    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, issues, notes, frame, stage,
+    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, drawn, issues, notes, frame, stage,
     layout(state, map) {
       const at = frame(state, map);
       return (container ? [container, ...components] : components).map((instrument) => ({ instrument, items: onBoards(instrument, instrument.form.layout(instrument.bound, at), state) }));

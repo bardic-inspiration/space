@@ -1,5 +1,5 @@
-// No shipped D&D rule hides a creature: it declares no `visible`. These files
-// give one, so that a creature can be out of another's sight: only its own
+// No shipped D&D rule hides a creature: it declares a `visible` on no kind or
+// field. These files give one, so that a creature can be out of another's sight: only its own
 // seat sees it. It goes in the module that declares the kind, which knows
 // nothing of where anything is.
 

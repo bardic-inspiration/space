@@ -116,11 +116,13 @@ export function Transport() {
 
 // ── The log tree ────────────────────────────────────────────────────────────
 
-function LogRow({ row, watched, at, open, agent }: { row: Row; watched: Watched; at: boolean; open: boolean; agent?: string }) {
+function LogRow({ row, watched, at, open, agent, optionsShown }: { row: Row; watched: Watched; at: boolean; open: boolean; agent?: string; optionsShown: string }) {
   const { node, depth } = row;
   const entry = node.entry;
   const fold = row.children > 0;
   const beyond = agent !== undefined && !!entry && studio.unseen(watched, entry, agent).beyond;
+  // How many options another had says what it holds, so it waits with them.
+  const counted = entry?.t === 'intent' && entry.of !== undefined && (agent === undefined || entry.agent === agent || optionsShown === shownKey(watched, entry.seq, agent));
   const onToggle = (event: React.MouseEvent) => {
     event.stopPropagation();
     window.dispatchEvent(new CustomEvent('studio:fold', { detail: node.id }));
@@ -140,11 +142,14 @@ function LogRow({ row, watched, at, open, agent }: { row: Row; watched: Watched;
     <div className={`log-row t-${entry?.t ?? node.kind}${at ? ' at' : ''}${entry?.by ? ' referee' : ''}${beyond ? ' beyond' : ''}`} style={{ paddingLeft: 6 + depth * 14, height: ROW }} onClick={onClick} data-seq={entry?.seq}>
       <span className="fold" onClick={fold ? onToggle : undefined}>{fold ? (open ? '▾' : '▸') : ''}</span>
       {entry
-        ? <><span className="sentence"><Inline nodes={studio.sentence(watched, entry, agent)} /></span>{beyond && <span className="unseen" title={`About something ${agent} can’t see`}>unseen</span>}{entry.t === 'intent' && entry.of !== undefined && <span className="of" title="Legal options it chose among">1 of {entry.of}</span>}{entry.by && <span className="by" title="A referee's">referee</span>}</>
+        ? <><span className="sentence"><Inline nodes={studio.sentence(watched, entry, agent)} /></span>{beyond && <span className="unseen" title={`About something ${agent} can’t see`}>unseen</span>}{counted && <span className="of" title="Legal options it chose among">1 of {entry.of}</span>}{entry.by && <span className="by" title="A referee's">referee</span>}</>
         : <span className="section-title">{node.title}{node.kind === 'setup' ? ` · ${row.children} entries` : ''}</span>}
     </div>
   );
 }
+
+/** One decision's options, asked for in one agent's view. */
+const shownKey = (watched: Watched, seq: number, agent: string): string => `${watched.record.logHash}:${seq}:${agent}`;
 
 export function LogPanel() {
   useStudio((state) => state.match);
@@ -154,6 +159,7 @@ export function LogPanel() {
   const cursor = useStudio((state) => state.panel === 'log' ? state.cursor : 0);
   const told = useStudio((state) => state.told);
   const agent = useStudio(() => studio.viewer().agent);
+  const optionsShown = useStudio((state) => state.optionsShown);
   // What other agents are told is theirs alone.
   const hidden = told && agent === undefined ? undefined : (entry: GameEvent) => isTold(entry) && (!told || (entry as { agent: string }).agent !== agent);
   const watched = studio.watched;
@@ -212,7 +218,7 @@ export function LogPanel() {
       <div className="log-view" ref={view} onScroll={(event) => setScroll(event.currentTarget.scrollTop)} data-rows={rows.length}>
         <div style={{ height: rows.length * ROW, position: 'relative' }}>
           <div style={{ position: 'absolute', top: first * ROW, left: 0, right: 0 }}>
-            {rows.slice(first, last).map((row, index) => <LogRow key={row.node.id} row={row} watched={watched} agent={agent} at={first + index === current} open={row.node.kind === 'setup' ? opened.has(row.node.id) : !closed.has(row.node.id)} />)}
+            {rows.slice(first, last).map((row, index) => <LogRow key={row.node.id} row={row} watched={watched} agent={agent} optionsShown={optionsShown} at={first + index === current} open={row.node.kind === 'setup' ? opened.has(row.node.id) : !closed.has(row.node.id)} />)}
           </div>
         </div>
       </div>
@@ -394,22 +400,22 @@ function ForkControls({ info, watched }: { info: DecisionInfo; watched: Watched 
 function DecisionInspector({ watched }: { watched: Watched }) {
   const decision = useStudio((state) => state.decision);
   const agent = useStudio(() => studio.viewer().agent);
-  const [shown, setShown] = useState('');
+  const shown = useStudio((state) => state.optionsShown);
   if (!decision) return null;
   const entry = watched.log[decision.seq] as Extract<GameEvent, { t: 'intent' }>;
   const info = decision.info;
-  if (!info) return <div className="decision"><h3>Decision</h3><p className="hint">{decision.error ?? `${entry.seat} chose among ${entry.of} options…`}</p></div>;
+  if (!info) return <div className="decision"><h3>Decision</h3><p className="hint">{decision.error ?? (agent !== undefined && agent !== entry.agent ? `${entry.seat} chose…` : `${entry.seat} chose among ${entry.of} options…`)}</p></div>;
   const grid = watched.compiled.scenario.map?.grid === 'square';
   // Another's options name what it holds, so they are folded away until the tester asks.
-  const folded = agent !== undefined && agent !== info.agent && shown !== `${watched.record.logHash}:${decision.seq}:${agent}`;
+  const folded = agent !== undefined && agent !== info.agent && shown !== shownKey(watched, decision.seq, agent);
   // What the list and the overlay hold is this decision's, of this log.
   const at = `${watched.record.logHash}:${decision.seq}`;
   return (
     <div className="decision">
       <h3>Decision <span className="hint">entry {decision.seq}</span></h3>
-      <Fields rows={[['seat', info.seat], ['agent', info.agent], ['driven by', info.driver], ['options', String(info.options.length)]]} />
+      <Fields rows={[['seat', info.seat], ['agent', info.agent], ['driven by', info.driver], ...(folded ? [] : [['options', String(info.options.length)] as [string, string]])]} />
       {folded ? (
-        <p className="hint">The options are not known to {studio.agentName(watched, agent!)}. <button onClick={() => setShown(`${at}:${agent}`)}>Show them, to fork</button></p>
+        <p className="hint">The options are not known to {studio.agentName(watched, agent!)}. <button onClick={() => studio.set({ optionsShown: shownKey(watched, decision.seq, agent!) })}>Show them, to fork</button></p>
       ) : (
         <>
           <OptionList key={at} info={info} />
