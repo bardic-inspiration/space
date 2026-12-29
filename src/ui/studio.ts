@@ -361,6 +361,11 @@ export class Studio {
     const path = this.presentationPath();
     const file = look === 'none' ? { issues: [] as FileIssue[] } : project.studioDoc<PresentationDoc>('presentation', path);
     const presentation = bindPresentation(file.doc, compiled, file.doc ? look : 'default');
+    // What the start already shows of a board key that isn't listed; a later state says so when it gets there.
+    if (presentation.boards) presentation.layout(this.startState(compiled));
+    presentation.onIssue = (issue) => queueMicrotask(() => {
+      if (this.state.presentation === presentation) this.set({ issues: [...this.state.issues, project.place(path, issue.path.split('.'), issue)] });
+    });
     const issues = [
       ...this.state.issues.filter((issue) => !issue.file.startsWith('studio/presentation/')), ...file.issues,
       ...presentation.issues.map((issue) => project.place(path, issue.path.split('.'), issue)),
