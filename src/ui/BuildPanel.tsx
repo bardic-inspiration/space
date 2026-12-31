@@ -12,7 +12,7 @@ import {
 import { isAbove } from '../board/level.ts';
 import { movedTo, placement } from '../build/footing.ts';
 import { CompileError, FORMAT_VERSION, isVertical, loadContent, showType, type Cell, type FieldSpec, type SpaceMap, type MapDoc, type Registry, type ScenarioDoc, type State, type Value } from '../core.ts';
-import { loadInput } from '../engine/input.ts';
+import { loadInput } from '../engine/index.ts';
 import { bindPresentation, type Presentation } from '../present/presentation.ts';
 import type { Footprint, PresentationDoc } from '../present/types.ts';
 import { diffLines, type VariantDoc } from '../project/project.ts';

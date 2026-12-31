@@ -5,8 +5,7 @@
 
 import { LineCounter, isMap, isScalar, isSeq, parse, parseDocument, stringify, type Document, type Node } from '../yaml.ts';
 import { CORE_COMMIT, authorAt, expandPatterns, listedModules, mergeLayers, type LayerInput, type Ownership } from '../core.ts';
-import type { RunInput } from '../engine/input.ts';
-import type { Issue } from '../engine/protocol.ts';
+import type { Issue, RunInput } from '../engine/index.ts';
 import { guard, type ProjectFiles } from './files.ts';
 import { STUDIO_FORMAT, checkDoc, type StudioDoc } from './schemas.ts';
 

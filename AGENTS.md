@@ -12,6 +12,7 @@ How to work in this repo, for any agent or person. Sessions start with no memory
 | **Check:** every test CI can run, green before every push | `npm run validate` |
 | Run one test | `npx vitest run --project unit tests/m1.test.ts` (browser tests: `--project browser`, after `npm run build`) |
 | Replay all 720 of core's recorded matches | `npm run parity` |
+| Pack the engine for another site, and prove the tarball in one | `npm run pack:space`, then `npm run test:consumer` ([`docs/package.md`](docs/package.md)) |
 | Run the project | `npm run dev` |
 
 There is no linter or formatter.

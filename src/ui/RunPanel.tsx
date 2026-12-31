@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RuleError, cellOf, compileExpression, sameCell, showCell, type Cell, type GameEvent, type State, type Value } from '../core.ts';
-import { type DecisionInfo } from '../engine/session.ts';
+import { type DecisionInfo } from '../engine/index.ts';
 import { isTold, toldOf, type ToldReport } from '../log/told.ts';
 import { flatten, rowOf, type Row } from '../log/tree.ts';
 import { hiddenField, leaks, seenBy } from '../present/view.ts';

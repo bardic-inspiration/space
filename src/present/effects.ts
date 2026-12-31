@@ -1,5 +1,5 @@
 import type { Value } from '../core.ts';
-import type { StateCache } from '../log/cursor.ts';
+import type { StateCache } from '../engine/index.ts';
 import type { Presentation } from './presentation.ts';
 import type { BoardPoint, CheckContext, EffectDoc, PresentationDoc } from './types.ts';
 

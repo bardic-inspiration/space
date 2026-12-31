@@ -6,7 +6,7 @@ What Space reads, where core comes from, and what a variant of a ruleset is give
 
 Core is an npm dependency on GitHub's tarball of one commit, named in full in `package.json`. `npm ci` alone installs it, with its source, rulesets, pattern kit and recorded matches. The npm package leaves those out, and so would a git dependency.
 
-`core/*` means the package's own folder, past its closed `exports`: `paths` in `tsconfig.json` and `resolve.alias` in `vite.config.ts` say so. `src/core.ts` is the one door to it for `src/`, core's internals included. Tests may import core directly.
+`core/*` means the package's own folder, past its closed `exports`: `paths` in `tsconfig.json` and `resolve.alias` in `vite.config.ts` say so. `src/core.ts` is the one door to it for `src/`, core's internals included. Tests may import core directly. The [engine's package](package.md) bundles this core, so a site that installs it needs neither the alias nor core itself.
 
 The commit in the dependency's URL is part of every variant hash, so a new core marks batches stale. If GitHub ever repacks the tarball, `npm ci` fails on the lockfile's `integrity`, and reinstalling core mends it.
 

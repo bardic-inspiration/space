@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { HistogramChart, OutcomeBar, fmt } from '../analyze/Charts.tsx';
 import { STALE, columnsOf, metricsPath, numbersOf, runId, tally, type Batch, type Column } from '../analyze/batches.ts';
-import { failed, measure, type BatchRecord } from '../analyze/metrics.ts';
+import { failed, measure, type BatchRecord } from '../engine/index.ts';
 import { histogram, outliers, shares, sumCells, summarize } from '../analyze/stats.ts';
 import type { Heat } from '../board/board.ts';
 import { PALETTE } from '../forms/form.ts';
