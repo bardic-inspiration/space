@@ -17,6 +17,7 @@ import {
   BatchPool, CORE_COMMIT, Cancelled, InputErrors, SessionClient, StateCache, compileMetrics, decisionsOf, failed, makeRun, rulesHash, variantHash,
   type BatchHandle, type BatchRecord, type CallsAt, type Compiled, type CompiledMetrics, type DecisionInfo, type ForkSteps, type IntentAnswer, type MatchEvidence, type MetricsDoc, type Run,
 } from '../engine/index.ts';
+import { firstDifference, sameDecision } from '../log/compare.ts';
 import { decidingAt } from '../log/cursor.ts';
 import { NO_FOLDS, type Folds } from '../log/folds.ts';
 import { buildTree, type LogTree } from '../log/tree.ts';
@@ -54,7 +55,15 @@ export interface Watched {
   sentences: Map<number | string, InlineNode[]>;
   compiled: Compiled;
   presentation: Presentation;
+  /** The variant a second match was played under, which need not be the one in hand. */
+  variant?: string;
+  /** What the workers are asked about a second match with: its own variant, as it resolved when it was played. */
+  run?: Run;
 }
+
+/** The match the log and the inspector follow. */
+export const watchedOf = ({ focus, match, branch, beside }: Pick<StudioState, 'focus' | 'match' | 'branch' | 'beside'>): Watched | null =>
+  (focus === 'branch' && branch) || (focus === 'beside' && beside) || match;
 
 /** The parts of Run's inspector that fold on their own. */
 export type InspectorSection = 'decision' | 'fork' | 'overlay' | 'entity' | 'cell' | 'match';
@@ -101,9 +110,16 @@ export interface StudioState {
   match: Watched | null;
   /** A fork open beside its parent. */
   branch: Watched | null;
+  /** A second match beside the first, which is no fork of it. A fork and a second match are not open together. */
+  beside: Watched | null;
   /** Which of the two the log and the inspector follow. */
-  focus: 'match' | 'branch';
+  focus: 'match' | 'branch' | 'beside';
+  /** The cursor of the match in focus. */
   cursor: number;
+  /** With a second match open, the cursor of the one not in focus. */
+  otherCursor: number;
+  /** Whether two matches step together, by decision. */
+  together: boolean;
   playing: boolean;
   speed: number;
   /** True when the last cursor move was one event of playback: the board animates it. */
@@ -175,8 +191,11 @@ const initial: StudioState = {
   // Run
   match: null,
   branch: null,
+  beside: null,
   focus: 'match',
   cursor: 0,
+  otherCursor: 0,
+  together: true,
   playing: false,
   speed: 8,
   animate: false,
@@ -221,6 +240,8 @@ export class Studio {
   private compiles = 0;
   /** The match being played, by its variant's hash. A result that is no longer this one is dropped. */
   private flight: { hash: string } | null = null;
+  /** The latest second match asked for: one that comes after another was asked for, or after the first match changed, is dropped. */
+  private besides = 0;
   /** A tool that takes the board's pointer: the map editor's brush, entity placement. */
   tool: ((event: BoardPointer) => boolean) | null = null;
   /** What the page holds compiled, as each worker holds its own. */
@@ -258,7 +279,7 @@ export class Studio {
 
   /** The match the log and the inspector follow. */
   get watched(): Watched | null {
-    return this.state.focus === 'branch' && this.state.branch ? this.state.branch : this.state.match;
+    return watchedOf(this.state);
   }
 
   // ── Opening a project ───────────────────────────────────────────────────
@@ -306,8 +327,9 @@ export class Studio {
     const id = variant ?? project.variants(ruleset)[0]?.id ?? '';
     this.pause();
     this.flight = null;
+    this.besides += 1;
     this.set({
-      running: false, ruleset, variant: id, panel: null, hover: null, match: null, branch: null, focus: 'match', cursor: 0, selection: null, level: null, decision: null, overlay: null, draft: {}, refereeTool: null,
+      running: false, ruleset, variant: id, panel: null, hover: null, match: null, branch: null, beside: null, focus: 'match', cursor: 0, otherCursor: 0, selection: null, level: null, decision: null, overlay: null, draft: {}, refereeTool: null,
       ...(ruleset === this.state.ruleset ? {} : { compiled: null, presentation: null, notes: [], look: 'default', hiddenLayers: [], selectedBatches: [], heat: null, viewAs: 'all' }),
     });
     return this.recompile(true);
@@ -421,7 +443,11 @@ export class Studio {
     ];
     // A match of the variant as it now resolves is shown under the new binding; any other stays as it was played.
     const reopen = (watched: Watched | null) => (watched && watched.hash === this.state.hash ? this.watch(watched.log, watched.record, watched, compiled, presentation) : watched);
-    this.set({ presentation, issues, notes, match: reopen(this.state.match), branch: reopen(this.state.branch) });
+    // A second match of another variant keeps its own compile, under the look in use.
+    const { beside } = this.state;
+    const rebound = !beside || beside.hash === this.state.hash ? reopen(beside)
+      : this.watch(beside.log, beside.record, beside, beside.compiled, bindPresentation(file.doc, beside.compiled, file.doc ? look : 'default', this.assetsOf(path)));
+    this.set({ presentation, issues, notes, match: reopen(this.state.match), branch: reopen(this.state.branch), beside: rebound });
   }
 
   /** What the workers are asked to play. While rules load there is nothing: what is held is another variant's. */
@@ -432,7 +458,7 @@ export class Studio {
 
   // ── Run ─────────────────────────────────────────────────────────────────
 
-  private watch(log: GameEvent[], record: MatchRecord, from: Pick<Watched, 'hash' | 'seed' | 'binds' | 'fork'>, compiled = this.state.compiled!, presentation = this.state.presentation!): Watched {
+  private watch(log: GameEvent[], record: MatchRecord, from: Pick<Watched, 'hash' | 'seed' | 'binds' | 'fork' | 'variant' | 'run'>, compiled = this.state.compiled!, presentation = this.state.presentation!): Watched {
     const cache = new StateCache(log);
     const stateAt = (count: number) => cache.at(count);
     const openers = presentation.sections.map((section) => ({
@@ -440,6 +466,7 @@ export class Studio {
     }));
     return {
       hash: from.hash, seed: from.seed, binds: from.binds, fork: from.fork, log, record, cache, compiled, presentation,
+      ...(from.variant === undefined ? {} : { variant: from.variant }), ...(from.run ? { run: from.run } : {}),
       rows: new StateCache(log), tree: buildTree(log, 1 + compiled.scenario.setup.length, openers), decisions: decisionsOf(log), sentences: new Map(),
     };
   }
@@ -560,6 +587,7 @@ export class Studio {
     const run = this.run;
     if (!run || !this.state.compiled) return;
     this.pause();
+    this.besides += 1;
     const flight = this.flight = { hash: run.hash };
     this.set({ seed: String(seed), running: true, error: null });
     try {
@@ -572,7 +600,7 @@ export class Studio {
       if (expect && expect.logHash !== record.logHash) {
         notice = `Seed ${seed} no longer plays as its record says (${expect.logHash} then, ${record.logHash} now): ${expect.variant && expect.variant !== run.hash ? 'the variant has changed since' : 'the core commit has changed since'}.`;
       } else if (expect) notice = `Seed ${seed} regenerated to its record's logHash, ${record.logHash}.`;
-      this.set({ match, branch: null, focus: 'match', running: false, cursor: Math.min(log.length, 1 + match.compiled.scenario.setup.length), decision: null, overlay: null, draft: {}, notice,
+      this.set({ match, branch: null, beside: null, otherCursor: 0, focus: 'match', running: false, cursor: Math.min(log.length, 1 + match.compiled.scenario.setup.length), decision: null, overlay: null, draft: {}, notice,
         // Build selects in the scenario, not the match, so an edit's replay leaves the selection alone.
         ...(this.state.mode === 'build' ? {} : { selection: null }),
       });
@@ -593,7 +621,8 @@ export class Studio {
     const next = Math.max(0, Math.min(watched.log.length, Math.round(cursor)));
     if (next === this.state.cursor && !animate) return;
     const showDecision = inspect && watched.decisions.includes(next);
-    this.set({ cursor: next, animate, overlay: null, ...(showDecision ? { panel: 'inspect' } : {}) });
+    const other = this.other();
+    this.set({ cursor: next, animate, overlay: null, ...(showDecision ? { panel: 'inspect' } : {}), ...(other && this.state.together ? { otherCursor: sameDecision(watched, other, next) } : {}) });
     this.atCursor();
   }
 
@@ -602,9 +631,16 @@ export class Studio {
     return watched.cache.at(cursor);
   }
 
-  /** Where the other board's cursor stands: the same decision index, counted from the fork point. */
+  /** Of two matches that are no fork and parent, the one not in focus. */
+  private other(): Watched | null {
+    const { match, beside, focus } = this.state;
+    return beside ? (focus === 'beside' ? match : beside) : null;
+  }
+
+  /** Where the other board's cursor stands: a second match's own, or a fork's at the same decision index, counted from the fork point. */
   partnerCursor(): number {
     const { match, branch, focus, cursor } = this.state;
+    if (this.state.beside) return this.state.otherCursor;
     if (!match || !branch) return cursor;
     const [from, to] = focus === 'branch' ? [branch, match] : [match, branch];
     const at = branch.fork!.at;
@@ -669,7 +705,7 @@ export class Studio {
     this.set({ decision: { seq: cursor, info: null }, draft: {}, refereeTool: null });
     if (this.state.playing) return;
     const ask = ++this.asked;
-    const run = this.run;
+    const run = watched.run ?? this.run;
     if (!run || run.hash !== watched.hash) return;
     setTimeout(() => {
       if (ask !== this.asked) return;
@@ -690,7 +726,7 @@ export class Studio {
   private inHand() {
     const { decision } = this.state;
     const watched = this.watched;
-    const run = this.run;
+    const run = watched?.run ?? this.run;
     if (!decision?.info || !watched || !run || run.hash !== watched.hash) return null;
     return { info: decision.info, args: [run, evidenceFor(watched), decision.seq] as const };
   }
@@ -756,12 +792,18 @@ export class Studio {
   }
 
   /** Plays the fork being put together and opens the branch beside its parent. */
-  async runFork(steps: ForkSteps = this.state.draft, at = this.state.cursor): Promise<Watched | null> {
+  async runFork(steps: ForkSteps = this.state.draft, seq?: number): Promise<Watched | null> {
+    if (this.state.focus === 'beside') {
+      this.set({ error: 'A fork leaves the first match: focus it to fork.' });
+      return null;
+    }
+    const notice = this.makeWayForFork();
+    const at = seq ?? this.state.cursor;
     const parent = this.watched;
     const run = this.run;
     if (!parent || !run) return null;
     this.pause();
-    this.set({ running: true, error: null });
+    this.set({ running: true, error: null, ...notice });
     try {
       const { log, record } = await this.sessionClient.branch(run, evidenceFor(parent), at, steps, parent.binds);
       const branch = this.watch(log, record, {
@@ -799,6 +841,7 @@ export class Studio {
     const { compiled } = this.state;
     if (!run || !compiled) return;
     this.pause();
+    const closed = this.makeWayForFork().notice ?? '';
     this.set({ running: true, error: null });
     try {
       const chain = chainOf(this.forks(), id);
@@ -820,8 +863,8 @@ export class Studio {
       const matches = fork.logHash === undefined || fork.logHash === branch.record.logHash;
       this.set({
         match: watched.at(-2)!, branch, focus: 'branch', running: false, seed: String(fork.seed), cursor: fork.at, decision: null, draft: {},
-        notice: matches ? `The fork "${id}" regenerated to its logHash, ${branch.record.logHash}.`
-          : `The fork "${id}" no longer regenerates to its log (${fork.logHash} then, ${branch.record.logHash} now): ${fork.variant.hash === run.hash ? 'the core commit has' : 'the variant has'} changed since.`,
+        notice: `${closed && `${closed} `}${matches ? `The fork "${id}" regenerated to its logHash, ${branch.record.logHash}.`
+          : `The fork "${id}" no longer regenerates to its log (${fork.logHash} then, ${branch.record.logHash} now): ${fork.variant.hash === run.hash ? 'the core commit has' : 'the variant has'} changed since.`}`,
       });
       this.atCursor();
     } catch (error) {
@@ -834,6 +877,141 @@ export class Studio {
     this.atCursor();
   }
 
+  // ── Two matches side by side (`docs/studio.md`) ─────────────────────────
+
+  /** Closes a second match for a fork, which takes its place, and gives the notice that says so. */
+  private makeWayForFork(): { notice?: string } {
+    if (!this.state.beside) return {};
+    this.closeBeside();
+    return { notice: 'The second match was closed: a fork takes its place beside the first.' };
+  }
+
+  /** A match by what tells it from another: its variant's title, its seed and its log hash. */
+  nameOf(watched: Watched): string {
+    const { project, ruleset, variant } = this.state;
+    const id = watched.variant ?? variant;
+    return `${project?.variant(ruleset, id)?.title ?? id} · seed ${watched.seed} · ${watched.record.logHash}`;
+  }
+
+  /**
+   * Plays a seed of a variant of the ruleset in hand and opens it beside the
+   * match being watched, which stays as it is, at its cursor. From a batch's
+   * record, the run's variant and the regenerated log hash are checked first.
+   * What can't be opened is refused with the reason, and nothing changes.
+   */
+  async openBeside(seed: string | number = this.state.seed, variant = this.state.variant, ruleset = this.state.ruleset, from?: { batch: Batch; record: BatchRecord }): Promise<Watched | null> {
+    const refuse = (why: string): null => {
+      this.set({ error: `Seed ${seed} of ${from ? `run ${runId(from.batch.path)}` : `"${variant}"`} was not opened beside the match: ${why}.` });
+      return null;
+    };
+    const match = this.state.match;
+    if (!match || this.flight) return refuse(this.flight ? 'the first match is still playing' : 'no match is being watched');
+    if (ruleset !== this.state.ruleset) return refuse(`it is a match of ${ruleset}, and the one being watched is of ${this.state.ruleset}: two rulesets share no decisions to step by`);
+    if (String(seed).trim() === '') return refuse('it names no seed');
+    if (from && failed(from.record)) return refuse(`it failed: ${from.record.error}`);
+    const turn = ++this.besides;
+    const { exists, run } = await this.runOf(variant);
+    if (turn !== this.besides || this.state.match !== match) return null;
+    const stale = from && run && (from.batch.doc.core !== CORE_COMMIT ? 'it was played on another core'
+      : run.hash !== from.batch.doc.variant.hash || (from.record as { variant: string }).variant !== run.hash ? 'its variant has changed since it was played' : null);
+    const why = !exists ? (from ? 'its variant is gone' : 'there is no such variant') : !run ? 'its variant has errors' : stale ? `${stale}, so the match can't be regenerated` : null;
+    if (why || !run) return refuse(why!);
+    this.pause();
+    this.set({ running: true, error: null });
+    const live = () => turn === this.besides && this.state.match?.log === match.log;
+    try {
+      const { log, record } = await this.sessionClient.play(run, seed);
+      if (!live()) return null;
+      const expected = from && !failed(from.record) ? from.record.logHash : undefined;
+      if (expected !== undefined && expected !== record.logHash) {
+        this.set({ running: false });
+        return refuse(`it no longer plays as its record says (${expected} then, ${record.logHash} now)`);
+      }
+      // Its own compile and look, so its board draws its own map.
+      const scene = run.hash === match.hash ? match : await this.sceneOf(variant);
+      if (!live()) return null;
+      if (!scene) {
+        this.set({ running: false });
+        return refuse('its variant has errors');
+      }
+      const first = this.state.match!;
+      const beside = this.watch(log, record, { hash: run.hash, seed: String(seed), binds: {}, variant, run }, scene.compiled, scene.presentation);
+      const forked = this.state.branch !== null;
+      // The first match keeps its cursor. A fork's cursor may lie past its parent's end.
+      const cursor = this.state.focus === 'beside' ? this.state.otherCursor : Math.min(this.state.cursor, first.log.length);
+      this.set({
+        beside, branch: null, focus: 'match', mode: 'run', running: false, cursor, draft: {}, refereeTool: null, decision: null, overlay: null,
+        otherCursor: this.state.together ? sameDecision(first, beside, cursor) : Math.min(log.length, 1 + beside.compiled.scenario.setup.length),
+        notice: [forked ? 'The fork was closed: a second match takes its place beside the first.' : '', expected === undefined ? '' : `Seed ${seed} regenerated to its record's logHash, ${record.logHash}.`].filter(Boolean).join(' ') || this.state.notice,
+      });
+      this.atCursor();
+      return beside;
+    } catch (error) {
+      if (turn !== this.besides || error instanceof Cancelled) return null;
+      this.set({ running: false });
+      return refuse((error as Error).message.replace(/\.$/, ''));
+    }
+  }
+
+  /** Opens a batch record's match beside the one being watched: that seed, under that run's variant. */
+  besideRecord(batch: Batch, record: BatchRecord): Promise<Watched | null> {
+    return this.openBeside(record.seed, batch.doc.variant.id, batch.doc.ruleset, { batch, record });
+  }
+
+  /** Closes the second match. The first stays at its own cursor. */
+  closeBeside(): void {
+    const { beside, focus, cursor, otherCursor } = this.state;
+    if (!beside) return;
+    this.pause();
+    this.besides += 1;
+    this.set({ beside: null, focus: 'match', cursor: focus === 'beside' ? otherCursor : cursor, otherCursor: 0, ...(focus === 'beside' ? { selection: null, overlay: null, decision: null, draft: {} } : {}) });
+    this.atCursor();
+  }
+
+  /** Moves the log, the inspector, the transport and the keys to one of the boards. With two matches, neither board moves. */
+  focusOn(focus: StudioState['focus']): void {
+    if (focus === this.state.focus || (focus === 'branch' && !this.state.branch) || (focus === 'beside' && !this.state.beside)) return;
+    if (!this.state.beside) return this.set({ focus });
+    this.pause();
+    const { cursor, otherCursor } = this.state;
+    this.set({ focus, cursor: otherCursor, otherCursor: cursor, animate: false, selection: null, overlay: null, decision: null, draft: {}, refereeTool: null });
+    this.atCursor();
+  }
+
+  /** Steps two matches together by decision, or leaves each its own cursor. Turning it on brings the other to the focused one's decision. */
+  setTogether(together: boolean): void {
+    const [watched, other] = [this.watched, this.other()];
+    this.set({ together, ...(together && watched && other ? { otherCursor: sameDecision(watched, other, this.state.cursor) } : {}) });
+  }
+
+  /**
+   * Puts both cursors at the first event, after the seed, at which the two
+   * logs differ. Two equal logs move nothing, and the notice says so.
+   */
+  firstDifference(): number | null {
+    const { match, beside } = this.state;
+    if (!match || !beside) return null;
+    const at = firstDifference(match.log, beside.log);
+    if (at === null) {
+      this.set({ notice: 'The two logs are the same: there is no difference to go to.' });
+      return null;
+    }
+    this.pause();
+    const ends = at === Math.min(match.log.length, beside.log.length);
+    this.set({
+      cursor: at, otherCursor: at, animate: false, overlay: null,
+      notice: ends ? `The ${match.log.length < beside.log.length ? 'first' : 'second'} match's log is the start of the other's: both stand at its end, entry ${at}.` : `The two logs first differ at entry ${at}.`,
+    });
+    this.atCursor();
+    return at;
+  }
+
+  /** Where the match not in focus stands, as a place on the focused log: the decision of the same number. */
+  otherMark(): number | null {
+    const [watched, other] = [this.watched, this.other()];
+    return watched && other ? sameDecision(other, watched, this.state.otherCursor) : null;
+  }
+
   /** What is folded and selected in a watched log. Presentation only: no record, variant hash or replay position reads it (INV-1). */
   foldsOf(watched: Watched): Folds {
     return this.state.folds.get(watched.log) ?? NO_FOLDS;
@@ -841,7 +1019,7 @@ export class Studio {
 
   /** Keeps a watched log's folds, and drops those of logs no longer open. */
   setFolds(watched: Watched, folds: Folds): void {
-    const open = [this.state.match, this.state.branch].flatMap((held) => (held ? [held.log] : []));
+    const open = [this.state.match, this.state.branch, this.state.beside].flatMap((held) => (held ? [held.log] : []));
     const kept = new Map(open.flatMap((log) => (this.state.folds.has(log) ? [[log, this.state.folds.get(log)!] as const] : [])));
     this.set({ folds: kept.set(watched.log, folds) });
   }

@@ -126,7 +126,14 @@ function matches(filter: string, columns: Column[], record: BatchRecord, outcome
   return op === '=' ? a === b : op === '!=' ? a !== b : op === '<' ? a < b : op === '>' ? a > b : op === '<=' ? a <= b : a >= b;
 }
 
-/** One row per record. A row opens that match in Run. */
+/** Opens a record's match beside the one being watched in Run. */
+function Beside({ batch, record }: { batch: Batch; record: BatchRecord }) {
+  const watching = useStudio((state) => state.match !== null && !state.running);
+  if (failed(record)) return <td />;
+  return <td><button className="beside" disabled={!watching} title="Watch this match beside the one open in Run" onClick={(event) => { event.stopPropagation(); void studio.besideRecord(batch, record); }}>Beside</button></td>;
+}
+
+/** One row per record. A row opens that match in Run, and its **Beside** opens it beside the one there. */
 function Table({ batch, columns, outcome }: { batch: Batch; columns: Column[]; outcome: string }) {
   const [sort, setSort] = useState<{ key: string; down: boolean }>({ key: 'seed', down: false });
   const [filter, setFilter] = useState('');
@@ -147,14 +154,15 @@ function Table({ batch, columns, outcome }: { batch: Batch; columns: Column[]; o
       <div className="row"><input aria-label="Filter" placeholder="Filter: text, or a test such as  decisions > 150  or  outcome = monsters" value={filter} onChange={(event) => setFilter(event.target.value)} style={{ flex: 1 }} /><span className="hint">{rows.length} of {batch.records.length}</span></div>
       <div className="scroll">
         <table className="grid" data-testid="batch-table">
-          <thead><tr>{head('seed', 'seed')}{head('outcome', outcome)}{columns.map((column) => head(column.key, column.label))}</tr></thead>
+          <thead><tr>{head('seed', 'seed')}{head('outcome', outcome)}{columns.map((column) => head(column.key, column.label))}<th aria-label="Beside" /></tr></thead>
           <tbody>
             {rows.flatMap((record) => [
               <tr key={record.seed} onClick={() => (failed(record) ? setShown(shown === record.seed ? null : record.seed) : void studio.openRecord(batch, record))} title={failed(record) ? 'Show why this seed failed' : 'Open this match in Run'}>
                 <td>{record.seed}</td><td>{failed(record) ? <span className="stale">failed</span> : outcomeOf(record, outcome)}</td>
                 {columns.map((column) => { const value = column.read(record); return <td key={column.key}>{typeof value === 'number' ? fmt(value) : show(value)}</td>; })}
+                <Beside batch={batch} record={record} />
               </tr>,
-              ...(failed(record) && shown === record.seed ? [<tr key={`${record.seed}:error`} className="failure"><td colSpan={columns.length + 2}>Seed {record.seed} failed: {record.error}</td></tr>] : []),
+              ...(failed(record) && shown === record.seed ? [<tr key={`${record.seed}:error`} className="failure"><td colSpan={columns.length + 3}>Seed {record.seed} failed: {record.error}</td></tr>] : []),
             ])}
           </tbody>
         </table>
@@ -257,8 +265,8 @@ function Outliers({ batch, columns }: { batch: Batch; columns: Column[] }) {
   return (
     <div className="scroll">
       <table className="grid" data-testid="outliers">
-        <thead><tr><th>seed</th><th style={{ textAlign: 'left' }}>why</th></tr></thead>
-        <tbody>{found.map(({ record, why }, index) => <tr key={index} onClick={() => void studio.openRecord(batch, record)} title="Open this match in Run"><td>{record.seed}</td><td style={{ textAlign: 'left' }}>{why}</td></tr>)}</tbody>
+        <thead><tr><th>seed</th><th style={{ textAlign: 'left' }}>why</th><th aria-label="Beside" /></tr></thead>
+        <tbody>{found.map(({ record, why }, index) => <tr key={index} onClick={() => void studio.openRecord(batch, record)} title="Open this match in Run"><td>{record.seed}</td><td style={{ textAlign: 'left' }}>{why}</td><Beside batch={batch} record={record} /></tr>)}</tbody>
       </table>
     </div>
   );

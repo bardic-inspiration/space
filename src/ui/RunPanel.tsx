@@ -23,8 +23,11 @@ function Timeline({ watched, cursor }: { watched: Watched; cursor: number }) {
   const theme = useStudio((state) => state.theme);
   const branch = useStudio((state) => state.branch);
   const revision = useStudio((state) => state.revision);
+  // Where a second match stands, on this log: the decision of the same number.
+  const other = useStudio(() => studio.otherMark());
   const [width, setWidth] = useState(600);
-  const forks = useMemo(() => studio.forks().filter((fork) => String(fork.seed) === watched.seed && (fork.parent ?? null) === (watched.fork?.id ?? null)), [watched, revision]);
+  // A second match's own forks are another variant's, or nobody's: a fork leaves the first match.
+  const forks = useMemo(() => (watched.run ? [] : studio.forks().filter((fork) => String(fork.seed) === watched.seed && (fork.parent ?? null) === (watched.fork?.id ?? null))), [watched, revision]);
 
   useLayoutEffect(() => {
     const element = canvas.current!;
@@ -68,7 +71,15 @@ function Timeline({ watched, cursor }: { watched: Watched; cursor: number }) {
     context.beginPath();
     context.arc(Math.max(6, Math.min(width - 6, x(cursor))), 18, 6, 0, 2 * Math.PI);
     context.fill();
-  }, [watched, cursor, width, theme, forks, branch]);
+    if (other !== null) {
+      // The other match: a ring, so that it shows over the focused one's dot.
+      context.strokeStyle = color('--ink');
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(Math.max(9, Math.min(width - 9, x(other))), 18, 8, 0, 2 * Math.PI);
+      context.stroke();
+    }
+  }, [watched, cursor, width, theme, forks, branch, other]);
 
   const scrub = (event: React.PointerEvent) => {
     const bounds = canvas.current!.getBoundingClientRect();
@@ -78,15 +89,39 @@ function Timeline({ watched, cursor }: { watched: Watched; cursor: number }) {
   return (
     <canvas
       ref={canvas} className="timeline" tabIndex={0} role="slider" aria-label="Timeline" aria-valuemin={0} aria-valuemax={watched.log.length} aria-valuenow={cursor}
+      data-other={other ?? undefined} aria-valuetext={other === null ? undefined : `Event ${cursor}; the other match stands at event ${other} of this log`}
       onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); scrub(event); }}
       onPointerMove={(event) => event.buttons === 1 && scrub(event)}
     />
   );
 }
 
+/** The controls of two matches side by side: which is in focus, whether they step together, and where they part. */
+function BesideBar() {
+  const match = useStudio((state) => state.match);
+  const beside = useStudio((state) => state.beside);
+  const focus = useStudio((state) => state.focus);
+  const together = useStudio((state) => state.together);
+  const otherCursor = useStudio((state) => state.otherCursor);
+  if (!match || !beside) return null;
+  const other = focus === 'beside' ? match : beside;
+  return (
+    <div className="beside-bar" role="group" aria-label="Two matches">
+      <button aria-pressed={focus !== 'beside'} title={`Focus ${studio.nameOf(match)}`} onClick={() => studio.focusOn('match')}>Match 1</button>
+      <button aria-pressed={focus === 'beside'} title={`Focus ${studio.nameOf(beside)}`} onClick={() => studio.focusOn('beside')}>Match 2</button>
+      <i className="divider" />
+      <button aria-pressed={together} title="Step the two together, by decision" onClick={() => studio.setTogether(!together)}>Together</button>
+      <button title="Put both at the first event where the two logs differ" onClick={() => studio.firstDifference()}>First difference</button>
+      <button title="Close the second match" onClick={() => studio.closeBeside()}>Close match 2</button>
+      <span className="hint" data-testid="other-cursor">Match {focus === 'beside' ? 1 : 2} at event {otherCursor} / {other.log.length}</span>
+    </div>
+  );
+}
+
 export function Transport() {
   useStudio((state) => state.match);
   useStudio((state) => state.branch);
+  useStudio((state) => state.beside);
   useStudio((state) => state.focus);
   const cursor = useStudio((state) => state.cursor);
   const playing = useStudio((state) => state.playing);
@@ -111,6 +146,7 @@ export function Transport() {
         <span>Event <b>{cursor}</b> / {watched.log.length}</span>
         <span>Decision <b>{decision}</b> / {watched.decisions.length}</span>
       </div>
+      <BesideBar />
     </div>
   );
 }
@@ -162,6 +198,7 @@ const shownKey = (watched: Watched, seq: number, agent: string): string => `${wa
 export function LogPanel() {
   useStudio((state) => state.match);
   useStudio((state) => state.branch);
+  useStudio((state) => state.beside);
   useStudio((state) => state.focus);
   // A closed panel doesn't index and scroll its rows on every replay effect.
   const cursor = useStudio((state) => state.panel === 'log' ? state.cursor : 0);
@@ -430,6 +467,7 @@ function ForkControls({ info, watched }: { info: DecisionInfo; watched: Watched 
 
 function DecisionInspector({ watched }: { watched: Watched }) {
   const decision = useStudio((state) => state.decision);
+  const second = useStudio((state) => state.focus === 'beside');
   const agent = useStudio(() => studio.viewer().agent);
   const shown = useStudio((state) => state.optionsShown);
   const folded = useStudio((state) => state.foldedSections);
@@ -461,7 +499,8 @@ function DecisionInspector({ watched }: { watched: Watched }) {
         </div>
         <SectionHead id="fork" title="Fork here" />
         <div className="sec-body" hidden={folded.has('fork')}>
-          {info && !kept ? <ForkControls info={info} watched={watched} /> : <p className="hint">{info ? 'A fork picks among the options, once they are shown.' : 'Loading the options…'}</p>}
+          {second ? <p className="hint">A fork leaves the first match, and takes the second one’s place. <button onClick={() => studio.focusOn('match')}>Focus match 1</button></p>
+            : info && !kept ? <ForkControls info={info} watched={watched} /> : <p className="hint">{info ? 'A fork picks among the options, once they are shown.' : 'Loading the options…'}</p>}
         </div>
         <SectionHead id="overlay" title="Debug overlay" />
         <div className="sec-body" hidden={folded.has('overlay')}>
@@ -504,6 +543,7 @@ export function Inspector() {
   const mode = useStudio((state) => state.mode);
   useStudio((state) => state.match);
   useStudio((state) => state.branch);
+  useStudio((state) => state.beside);
   useStudio((state) => state.focus);
   const cursor = useStudio((state) => state.cursor);
   const selection = useStudio((state) => state.selection);
@@ -542,7 +582,7 @@ export function Inspector() {
       <Section id="match" title="Match">
       <Fields rows={[
         ['ruleset', `${record.ruleset}@${record.version}`], ['scenario', record.scenario], ['map', watched.compiled.scenario.map?.id ?? (watched.compiled.scenario.map ? 'inline' : 'none')],
-        ['variant', `${variant} · ${watched.hash}${hash && hash !== watched.hash ? ' (changed since)' : ''}`], ['seed', watched.seed],
+        ['variant', `${watched.variant ?? variant} · ${watched.hash}${!watched.run && hash && hash !== watched.hash ? ' (changed since)' : ''}`], ['seed', watched.seed],
         ['outcome', show(record.outcome)], ['decisions', `${record.decisions} (${record.forced} forced)`], ['options', `mean ${record.options.mean}, max ${record.options.max}`],
         ['events', String(record.events)], ['entities', `${record.entities.start} at the start, ${record.entities.end} at the end`], ['logHash', record.logHash],
         ...Object.entries(record.seats).map(([seat, held]): [string, string] => [`seat ${seat}`, `${held.driver} · ${held.decisions} decisions`]),

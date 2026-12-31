@@ -1,5 +1,6 @@
 // A board in the page. The main board follows the match in focus; a second
-// one stands beside it for a fork's parent, or a second batch's heatmap.
+// one stands beside it for a fork's parent, a second match, or a second
+// batch's heatmap. Of two matches, each keeps its board and a click focuses it.
 
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Board, type Heat } from '../board/board.ts';
@@ -21,7 +22,13 @@ export interface Scene {
 const boards = new Map<string, Board>();
 (window as unknown as { boards: typeof boards }).boards = boards;
 
-export function BoardView({ name, scene, heat, interactive, caption }: { name: string; scene: Scene | null; heat?: Heat | null; interactive?: boolean; caption?: ReactNode }) {
+export function BoardView({ name, scene, heat, interactive, caption, focused, onFocus }: {
+  name: string; scene: Scene | null; heat?: Heat | null; interactive?: boolean; caption?: ReactNode;
+  /** Of two matches, whether this board's is the one in focus. */
+  focused?: boolean;
+  /** Focuses this board's match, when it isn't. */
+  onFocus?: () => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [board, setBoard] = useState<Board | null>(null);
   const [, reproject] = useReducer((n) => n + 1, 0);
@@ -90,7 +97,7 @@ export function BoardView({ name, scene, heat, interactive, caption }: { name: s
 
   const tray = board && scene ? board.tray() : [];
   return (
-    <div className="board" data-board={name}>
+    <div className="board" data-board={name} data-focused={focused} onPointerDownCapture={onFocus}>
       <div className="board-host" ref={host} />
       {board && scene?.replay && layout && <Replay board={board} scene={scene} layout={layout} interactive={interactive}
         active={hover ?? (interactive && inspecting ? selection?.entity : undefined)} />}

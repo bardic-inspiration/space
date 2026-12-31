@@ -37,6 +37,8 @@ steps:
 
 A fork that chooses what its parent chose, amount included, gives its parent's log.
 
+A fork opens beside its parent, in the place [a second match](studio.md#two-matches-side-by-side) would take: running or opening one closes a second match, with a notice.
+
 ## What agents are told
 
 Core logs what each agent is told and forgets, and these are about a third of a D&D log. A row reads:

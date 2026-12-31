@@ -3,8 +3,8 @@
 What the studio shows and how presentation files configure it.
 
 Space visualizes core matches for testing and demonstration. Run replays a
-match and compares a fork with its parent. Build edits inputs and Analyze
-compares batches of matches.
+match, compares a fork with its parent and watches two matches side by side.
+Build edits inputs and Analyze compares batches of matches.
 
 ## Board view
 
@@ -27,11 +27,33 @@ buttons act on both boards in a comparison.
 
 ## Who is to decide
 
-Each board in Run names who is to decide, in its caption: **To decide:** and the agent's label and seat, after a dot in the seat's color where the look or the default colors by seat. It is the agent of the decision at that board's cursor or the next after it, read from the log (`decidingAt` in `src/log/cursor.ts`). So it shows in every game and with no look, draughts included, whose state doesn't say whose turn it is. Past the last decision the caption reads how the match ended, *Ended: result win, winner white*, and names no agent. With a fork open each board reads its own log at its own cursor, after **Fork** or **Parent**.
+Each board in Run names who is to decide, in its caption: **To decide:** and the agent's label and seat, after a dot in the seat's color where the look or the default colors by seat. It is the agent of the decision at that board's cursor or the next after it, read from the log (`decidingAt` in `src/log/cursor.ts`). So it shows in every game and with no look, draughts included, whose state doesn't say whose turn it is. Past the last decision the caption reads how the match ended, *Ended: result win, winner white*, and names no agent. With a fork open each board reads its own log at its own cursor, after **Fork** or **Parent**. With [a second match](#two-matches-side-by-side) open, each reads its own after the match's name.
 
 A look's own turn instruments stay as they are, beside it. In [a view](inspecting.md#seeing-as-one-agent), the caption names the agent only when the viewer sees it, and reads `?` otherwise. **The one deciding** in View as follows the same agent, and keeps its own rule past the last decision.
 
 The caption changes no record, variant hash or replay position (INV-1).
+
+## Two matches side by side
+
+A tester watches a second match beside the first without making a fork: another seed, or the same seed under another variant of the project. So two seeds of one fight can be compared, and one seed of a fight before and after an edit.
+
+**Choosing the two.** In Run, the match menu's **Beside** takes a seed and a variant of the ruleset in hand, the open one unless another is picked. In Analyze, each record's row in the table and in Outliers has **Beside**, which puts that seed of that run's variant beside the match being watched and goes to Run. The first match stays as it is, at its cursor.
+
+A batch row is opened under the same checks as [opening it alone](#batch-history), and one more: the run's variant must still resolve to the hash it was played on, the core must be the same, and the regenerated log must hash to the record's `logHash`. A row that fails one is refused with the reason, and so is a variant that is gone or has errors, and a match of another ruleset, which shares no decisions to step by. A refusal leaves what is on the boards as it was.
+
+The store holds the second match as `beside`, apart from a fork's `branch` (`src/ui/studio.ts`). It carries its own variant, compile, look and log, so each board draws its own map, and the inspector reads its decisions against its own variant. A fork and a second match are not open together: two boards are the most a phone shows, so opening one closes the other, and a notice says so. A fork leaves the first match; with the second in focus, **Fork here** says so. Playing the first match again, or choosing another variant, closes the second.
+
+**Reading them.** The first match keeps the left board, or the top one on a narrow screen, and the second the other. Each caption names its match by number, variant title, seed and log hash, before who is to decide on its own log. Each board shows the state a standalone replay of its match gives at its cursor.
+
+**Focus.** One match is in focus: the log, the inspector, the transport, the timeline and the keys follow it, and its board is outlined. A click on the other board, or **Match 1** and **Match 2** under the transport, focuses the other. Changing focus moves neither board.
+
+**Stepping.** **Together**, the default, keeps the two at the same decision: when the focused match stands before its `n`th decision, so does the other (`sameDecision` in `src/log/compare.ts`). A match with fewer decisions waits at its end, and its caption says it has ended. With **Together** off each match has its own cursor, and the transport and the keys step the focused one alone. Turning it back on brings the other to the focused one's decision. The timeline draws the focused log, and a ring marks where the other stands on it: the decision of the same number. Beside the controls, the other match's own event count is spelled out.
+
+**First difference** puts both cursors at the first event, after the seed, at which the two logs differ, compared as core wrote them (`firstDifference`). If one log is the start of the other, that is the end of the shorter. If they are the same, a notice says so and nothing moves.
+
+Fit, zoom, tilt and level act on both boards, as with a fork. Nothing here changes a record, a variant hash or the first match's replay position (INV-1).
+
+Decisions are what two unrelated matches share, and the fork viewer already lines up on them. Events line up only until the logs part, which is what **First difference** finds.
 
 ## Token symbols
 
