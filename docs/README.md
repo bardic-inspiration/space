@@ -6,7 +6,7 @@ What Spatial Test Studio is and does on `main`, in the present tense. What comes
 |---|---|
 | [`studio.md`](studio.md) | The modes, the board, token symbols, replay effects, tracked values and signal overrides. A test reads its YAML example. |
 | [`board.md`](board.md) | How a map with levels is drawn and looked into, the size and color of pieces, which layers and values are shown, boards side by side, areas and marks, and card tables and piece games. |
-| [`project.md`](project.md) | Where core comes from, what a project folder holds, what a variant is given, and where an error is shown. |
+| [`project.md`](project.md) | Where core comes from, how the examples open, what a project folder holds, what a variant is given, and where an error is shown. |
 | [`building.md`](building.md) | Adding entities from content, their fields and refusals, and moving them. |
 | [`inspecting.md`](inspecting.md) | What a decision tells, why an option was offered, forks, what agents are told, the fields of an entity, how a cell reads on a map with levels, seeing a match as one agent, what is compiled and hashed once, and what names a run. |
 | [`workers.md`](workers.md) | Making a run ready, what a finished match is trusted by, inspecting and forking it, stopping a play or a batch, and how each failure arrives. |

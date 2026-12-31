@@ -12,6 +12,14 @@ The commit in the dependency's URL is part of every variant hash, so a new core 
 
 Core reads one format of its documents, 4. It refuses each document in an older one by name, and Space shows that. Nothing is migrated.
 
+## Opening the examples
+
+The bundled examples are core's kit and rulesets and the studio's own `examples/studio/` folder. The build reads each of their YAML files once, and so does the development server: a plugin in `vite.config.ts` hands the page every file's text and the value it parses to. Nothing generated is committed. A file that doesn't parse, or whose value JSON can't carry with its types and the order of its entries intact, fails the build with its path.
+
+Opening an unmodified example, or switching between its scenarios, reads no YAML on the page. `src/yaml.ts` is the one door to the YAML library for `src/`, and counts each read. The values and the variant hashes are those the text gives.
+
+The text is still what the Files tab shows, what an edit starts from and what an error's line is found in. A value stands for the one text it was parsed from: a shadow, an edit, an undo and a file from a folder each parse their own text. A project opened from a folder parses as it opens, and says "Loading the rules…" first. The examples say it only while their rules compile.
+
 ## What a ruleset's folder holds
 
 `ruleset.yaml`, and beside it `modules/`, `extensions/`, `behaviors/`, `content/`, `maps/` and `scenarios/`. A variant under `studio/variants/<ruleset>/<id>/` may shadow any of them with a file at the same path under its `files/`. The Files tab lists them all.
@@ -27,4 +35,11 @@ The order matters: the same sets in another order can play another match.
 
 ## Where an error is shown
 
-Each of core's errors is placed on a file and a line. Core checks the rules as merged, so Space works out which document wrote the part it names: the ruleset, a module, an extension or a behavior set. What a pattern added has no line of its own, and its error is shown at the `uses` that brought the pattern in, in the document that has that `uses`. In a ruleset with no modules, core names a menu's bad entry by the menu alone, so its error is shown on the ruleset's menu, whichever document wrote the entry.
+Each of core's errors is placed on a file and a line. Core checks the rules as merged, so Space works out which document wrote the part it names: the ruleset, a module, an extension or a behavior set. What a pattern added has no line of its own, and its error is shown at the `uses` that brought the pattern in, in the document that has that `uses`. Core's own path and message are kept on every error, wherever it is shown.
+
+**A menu's bad entry.** Core names an unknown intent in a menu by the menu alone (`ruleset.menus.turn`), or by the prompt that offers the menu, and quotes the entry. Space looks for that entry in the menu as the ruleset, each module and each extension in use writes it, shadows included, and shows the error on the entry's own line in the document that holds it. An entry a pattern added is shown at that document's `uses`.
+
+What stays ambiguous:
+
+- **Several documents write the same unknown entry in one menu.** Core doesn't say which it means. The error is shown on the menu in the first of them, and lists each place the entry is written.
+- **The error quotes no entry, or one that no document's menu holds.** In a ruleset with no modules it is shown on the ruleset's menu, whichever document wrote the entry. With modules it is shown where the menu's author is.
