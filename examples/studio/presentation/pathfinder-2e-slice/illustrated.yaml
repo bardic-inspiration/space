@@ -76,6 +76,8 @@ art:
   background: { image: art/citadel/floor.webp }
   scenery:
     - { image: art/citadel/rug.jpg, at: [12, 6], size: 2 }
+    - { model: art/citadel/column.gltf, at: [14, 4] }
+    - { model: art/citadel/crate.obj, at: [25.1, 2.1], size: 0.8, turn: 15 }
   instruments:
     creature:
       by: "self.name"
@@ -83,3 +85,5 @@ art:
         Fighter: { image: art/fighter.png }
         Cleric: { image: art/cleric.png }
         Goblin Warrior: { image: art/goblin.png }
+      entities:
+        goblin3: { model: art/goblin.glb, size: 0.6 }

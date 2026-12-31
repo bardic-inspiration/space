@@ -33,12 +33,12 @@ The log has a sentence for every intent chosen in seeds 1 to 3 of the two rulese
 
 ## The illustrated looks
 
-Two looks named `illustrated` show a look's [art](studio.md#art). Each is its ruleset's `default` look with pictures added, and `default` is still what opens.
+Two looks named `illustrated` show a look's [art](studio.md#art). Each is its ruleset's `default` look with pictures and models added, and `default` is still what opens.
 
-- **The Citadel** has a flagstone floor as its background, a rug as scenery, and a painted counter for the fighter, the cleric and the goblin warriors, picked by name. The roadside ambush is not listed, so it gets the same look with no art.
+- **The Citadel** has a flagstone floor as its background, a rug as scenery, and a painted counter for the fighter, the cleric and the goblin warriors, picked by name. Three models stand on it, one in each format: the third goblin is a figurine (`goblin.glb`), and a stone column (`column.gltf`, with `column.bin` and `stone.png`) and a crate (`crate.obj`, with `crate.mtl` and `wood.jpg`) are scenery. The roadside ambush is not listed, so it gets the same look with no art.
 - **Gin rummy** has a picture for each of the 52 faces and one for the back.
 
-Between them they use PNG, JPEG and WebP. [`dev/art/make.mjs`](../dev/art/make.mjs) draws every one of the files, and `tests/art.test.ts` holds the folders to its list.
+Between them they use PNG, JPEG and WebP. [`dev/art/make.mjs`](../dev/art/make.mjs) draws every one of the images, and `tests/art.test.ts` holds the folders to its list. [`dev/art/models.mjs`](../dev/art/models.mjs) writes the models a byte at a time, with no modeling tool, and `tests/model.test.ts` holds each file to what it writes.
 
 ## What a form can't do
 
@@ -50,4 +50,4 @@ Between them they use PNG, JPEG and WebP. [`dev/art/make.mjs`](../dev/art/make.m
 
 D&D's material is under CC-BY-4.0 and the Pathfinder slice's under the ORC License, which asks for its notice wherever the material goes. The build copies core's `NOTICE.md` into the site, and the match menu links to it.
 
-The images of the `illustrated` looks are no third party's. They are drawn for this repository by a script in it, and are under its own [license](../LICENSE), as the rest of `examples/studio/` is.
+The images and models of the `illustrated` looks are no third party's. They are made for this repository by scripts in it, and are under its own [license](../LICENSE), as the rest of `examples/studio/` is.

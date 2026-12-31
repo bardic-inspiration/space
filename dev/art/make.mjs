@@ -5,11 +5,17 @@
 //   node dev/art/make.mjs
 //
 // Chromium's encoders decide the bytes, so another version of it may write
-// files that differ and look the same. `FILES` lists what is written.
+// files that differ and look the same. `FILES` lists what is written. With
+// words after it, only the files whose paths hold one of them are drawn:
+//
+//   node dev/art/make.mjs stone wood
+//
+// The models are written by `models.mjs`, with no browser, and always.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { models } from './models.mjs';
 
 const ROOT = fileURLToPath(new URL('../../examples/studio/presentation/', import.meta.url));
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
@@ -19,12 +25,17 @@ const SUITS = ['C', 'D', 'H', 'S'];
 export const FILES = [
   { path: 'pathfinder-2e-slice/art/citadel/floor.webp', draw: 'floor', size: [1040, 560] },
   { path: 'pathfinder-2e-slice/art/citadel/rug.jpg', draw: 'rug', size: [256, 256] },
+  { path: 'pathfinder-2e-slice/art/citadel/stone.png', draw: 'stone', size: [128, 128] },
+  { path: 'pathfinder-2e-slice/art/citadel/wood.jpg', draw: 'wood', size: [256, 256] },
   { path: 'pathfinder-2e-slice/art/fighter.png', draw: 'piece', size: [256, 256], with: { color: '#3a6fb5', emblem: 'sword' } },
   { path: 'pathfinder-2e-slice/art/cleric.png', draw: 'piece', size: [256, 256], with: { color: '#3a6fb5', emblem: 'sun' } },
   { path: 'pathfinder-2e-slice/art/goblin.png', draw: 'piece', size: [256, 256], with: { color: '#b5483a', emblem: 'goblin' } },
   { path: 'gin-rummy/art/cards/back.webp', draw: 'back', size: [248, 344] },
   ...SUITS.flatMap((suit) => RANKS.map((rank) => ({ path: `gin-rummy/art/cards/${rank}${suit}.png`, draw: 'card', size: [248, 344], with: { rank, suit } }))),
 ];
+
+/** Every model file the script writes, from the same folder, with its bytes. */
+export const MODELS = models();
 
 const TYPES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
@@ -120,6 +131,46 @@ function drawIn({ draw, size: [w, h], with: given, type }) {
     c.beginPath();
     c.arc(w / 2, h / 2, 14, 0, Math.PI * 2);
     c.fill();
+  } else if (draw === 'stone') {
+    // Worked stone, to wrap about a column: the same at its left edge as at its right.
+    c.fillStyle = '#b9b2a2';
+    c.fillRect(0, 0, w, h);
+    for (let speck = 0; speck < 900; speck++) {
+      const tone = 130 + Math.floor(random() * 90);
+      c.fillStyle = `rgba(${tone}, ${tone - 4}, ${tone - 14}, 0.35)`;
+      c.fillRect(Math.floor(random() * w), Math.floor(random() * h), 2, 2);
+    }
+    c.strokeStyle = 'rgba(70, 62, 50, 0.4)';
+    c.lineWidth = 2;
+    for (let flute = 0; flute < 8; flute++) {
+      c.beginPath();
+      c.moveTo((flute + 0.5) * (w / 8), 0);
+      c.lineTo((flute + 0.5) * (w / 8), h);
+      c.stroke();
+    }
+  } else if (draw === 'wood') {
+    // One side of a crate: planks in a frame, with a brace across.
+    c.fillStyle = '#9a6a3a';
+    c.fillRect(0, 0, w, h);
+    for (let plank = 0; plank < 5; plank++) {
+      const tone = 0.86 + random() * 0.22;
+      c.fillStyle = `rgb(${Math.floor(154 * tone)}, ${Math.floor(106 * tone)}, ${Math.floor(58 * tone)})`;
+      c.fillRect(plank * (w / 5) + 1, 0, w / 5 - 2, h);
+    }
+    c.strokeStyle = '#5b3a1c';
+    c.lineWidth = 26;
+    c.strokeRect(13, 13, w - 26, h - 26);
+    c.lineWidth = 20;
+    c.beginPath();
+    c.moveTo(22, 22);
+    c.lineTo(w - 22, h - 22);
+    c.stroke();
+    c.fillStyle = '#2c1c0e';
+    for (const [x, y] of [[13, 13], [w - 13, 13], [13, h - 13], [w - 13, h - 13]]) {
+      c.beginPath();
+      c.arc(x, y, 4, 0, Math.PI * 2);
+      c.fill();
+    }
   } else if (draw === 'piece') {
     // A round counter as wide as the board's own, clear outside it.
     const r = w * 0.437;
@@ -254,17 +305,23 @@ function drawIn({ draw, size: [w, h], with: given, type }) {
   return canvas.toDataURL(type, 0.86);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const put = (path, bytes) => {
+    mkdirSync(dirname(`${ROOT}${path}`), { recursive: true });
+    writeFileSync(`${ROOT}${path}`, bytes);
+  };
+  for (const model of MODELS) put(model.path, model.bytes);
+  const only = process.argv.slice(2);
+  const drawn = FILES.filter((file) => only.length === 0 || only.some((word) => file.path.includes(word)));
   const { chromium } = await import('playwright');
   const browser = await chromium.launch();
   const page = await browser.newPage();
-  for (const file of FILES) {
+  for (const file of drawn) {
     const type = TYPES[file.path.slice(file.path.lastIndexOf('.') + 1)];
     const url = await page.evaluate(drawIn, { ...file, type });
     if (!url.startsWith(`data:${type};base64,`)) throw new Error(`${file.path} was not written as ${type}`);
-    mkdirSync(dirname(`${ROOT}${file.path}`), { recursive: true });
-    writeFileSync(`${ROOT}${file.path}`, Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
+    put(file.path, Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
   }
   await browser.close();
-  console.log(`wrote ${FILES.length} files under ${ROOT}`);
+  console.log(`wrote ${drawn.length} images and ${MODELS.length} model files under ${ROOT}`);
 }

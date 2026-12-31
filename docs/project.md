@@ -22,9 +22,9 @@ The text is still what the Files tab shows, what an edit starts from and what an
 
 ## Art
 
-The images a look names under [`art`](studio.md#art) are files beside it, under `studio/presentation/<ruleset>/`. Opening a project reads none of them. Each is read when a board first draws it, from a folder and from the bundled examples alike, and every read is counted, as YAML reads are.
+The images and models a look names under [`art`](studio.md#art) are files beside it, under `studio/presentation/<ruleset>/`, and so are the files a model reads: a `.gltf`'s buffers and textures, and an `.obj`'s `.mtl` and textures. Opening a project reads none of them. Each is read when a board first draws what names it, from a folder and from the bundled examples alike, and every read is counted, as YAML reads are.
 
-In the built site the examples' images are files of the site, fetched from where the page came from. The site's content security policy allows that as it stands.
+In the built site the examples' images and models are files of the site, fetched from where the page came from. The site's content security policy allows that as it stands. A model's loader would fetch each file the model names by its URL, and a picture inside a `.glb` by a `blob:` URL, which the policy refuses. So the board reads every one of them itself, through the project, and decodes each picture from its bytes: no model can make the page ask for a URL. The loaders are code of the site, fetched when a look first stands a model.
 
 ## What a ruleset's folder holds
 

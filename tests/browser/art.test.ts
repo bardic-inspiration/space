@@ -17,9 +17,12 @@ declare const FolderFiles: new (handle: FileSystemDirectoryHandle) => ProjectFil
 
 const { page, errors, select, settle } = await openSite();
 const PF = 'pathfinder-2e-slice';
-const CITADEL_ART = ['art/citadel/floor.webp', 'art/citadel/rug.jpg', 'art/cleric.png', 'art/fighter.png', 'art/goblin.png'].map((asset) => `studio/presentation/${PF}/${asset}`);
+// Five images, three models, and the buffer, the `.mtl` and the two textures the models read beside them.
+const CITADEL_ART = ['art/citadel/column.bin', 'art/citadel/column.gltf', 'art/citadel/crate.mtl', 'art/citadel/crate.obj', 'art/citadel/floor.webp', 'art/citadel/rug.jpg', 'art/citadel/stone.png', 'art/citadel/wood.jpg', 'art/cleric.png', 'art/fighter.png', 'art/goblin.glb', 'art/goblin.png'].map((asset) => `studio/presentation/${PF}/${asset}`);
+/** How many of them the board holds: the images and the models. */
+const HELD = 8;
 
-/** Chooses a look, and waits until the board holds as many of its images as it will. */
+/** Chooses a look, and waits until the board holds as many of its images and models as it will. */
 async function look(id: string, images: number) {
   await page.evaluate((to) => studio.setLook(to), id);
   await page.waitForFunction((count) => boards.get('main')!.artCount === count, images);
@@ -72,7 +75,7 @@ test('the Citadel\'s `illustrated` look draws a background, scenery and its piec
   const rug = { x: 13, y: 7 };
   const fighter = (await tokens()).fighter;
   const plain = await colors([floor, rug, fighter]);
-  await look('illustrated', 5);
+  await look('illustrated', HELD);
   expect(await page.evaluate(() => [...assetReads].sort())).toEqual(CITADEL_ART);
   const drawn = await colors([floor, rug, fighter]);
   for (const index of [0, 1, 2]) expect(drawn[index]).not.toBe(plain[index]);
@@ -113,7 +116,7 @@ test('pieces and cells are picked the same with art and without, at fit and unde
   };
   await look('default', 0);
   const plain = await picks();
-  await look('illustrated', 5);
+  await look('illustrated', HELD);
   const drawn = await picks();
   expect(drawn).toEqual(plain);
   // Each piece was picked by a click on it, and each cell by a click in it.
@@ -146,7 +149,7 @@ test('selection, marks and a heatmap draw over art, an effect plays over it, and
   };
   await look('default', 0);
   const plain = await marked();
-  await look('illustrated', 5);
+  await look('illustrated', HELD);
   const drawn = await marked();
   // What is drawn over the board is the color it is without art, and not the art's.
   for (const [index, key] of (['cell', 'ring', 'mark'] as const).entries()) {
@@ -175,7 +178,7 @@ test('INV-1: switching between `default`, `illustrated` and no look at one event
   await page.evaluate(() => studio.setCursor(150));
   const held = () => page.evaluate(() => [JSON.stringify(studio.state.match!.record), studio.state.hash, studio.state.cursor]);
   const before = await held();
-  for (const [id, images] of [['illustrated', 5], ['none', 0], ['default', 0], ['illustrated', 5]] as const) {
+  for (const [id, images] of [['illustrated', HELD], ['none', 0], ['default', 0], ['illustrated', HELD]] as const) {
     await look(id, images);
     expect(await held()).toEqual(before);
   }
@@ -231,8 +234,8 @@ test('the renderer\'s count of textures goes back to what it was after a switch 
   const plain = await count();
   await look('none', 0);
   const none = await count();
-  await look('illustrated', 5);
-  // The five images, and with them the counters that stood in while they were read, if a frame showed those.
+  await look('illustrated', HELD);
+  // The images and what the models bring, and with them the counters that stood in while they were read, if a frame showed those.
   expect(await count()).toBeGreaterThan(plain);
   await look('default', 0);
   expect(await count()).toBe(plain);
@@ -267,7 +270,7 @@ test('gin rummy\'s `illustrated` look draws its faces and the stock\'s back, and
 });
 
 test('both illustrated boards, in both themes, at desktop width and at 390 px', async () => {
-  for (const [name, ruleset, variant, images] of [['citadel', PF, 'citadel', 5], ['gin-rummy', 'gin-rummy', '@to-100', 22]] as const) {
+  for (const [name, ruleset, variant, images] of [['citadel', PF, 'citadel', HELD], ['gin-rummy', 'gin-rummy', '@to-100', 22]] as const) {
     await select(ruleset, variant);
     await page.evaluate(() => studio.setLook('illustrated'));
     if (name === 'gin-rummy') await page.evaluate(() => studio.setCursor(studio.state.match!.decisions[12]));
@@ -310,7 +313,7 @@ test('art is read from a folder when its look is shown, and not when the folder 
   await page.waitForFunction(() => studio.state.match !== null);
   expect(await page.evaluate(() => [studio.state.project!.files.saves, studio.looks()])).toEqual([true, ['default', 'illustrated']]);
   expect(await page.evaluate(() => assetReads.length)).toBe(before);
-  await look('illustrated', 5);
+  await look('illustrated', HELD);
   expect(await page.evaluate((from) => assetReads.slice(from).sort(), before)).toEqual(CITADEL_ART);
   expect(await page.evaluate(() => studio.state.issues)).toEqual([]);
   expect(errors).toEqual([]);
@@ -318,7 +321,7 @@ test('art is read from a folder when its look is shown, and not when the folder 
 
 test('disposing a board gives back every texture', async () => {
   const held = await page.evaluate(() => ({ textures: boards.get('main')!.textureCount, art: boards.get('main')!.artCount }));
-  expect(held.art).toBe(5);
+  expect(held.art).toBe(HELD);
   expect(held.textures).toBeGreaterThan(held.art);
   expect(await page.evaluate(() => {
     const board = boards.get('main')!;
