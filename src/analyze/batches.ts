@@ -111,8 +111,12 @@ export function listBatches(project: Project, ruleset: string): Batch[] {
   });
 }
 
-/** Writes a run into its folder: what was run, and the records in, in seed order. `ran` is when it started. */
-export function writeBatch(project: Project, path: string, doc: BatchDoc, records: BatchRecord[], ran?: string): Batch {
+/**
+ * Writes a run into its folder: what was run, and the records in, in seed
+ * order. `ran` is when it started. Without a path it is the variant's legacy
+ * folder; a run of the studio's names its own.
+ */
+export function writeBatch(project: Project, doc: BatchDoc, records: BatchRecord[], ran?: string, path: string = legacyPath(doc.ruleset, doc.variant.id, doc.variant.hash)): Batch {
   const order = new Map(seedsOf(doc.seeds).map((seed, index) => [seed, index]));
   const sorted = [...records].filter((record) => order.has(record.seed)).sort((a, b) => order.get(a.seed)! - order.get(b.seed)!);
   const held = { ...doc, format: STUDIO_FORMAT, core: doc.core || CORE_COMMIT, ...(ran ? { ran } : {}) };

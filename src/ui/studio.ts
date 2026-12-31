@@ -15,7 +15,7 @@ import type { BoardPointer, Mark } from '../board/board.ts';
 import { CORE_COMMIT, CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State } from '../core.ts';
 import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, type MatchEvidence, type Run } from '../engine/client.ts';
 import { CompiledCache, HELD } from '../engine/cache.ts';
-import { rulesHash, variantHash, type Compiled } from '../engine/input.ts';
+import { makeRun, rulesHash, variantHash, type Compiled } from '../engine/input.ts';
 import type { DecisionInfo, ForkSteps } from '../engine/session.ts';
 import type { CallsAt, IntentAnswer } from '../engine/inspect.ts';
 import { StateCache, decisionsOf } from '../log/cursor.ts';
@@ -853,8 +853,7 @@ export class Studio {
     const exists = Boolean(project?.variant(ruleset, variant));
     const resolved = exists ? project!.resolve(ruleset, variant) : undefined;
     if (!resolved || resolved.issues.length > 0) return { exists, run: null };
-    const [hash, rules] = await Promise.all([variantHash(resolved.input), rulesHash(resolved.input)]);
-    return { exists, run: { hash, rules, input: resolved.input } };
+    return { exists, run: await makeRun(resolved.input) };
   }
 
   /**
@@ -905,7 +904,7 @@ export class Studio {
     });
     try {
       const { records } = await batch.done;
-      const written = writeBatch(project, path, doc, [...have, ...records]);
+      const written = writeBatch(project, doc, [...have, ...records], undefined, path);
       // The folder may refuse the write. The run is then held by the page alone, and says so.
       const unsaved = await project.flushed().then(() => null, (error: Error) => error.message);
       this.hashes.set(doc.variant.id, run.hash);

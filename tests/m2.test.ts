@@ -2,7 +2,7 @@
 // statistics behind the views.
 
 import { describe, expect, test } from 'vitest';
-import { legacyPath, missingSeeds, listBatches, metricsHash, metricsPath, recordsText, seedsOf, staleness, writeBatch, columnsOf, numbersOf, type Batch } from '../src/analyze/batches.ts';
+import { missingSeeds, listBatches, metricsHash, metricsPath, recordsText, seedsOf, staleness, writeBatch, columnsOf, numbersOf, type Batch } from '../src/analyze/batches.ts';
 import { compileMetrics, failed, measure, runJob, type BatchRecord, type MetricsDoc } from '../src/analyze/metrics.ts';
 import { histogram, outliers, quantile, shares, sumCells, summarize, wilson } from '../src/analyze/stats.ts';
 import { CORE_COMMIT } from '../src/core.ts';
@@ -26,7 +26,7 @@ describe('a checkout of core as a project', () => {
     const resolved = project.resolve(RULESET, '@worg-vs-scout')!;
     const compiled = compileInput(resolved.input);
     const hash = await variantHash(resolved.input);
-    writeBatch(project, legacyPath(RULESET, '@worg-vs-scout', hash), { format: 1, variant: { id: '@worg-vs-scout', hash }, ruleset: RULESET, core: CORE_COMMIT, seeds: { from: 1, to: 3 }, metrics: await metricsHash(null) },
+    writeBatch(project, { format: 1, variant: { id: '@worg-vs-scout', hash }, ruleset: RULESET, core: CORE_COMMIT, seeds: { from: 1, to: 3 }, metrics: await metricsHash(null) },
       seedsOf({ from: 1, to: 3 }).map((seed) => runJob(compiled, hash, seed, null)));
     project.createVariant(RULESET, 'mine', resolved.variant);
     project.writeShadow(RULESET, 'mine', 'maps/rocky-pass.yaml', project.text(`rulesets/${RULESET}/maps/rocky-pass.yaml`)!);
@@ -119,17 +119,16 @@ describe('a batch', async () => {
   const range = { from: 1, to: 12 };
   const doc = { format: 1, variant: { id: 'citadel', hash }, ruleset: SLICE, core: CORE_COMMIT, seeds: range, metrics: digest };
   const all = seedsOf(range).map((seed) => runJob(compiled, hash, seed, metrics));
-  const at = legacyPath(SLICE, 'citadel', hash);
 
   test('cancelled halfway and resumed gives the same records.jsonl as one run through', async () => {
     const through = await Project.open(exampleProject());
-    writeBatch(through, at, doc, all, 'now');
+    writeBatch(through, doc, all, 'now');
     const resumed = await Project.open(exampleProject());
     // The pool hands seeds to workers out of order, and a cancel leaves some unplayed.
-    const first = writeBatch(resumed, at, doc, [all[4], all[0], all[2], all[1], all[7]]);
+    const first = writeBatch(resumed, doc, [all[4], all[0], all[2], all[1], all[7]]);
     const todo = missingSeeds(range, listBatches(resumed, SLICE)[0].records);
     expect(todo).toEqual(['4', '6', '7', '9', '10', '11', '12']);
-    writeBatch(resumed, at, doc, [...first.records, ...todo.reverse().map((seed) => runJob(compiled, hash, seed, metrics))], 'later');
+    writeBatch(resumed, doc, [...first.records, ...todo.reverse().map((seed) => runJob(compiled, hash, seed, metrics))], 'later');
     const path = `${first.path}/records.jsonl`;
     expect(resumed.text(path)).toBe(through.text(path));
     expect(resumed.text(path)).toBe(recordsText(all));
@@ -159,7 +158,7 @@ describe('a batch', async () => {
   });
 
   test('editing a metric marks the batch stale, and so does a changed variant', async () => {
-    const batch = writeBatch(await Project.open(exampleProject()), at, doc, all);
+    const batch = writeBatch(await Project.open(exampleProject()), doc, all);
     expect(staleness(batch, { hash, metrics: digest })).toEqual([]);
     const edited = structuredClone(metrics);
     edited.metrics.rounds.value = 'game.round + 1';

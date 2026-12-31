@@ -48,10 +48,13 @@ async function open(files: Record<string, string> | Map<string, string>, variant
   return folder;
 }
 
-/** Every seed a batch worker has played for the page, sorted. A seed played twice is there twice. */
-const dispatched = (): string[] => threads.filter((thread) => thread.script === 'batch')
-  .flatMap((thread) => thread.answered.filter((reply) => reply.type === 'record').map((reply) => String(reply.record.seed))).sort((a, b) => Number(a) - Number(b));
-/** Marks now, and gives the seeds played since, sorted. */
+/** Every seed the page has sent a batch worker, sorted. A job sent again with its input is one job; a seed asked twice is there twice. */
+function dispatched(): string[] {
+  const jobs = new Map<number, string>();
+  for (const thread of threads) if (thread.script === 'batch') for (const message of thread.sent) if (message.type === 'job') jobs.set(message.id, String(message.seed));
+  return [...jobs.values()].sort((x, y) => Number(x) - Number(y));
+}
+/** Marks now, and gives the seeds sent since, sorted. */
 function playing(): () => string[] {
   const before = dispatched();
   return () => {
@@ -102,7 +105,7 @@ beforeAll(async () => {
 async function laid(found: Record<string, { doc?: Partial<BatchDoc>; records: BatchRecord[]; ran?: string }>, extra: Record<string, string> = {}): Promise<Record<string, string>> {
   const files = new MemoryFiles({ ...base, ...extra });
   const project = await Project.open(files);
-  for (const [path, run] of Object.entries(found)) writeBatch(project, path, { ...doc, ...run.doc }, run.records, run.ran);
+  for (const [path, run] of Object.entries(found)) writeBatch(project, { ...doc, ...run.doc }, run.records, run.ran, path);
   await project.saved();
   return Object.fromEntries(files.files);
 }
@@ -203,6 +206,9 @@ describe('runs of one variant', () => {
       expect(tally(held(path)).partial).toBe(true);
     }
     expect(tally(held(empty))).toEqual({ requested: 24, recorded: 0, failures: 0, partial: true });
+    // Cancelled before anything came in, a run is kept with nothing in it.
+    expect(tally(held(early))).toEqual({ requested: 24, recorded: 0, failures: 0, partial: true });
+    expect(folder.files.get(`${early}/records.jsonl`)).toBe('');
     expect(folder.files.get(`${empty}/records.jsonl`)).toBe('');
     expect(tally(held(late)).recorded).toBeGreaterThanOrEqual(2);
     expect(tally(held(through.path)).partial).toBe(false);
@@ -251,10 +257,10 @@ describe('a stale run', () => {
     const mineHash = await variantHash(project.resolve(RULESET, 'mine')!.input);
     const records = played.map((record) => ({ ...record, variant: mineHash }));
     const of = { ...doc, variant: { id: 'mine', hash: mineHash } };
-    writeBatch(project, partial, of, records.slice(0, 2));
-    writeBatch(project, failing, of, [records[0], { ...error, variant: mineHash }, records[4]]);
-    writeBatch(project, oldCore, { ...of, core: 'an-older-core' }, records.slice(0, 2));
-    writeBatch(project, torn, of, records.slice(0, 2));
+    writeBatch(project, of, records.slice(0, 2), undefined, partial);
+    writeBatch(project, of, [records[0], { ...error, variant: mineHash }, records[4]], undefined, failing);
+    writeBatch(project, { ...of, core: 'an-older-core' }, records.slice(0, 2), undefined, oldCore);
+    writeBatch(project, of, records.slice(0, 2), undefined, torn);
     project.write(`${torn}/records.jsonl`, `${recordsText(records.slice(0, 2))}{"seed":"3","ruleset":\n`);
     await project.saved();
     return open(files.files, 'mine');
