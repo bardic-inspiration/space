@@ -4,6 +4,8 @@
 // by path, typechecks and builds it for `/library/playtest/`, plays in Node,
 // and then drives the built page in Chromium. The fixture's data is core's
 // own 5e documents as plain values, and what it must play to is core's record.
+// The fixture's second page mounts the package's board, and is built apart
+// for `/library/maps/`.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -33,8 +35,31 @@ interface Playtest {
 }
 declare const playtest: Playtest;
 
+type BoardApi = typeof import('../../src/board/index.ts');
+type Cell = import('../../src/board/index.ts').Cell;
+type Scene = import('../../src/board/index.ts').Scene;
+type Selection = import('../../src/board/index.ts').Selection;
+/** One board of the fixture's second page (`fixture/src/board.ts`). */
+interface Host {
+  handle: import('../../src/board/index.ts').BoardHandle;
+  canvas: HTMLCanvasElement;
+  picks: { cell: Cell | null; entity: string | null }[];
+  pointers: import('../../src/board/index.ts').BoardPointer[];
+  claim: boolean;
+}
+interface Maps {
+  api: BoardApi;
+  scenes: Record<string, Scene>;
+  hosts: Record<string, Host>;
+  mount(id: string): Host;
+  inked(id: string, selection?: Selection | null): Promise<number>;
+  match(scenario: string): Promise<{ engine: Engine; run: import('../../src/engine/index.ts').Run; session: import('../../src/engine/index.ts').SessionClient; evidence: import('../../src/engine/index.ts').MatchEvidence }>;
+}
+declare const maps: Maps;
+
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const BASE = '/library/playtest/';
+const MAPS = '/library/maps/';
 const RULESET = 'dnd-5e-2024';
 // Seed 1 of the two fixtures, as `spec/release.md` pins them: events, decisions and core's log hash.
 const PINNED = [
@@ -50,7 +75,9 @@ const CSP = "default-src 'self'; script-src 'self'; worker-src 'self'; connect-s
 
 interface Release {
   name: string; version: string; spaceCommit: string; coreCommit: string; tarball: string; integrity: string;
-  entries: string[]; reserved: string[]; sources: string[]; bundled: { name: string; license: string }[];
+  entries: string[]; sources: string[]; bundled: { name: string; license: string }[];
+  /** For each entry and worker, the files it loads when imported, and the modules and packages in them. */
+  reach: Record<string, { files: string[]; sources: string[]; bundled: string[] }>;
 }
 
 /** Core's own record of a match, as the line it wrote. */
@@ -141,19 +168,22 @@ beforeAll(async () => {
   // What a Node host takes, with no DOM library and the package's declarations checked too.
   run('npx', ['tsc', '--noEmit', '-p', 'tsconfig.node.json']);
   run('npx', ['vite', 'build', '--logLevel', 'warn']);
+  run('npx', ['vite', 'build', '--config', 'vite.board.config.ts', '--logLevel', 'warn']);
   nodeRun = JSON.parse(run(process.execPath, ['node-check.mjs']));
 
-  const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.md': 'text/markdown; charset=utf-8' };
+  const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.md': 'text/markdown; charset=utf-8' };
   server = createServer((request, response) => {
     const path = new URL(request.url!, 'http://host').pathname;
-    const file = path.startsWith(BASE) ? join(consumer, 'dist', path === BASE ? 'index.html' : path.slice(BASE.length)) : '';
+    const file = path.startsWith(BASE) ? join(consumer, 'dist', path === BASE ? 'index.html' : path.slice(BASE.length))
+      : path.startsWith(MAPS) ? join(consumer, 'dist-board', path === MAPS ? 'board.html' : path.slice(MAPS.length)) : '';
     if (!file || !existsSync(file) || !statSync(file).isFile()) return void response.writeHead(404).end();
     response.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Content-Security-Policy': CSP });
     response.end(readFileSync(file));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  browser = await chromium.launch();
+  // Software WebGL, so the board draws on a machine with no GPU.
+  browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 });
 
 afterAll(async () => {
@@ -175,32 +205,55 @@ describe('the packed engine', () => {
     expect(held.dependencies).toBeUndefined();
   });
 
-  test('offers the engine and the manifest, and keeps the name of the board for its own entry', () => {
+  test('offers the engine, the manifest and the board, each as an entry of its own', () => {
     const held = JSON.parse(readFileSync(`${consumer}/node_modules/${release.name}/package.json`, 'utf8')) as { exports: Record<string, unknown> };
-    expect(Object.keys(held.exports)).toEqual(['./engine', './manifest', './package.json']);
-    expect(release.reserved).toEqual(['board']);
-    expect(under(`${consumer}/node_modules/${release.name}`).filter((file) => /board/i.test(file) && !file.includes('types'))).toEqual([]);
+    expect(Object.keys(held.exports)).toEqual(['./engine', './manifest', './board', './package.json']);
+    expect(release.entries).toEqual(['engine', 'manifest', 'board']);
+    // The board's declarations name nothing of Three.js or of the Studio's forms: a consumer's compiler reads the entry, the map and the footprint check.
+    const types = under(`${consumer}/node_modules/${release.name}/dist/types/src`);
+    expect(types.filter((file) => /^(board|forms|ui)\//.test(file))).toEqual(['board/index.d.ts']);
+    expect(types.filter((file) => /\bfrom\s+["']three/.test(readFileSync(`${consumer}/node_modules/${release.name}/dist/types/src/${file}`, 'utf8')))).toEqual([]);
   });
 
-  test('holds the engine alone: no React, Three.js, editor, example or file access, and core once', () => {
-    // What of the Studio went in, by module: the engine, the metrics, the state cache and the door to core.
-    expect(release.sources.filter((source) => !/^src\/(engine\/|analyze\/metrics\.ts$|log\/cursor\.ts$|core\.ts$)/.test(source))).toEqual([]);
-    expect(release.bundled.map(({ name }) => name)).toEqual(['@bardic-inspiration/core', '@marcbachmann/cel-js', 'immer']);
+  test('loads the engine alone with no Three.js, React, editor, example or file access, and holds core once', () => {
     const dist = `${consumer}/node_modules/${release.name}/dist`;
     const scripts = under(dist).filter((file) => file.endsWith('.js'));
     const text = Object.fromEntries(scripts.map((file) => [file, readFileSync(join(dist, file), 'utf8')]));
+    // What importing the engine, the manifest or a worker loads: its file, and every file that one imports.
+    const alone = ['engine', 'manifest', 'session.worker', 'batch.worker'];
+    for (const entry of alone) {
+      const { files, sources, bundled } = release.reach[entry];
+      // What of the Studio went in, by module: the engine, the metrics, the state cache and the door to core.
+      expect(sources.filter((source) => !/^src\/(engine\/|analyze\/metrics\.ts$|log\/cursor\.ts$|core\.ts$)/.test(source)), entry).toEqual([]);
+      expect(bundled.filter((name) => !['@bardic-inspiration/core', '@marcbachmann/cel-js', 'immer'].includes(name)), entry).toEqual([]);
+      for (const mark of STUDIO_MARKS) expect(files.filter((file) => text[file].includes(mark)), `${entry}: ${mark}`).toEqual([]);
+      // The list is what the files themselves say: each names, with `import … from`, only files on it.
+      for (const file of files) {
+        const named = [...text[file].matchAll(/^(?:import|export)\b[^'"\n]*?from\s*["']([^"']+)["']|^import\s*["']([^"']+)["']/gm)].map((found) => join(file, '..', found[1] ?? found[2]));
+        expect(named.filter((to) => !files.includes(to)), file).toEqual([]);
+      }
+    }
+    expect(release.reach.manifest.files).toEqual(['manifest.js']);
+    // Three.js is in the board, and in what only the board loads.
+    const three = scripts.filter((file) => text[file].includes('WebGLRenderer'));
+    expect(three.length).toBeGreaterThan(0);
+    expect(three.filter((file) => !release.reach.board.files.includes(file))).toEqual([]);
+    expect(release.reach.board.bundled).toContain('three');
+    expect(release.bundled.map(({ name }) => name)).toEqual(['@bardic-inspiration/core', '@marcbachmann/cel-js', 'immer', 'three']);
+    // No file but the board's own holds React, the editor, an example or a variant.
+    for (const mark of STUDIO_MARKS.filter((one) => one !== 'WebGLRenderer')) expect(scripts.filter((file) => text[file].includes(mark)), mark).toEqual([]);
     // Every import is of a file of the package itself: nothing is left for the host to resolve or to alias.
     const imports = Object.values(text).flatMap((code) => [...code.matchAll(/^(?:import|export)\b[^'"\n]*?from\s*["']([^"']+)["']|^import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']/gm)].map((found) => found[1] ?? found[2] ?? found[3]));
     expect(imports.length).toBeGreaterThan(5);
     expect(imports.filter((spec) => !spec.startsWith('./') && !spec.startsWith('../'))).toEqual([]);
-    for (const mark of [...STUDIO_MARKS, 'node:fs', 'node:path', 'new Function(']) expect(scripts.filter((file) => text[file].includes(mark)), mark).toEqual([]);
+    for (const mark of ['node:fs', 'node:path', 'new Function(']) expect(scripts.filter((file) => text[file].includes(mark)), mark).toEqual([]);
     expect(scripts.filter((file) => text[file].includes(CORE_MARK))).toHaveLength(1);
   });
 
   test('carries its own license and that of each package bundled into it', () => {
     const held = `${consumer}/node_modules/${release.name}`;
     expect(readFileSync(`${held}/LICENSE`, 'utf8')).toContain('MIT License');
-    expect(readdirSync(`${held}/licenses`).sort()).toEqual(['@bardic-inspiration__core.txt', '@marcbachmann__cel-js.txt', 'immer.txt']);
+    expect(readdirSync(`${held}/licenses`).sort()).toEqual(['@bardic-inspiration__core.txt', '@marcbachmann__cel-js.txt', 'immer.txt', 'three.txt']);
   });
 
   test('has a manifest that imports nothing, and says the core commit and format the engine runs', () => {
@@ -547,6 +600,480 @@ describe('the second host, built for /library/playtest/', () => {
     await page.click('#play');
     await says(/^Played worg-vs-scout/);
     expect(await page.textContent('#results [data-scenario="worg-vs-scout"]')).toContain('4082cf84');
+    await page.close();
+  });
+});
+
+describe('the board in a second host, built for /library/maps/', () => {
+  interface Sample { x: number; y: number; cell: Cell | null; entity: string | null }
+  const STEP = 14;
+  const shots = `${root}tests/browser/shots/`;
+
+  async function openMaps(): Promise<{ page: Page; requests: string[]; errors: string[] }> {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 640 }, deviceScaleFactor: 1 });
+    const requests: string[] = [];
+    const errors: string[] = [];
+    page.on('request', (request) => requests.push(request.url()));
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`${origin}${MAPS}`);
+    return { page, requests, errors };
+  }
+
+  /** A page with the editor opened: the board's module is loaded, and nothing is mounted. */
+  async function opened(): Promise<{ page: Page; requests: string[]; errors: string[] }> {
+    const made = await openMaps();
+    await made.page.click('#open');
+    await made.page.waitForFunction(() => 'maps' in window);
+    return made;
+  }
+
+  const boxOf = async (page: Page, id: string) => (await page.locator(`#${id} canvas`).boundingBox())!;
+  const middle = async (page: Page, id: string) => {
+    const box = await boxOf(page, id);
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+
+  /**
+   * What the board says lies under each point of a grid over its canvas. A tool
+   * of the page takes every press, as a brush would, so nothing pans and nothing
+   * is picked: the test knows where a cell is drawn only from what the board
+   * tells its host.
+   */
+  async function sweep(page: Page, id: string): Promise<Sample[]> {
+    const box = await boxOf(page, id);
+    await page.evaluate((name) => {
+      maps.hosts[name].claim = true;
+      maps.hosts[name].pointers.length = 0;
+    }, id);
+    const points: { x: number; y: number }[] = [];
+    for (let y = box.y + 5; y < box.y + box.height; y += STEP) {
+      for (let x = box.x + 5; x < box.x + box.width; x += STEP) {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.up();
+        points.push({ x, y });
+      }
+    }
+    const downs = await page.evaluate((name) => {
+      const host = maps.hosts[name];
+      host.claim = false;
+      const found = host.pointers.filter((event) => event.type === 'down').map(({ cell, entity }) => ({ cell, entity }));
+      host.pointers.length = 0;
+      return found;
+    }, id);
+    expect(downs).toHaveLength(points.length);
+    return points.map((point, index) => ({ ...point, ...downs[index] }));
+  }
+
+  /** The sampled point nearest the middle of those over a cell. */
+  function over(samples: Sample[], cell: Cell): Sample {
+    const on = samples.filter((sample) => sample.cell && sample.cell.x === cell.x && sample.cell.y === cell.y && sample.cell.z === cell.z);
+    expect(on.length, `no point of the canvas is over ${JSON.stringify(cell)}`).toBeGreaterThan(0);
+    const [x, y] = [on.reduce((sum, sample) => sum + sample.x, 0) / on.length, on.reduce((sum, sample) => sum + sample.y, 0) / on.length];
+    return on.reduce((best, sample) => (Math.hypot(sample.x - x, sample.y - y) < Math.hypot(best.x - x, best.y - y) ? sample : best));
+  }
+
+  /** Clicks a point with no tool in hand, and gives what the board picked: exactly one pick for a click. */
+  async function click(page: Page, id: string, at: { x: number; y: number }): Promise<{ cell: Cell | null; entity: string | null }> {
+    const before = await page.evaluate((name) => maps.hosts[name].picks.length, id);
+    await page.mouse.click(at.x, at.y);
+    const picks = await page.evaluate((name) => maps.hosts[name].picks, id);
+    expect(picks).toHaveLength(before + 1);
+    return picks.at(-1)!;
+  }
+
+  test('loads no board and no Three.js until the editor is opened, and then only from under its base', async () => {
+    const { page, requests, errors } = await openMaps();
+    await page.waitForLoadState('networkidle');
+    const first = requests.filter((url) => url.endsWith('.js'));
+    expect(first).toHaveLength(1);
+    const fileOf = (url: string) => readFileSync(join(consumer, 'dist-board', url.slice(`${origin}${MAPS}`.length)), 'utf8');
+    expect(fileOf(first[0])).not.toContain('WebGLRenderer');
+    expect(await page.evaluate(() => 'maps' in window)).toBe(false);
+
+    await page.click('#open');
+    await page.waitForFunction(() => 'maps' in window);
+    const scripts = requests.filter((url) => url.endsWith('.js'));
+    expect(scripts.filter((url) => fileOf(url).includes('WebGLRenderer')).length).toBeGreaterThan(0);
+    expect(requests.filter((url) => !url.startsWith(`${origin}${MAPS}`))).toEqual([]);
+    // No match is behind it: no worker and no data.
+    expect(requests.filter((url) => /worker|\/data\//.test(url))).toEqual([]);
+    expect(await page.evaluate(() => Object.keys(maps.api).sort())).toEqual(['BoardUnavailable', 'mountBoard', 'refusedCell']);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  describe('on a ravine with a bridge', () => {
+    // The fixture's map: banks three levels high, and a bridge on row 2 that is open on levels 0 and 1, solid on 2 and air above.
+    const COLUMN = { x: 3, y: 2 };
+    let page: Page;
+    let errors: string[];
+    /** What lies under the canvas, by tilt and level, with the whole map in view. */
+    const swept = new Map<string, Sample[]>();
+    const under = async (tilted: boolean, level: number | null): Promise<Sample[]> => {
+      await page.evaluate(([tilt, cut]) => {
+        const { handle } = maps.hosts.left;
+        handle.setTilt(tilt as boolean);
+        handle.setLevel(cut as number | null);
+        handle.fit();
+      }, [tilted, level]);
+      const key = `${tilted}|${level}`;
+      if (!swept.has(key)) swept.set(key, await sweep(page, 'left'));
+      return swept.get(key)!;
+    };
+
+    beforeAll(async () => {
+      ({ page, errors } = await opened());
+      await page.evaluate(() => maps.mount('left').handle.show(maps.scenes.bridge));
+    });
+    afterAll(() => page?.close());
+
+    test('picks the same bridge column on level 3 from above and on level 0 through a cut, upright and tilted', async () => {
+      mkdirSync(shots, { recursive: true });
+      for (const tilted of [false, true]) {
+        const above = over(await under(tilted, null), { ...COLUMN, z: 3 });
+        expect(await click(page, 'left', above), `tilted ${tilted}, all levels`).toEqual({ cell: { ...COLUMN, z: 3 }, entity: null });
+        // The scout stands on the deck beside it, and is picked with its cell.
+        // Tilted, a line of sight that passes under the deck meets its column too, so the piece is looked for where the board says it is.
+        const scout = (await under(tilted, null)).filter((sample) => sample.entity === 'scout');
+        expect(await click(page, 'left', over(scout, { x: 4, y: 2, z: 3 })), `tilted ${tilted}`).toEqual({ cell: { x: 4, y: 2, z: 3 }, entity: 'scout' });
+        await page.screenshot({ path: `${shots}board-host-${tilted ? 'tilted' : 'upright'}.png` });
+
+        const below = over(await under(tilted, 0), { ...COLUMN, z: 0 });
+        expect(await click(page, 'left', below), `tilted ${tilted}, cut at 0`).toEqual({ cell: { ...COLUMN, z: 0 }, entity: null });
+        // What is above the cut is left out: under the scout there is the floor of the ravine and no piece.
+        expect(await click(page, 'left', over(await under(tilted, 0), { x: 4, y: 2, z: 0 }))).toEqual({ cell: { x: 4, y: 2, z: 0 }, entity: null });
+        await page.screenshot({ path: `${shots}board-host-${tilted ? 'tilted' : 'upright'}-cut.png` });
+        // A cut leaves no cell of a higher level to pick.
+        expect((await under(tilted, 0)).filter((sample) => (sample.cell?.z ?? 0) > 0)).toEqual([]);
+      }
+    });
+
+    test('keeps the map\'s coordinates when the view is zoomed', async () => {
+      await under(false, null);
+      await page.evaluate(() => maps.hosts.left.handle.zoom(0.6));
+      const zoomed = await sweep(page, 'left');
+      expect(await click(page, 'left', over(zoomed, { ...COLUMN, z: 3 }))).toEqual({ cell: { ...COLUMN, z: 3 }, entity: null });
+      // Closer, the same column covers more of the canvas.
+      const count = (samples: Sample[]) => samples.filter((sample) => sample.cell?.x === COLUMN.x && sample.cell.y === COLUMN.y).length;
+      expect(count(zoomed)).toBeGreaterThan(count(await under(false, null)));
+    });
+
+    test('refuses a cut the map has no level for, and keeps the one it had', async () => {
+      await under(false, 0);
+      const refused = await page.evaluate(() => {
+        const { handle } = maps.hosts.left;
+        return [5, -1, 1.5, Number.NaN].map((level) => {
+          try {
+            handle.setLevel(level);
+            return 'cut';
+          } catch (error) {
+            return `${(error as Error).name}: ${(error as Error).message}`;
+          }
+        });
+      });
+      expect(refused).toEqual([
+        'RangeError: There is no level 5: the map\'s levels run from 0 to 4.',
+        'RangeError: There is no level -1: the map\'s levels run from 0 to 4.',
+        'RangeError: A level is a whole number or null: 1.5 is neither.',
+        'RangeError: A level is a whole number or null: NaN is neither.',
+      ]);
+      const still = swept.get('false|0')!;
+      expect(await click(page, 'left', over(still, { ...COLUMN, z: 0 }))).toEqual({ cell: { ...COLUMN, z: 0 }, entity: null });
+    });
+
+    test('picks a Large token from each of its four cells, upright and tilted, and rings it when selected', async () => {
+      for (const tilted of [false, true]) {
+        for (const cell of [{ x: 0, y: 0, z: 3 }, { x: 1, y: 0, z: 3 }, { x: 0, y: 1, z: 3 }, { x: 1, y: 1, z: 3 }]) {
+          expect(await click(page, 'left', over(await under(tilted, null), cell)), `tilted ${tilted}`).toEqual({ cell, entity: 'ogre' });
+        }
+        // The cell beside it is no part of it.
+        expect(await click(page, 'left', over(await under(tilted, null), { x: 0, y: 2, z: 3 }))).toEqual({ cell: { x: 0, y: 2, z: 3 }, entity: null });
+      }
+      await under(false, null);
+      const plain = await page.evaluate(() => maps.inked('left', null));
+      const ringed = await page.evaluate(() => maps.inked('left', { entity: 'ogre', cell: { x: 3, y: 2, z: 3 } }));
+      await page.screenshot({ path: `${shots}board-host-selected.png` });
+      expect(ringed).toBeGreaterThan(plain);
+      await page.evaluate(() => maps.hosts.left.handle.setSelection(null));
+    });
+
+    test('refuses a solid corner and a corner off the map against the whole map, with a reason, and leaves what is legal in 3D to core', async () => {
+      // The board is cut at 0, and the check is still of the map as the host holds it.
+      await under(false, 0);
+      const got = await page.evaluate(() => {
+        const { map } = maps.scenes.bridge;
+        const ask = (x: number, y: number, z: number, size?: number) => maps.api.refusedCell({ x, y, z }, map, size);
+        return {
+          stands: ask(0, 0, 3, 2), rock: ask(2, 0, 0, 2), deck: ask(2, 1, 2, 2), one: ask(3, 2, 2), overhang: ask(6, 3, 3, 2), bottom: ask(0, 4, 3, 2),
+          off: ask(7, 0, 3), high: ask(0, 0, 5, 2), midair: ask(2, 3, 3, 2), under: ask(2, 2, 0, 2),
+        };
+      });
+      expect(got).toEqual({
+        stands: null,
+        // One corner of four is the rock in the ravine.
+        rock: 'The space, 2 by 2 from (2, 0, 0), is partly solid.',
+        // The deck is on level 2, which the cut hides.
+        deck: 'The space, 2 by 2 from (2, 1, 2), is partly solid.',
+        one: 'The cell (3, 2, 2) is solid.',
+        overhang: 'The space, 2 by 2 from (6, 3, 3), leaves the map.',
+        bottom: 'The space, 2 by 2 from (0, 4, 3), leaves the map.',
+        off: 'The map has no cell (7, 0, 3): its x runs from 0 to 6.',
+        high: 'The map has no cell (0, 0, 5): its level runs from 0 to 4.',
+        // Clear cells are all this answers. Whether a Large creature may hang in the air over the ravine, or fits under the deck, is core's to say.
+        midair: null,
+        under: null,
+      });
+      expect(errors).toEqual([]);
+    });
+  });
+
+  test('gives no cell for a click off the grid, draws an empty scene, and lets a tool that takes a gesture own it', async () => {
+    const { page, errors } = await opened();
+    await page.evaluate(() => void maps.mount('right'));
+    const centre = await middle(page, 'right');
+    const box = await boxOf(page, 'right');
+    const corner = { x: box.x + 4, y: box.y + 4 };
+
+    // Before any scene there is nothing to pick, and nothing drawn.
+    expect(await click(page, 'right', centre)).toEqual({ cell: null, entity: null });
+    expect(await page.evaluate(() => maps.inked('right'))).toBe(1);
+
+    // A map with no piece on it.
+    await page.evaluate(() => maps.hosts.right.handle.show(maps.scenes.empty));
+    expect(await page.evaluate(() => maps.inked('right'))).toBeGreaterThan(3);
+    const first = await click(page, 'right', centre);
+    expect(first).toEqual({ cell: { x: 3, y: 2, z: 3 }, entity: null });
+    expect(await click(page, 'right', corner)).toEqual({ cell: null, entity: null });
+
+    const drag = async () => {
+      await page.mouse.move(centre.x, centre.y);
+      await page.mouse.down();
+      await page.mouse.move(centre.x + 90, centre.y + 30, { steps: 5 });
+      await page.mouse.up();
+      return page.evaluate(() => {
+        const host = maps.hosts.right;
+        const told = host.pointers.map(({ type, cell, entity, point, shift, alt }) => ({ type, on: cell !== null, entity, numbers: Number.isFinite(point.x) && Number.isFinite(point.y), shift, alt }));
+        host.pointers.length = 0;
+        return { told, picks: host.picks.length };
+      });
+    };
+    const picks = await page.evaluate(() => {
+      maps.hosts.right.pointers.length = 0;
+      return maps.hosts.right.picks.length;
+    });
+
+    // The page's tool takes the press: it is told the whole gesture, in the map's coordinates, and the board neither pans nor picks.
+    await page.evaluate(() => { maps.hosts.right.claim = true; });
+    const taken = await drag();
+    expect(taken.told[0]).toEqual({ type: 'down', on: true, entity: null, numbers: true, shift: false, alt: false });
+    expect(taken.told.at(-1)!.type).toBe('up');
+    expect(taken.told.slice(1, -1).length).toBeGreaterThan(0);
+    expect(taken.told.slice(1, -1).every((event) => event.type === 'move' && event.numbers)).toBe(true);
+    expect(taken.picks).toBe(picks);
+    await page.evaluate(() => { maps.hosts.right.claim = false; });
+    expect(await click(page, 'right', centre)).toEqual(first);
+    await page.evaluate(() => { maps.hosts.right.pointers.length = 0; });
+
+    // The tool leaves it: the page hears the press and no more, the board pans, and a drag is no click.
+    const left = await drag();
+    expect(left.told.map((event) => event.type)).toEqual(['down']);
+    expect(left.picks).toBe(picks + 1);
+    expect(await click(page, 'right', centre)).not.toEqual(first);
+    await page.evaluate(() => maps.hosts.right.handle.fit());
+    expect(await click(page, 'right', centre)).toEqual(first);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('INV-1: fitting, zooming, tilting, cutting at a level, selecting and changing the look keep the record\'s bytes, the variant hash and the cursor, and the scene as it was given', async () => {
+    const { page, errors } = await opened();
+    const got = await page.evaluate(async () => {
+      const { engine, run, session, evidence } = await maps.match('worg-vs-scout');
+      const cache = new engine.StateCache(evidence.log);
+      let cursor = engine.decisionsOf(evidence.log)[7];
+      const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      // The raw bytes of core's record, the names of what played, and where the replay stands with the state there.
+      const read = () => ({
+        record: JSON.stringify(evidence.record), log: engine.hashLog(evidence.log), variant: [run.hash, evidence.variant, evidence.record.logHash].join(' '),
+        cursor, state: JSON.stringify(cache.at(cursor)), scene: JSON.stringify(maps.scenes.bridge),
+      });
+      const before = read();
+      const { handle } = maps.mount('left');
+      handle.show(maps.scenes.bridge);
+      await frame();
+      const changes: Record<string, () => void> = {
+        fit: () => handle.fit(),
+        zoom: () => handle.zoom(0.5),
+        tilt: () => handle.setTilt(true),
+        level: () => handle.setLevel(1),
+        selection: () => handle.setSelection({ entity: 'ogre', cell: { x: 3, y: 2, z: 0 } }),
+        look: () => handle.setLook({ background: '#101418', ink: '#f4f1e9', accent: '#ffd23f' }),
+        again: () => handle.show(maps.scenes.empty),
+      };
+      const after: Record<string, ReturnType<typeof read>> = {};
+      const inked: number[] = [];
+      for (const [name, change] of Object.entries(changes)) {
+        change();
+        await frame();
+        after[name] = read();
+        inked.push(await maps.inked('left', name === 'selection' ? { entity: 'ogre', cell: { x: 3, y: 2, z: 0 } } : null));
+      }
+      // The cursor is the host's to move, and the board follows nothing.
+      cursor += 1;
+      const moved = read().state !== before.state;
+      handle.dispose();
+      return { before, after, inked, moved, replay: await session.replay(run, evidence), frozen: Object.isFrozen(maps.scenes.bridge.map.blocksMove[0]) && Object.isFrozen(maps.scenes.bridge.tokens[0].at) };
+    });
+    expect(got.before.record).toBe(coreLine('worg-vs-scout', '1'));
+    expect(got.before.variant).toMatch(/^([0-9a-f]{16}) \1 4082cf84$/);
+    expect(Object.keys(got.after)).toEqual(['fit', 'zoom', 'tilt', 'level', 'selection', 'look', 'again']);
+    for (const [name, read] of Object.entries(got.after)) expect(read, name).toEqual(got.before);
+    // Each change was drawn: the board showed the map throughout.
+    expect(got.inked.every((colors) => colors > 3)).toBe(true);
+    expect(got).toMatchObject({ moved: true, replay: { ok: true }, frozen: true });
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('throws BoardUnavailable when WebGL fails, leaving nothing on the element, and mounts once it is back', async () => {
+    const { page, errors } = await opened();
+    const failed = await page.evaluate(() => {
+      const real = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = (() => null) as typeof real;
+      const element = document.getElementById('left')!;
+      const note = element.appendChild(document.createElement('p'));
+      try {
+        maps.mount('left');
+        return null;
+      } catch (error) {
+        return { own: error instanceof maps.api.BoardUnavailable, plain: error instanceof Error, name: (error as Error).name, message: (error as Error).message, cause: (error as Error).cause instanceof Error, left: [...element.children].map((child) => child.tagName), kept: note.isConnected };
+      } finally {
+        HTMLCanvasElement.prototype.getContext = real;
+        note.remove();
+      }
+    });
+    expect(failed).toMatchObject({ own: true, plain: true, name: 'BoardUnavailable', cause: true, left: ['P'], kept: true });
+    expect(failed!.message).toMatch(/^The board can’t be drawn here: .*WebGL/);
+    await page.evaluate(() => maps.mount('left').handle.show(maps.scenes.field));
+    expect(await click(page, 'left', await middle(page, 'left'))).toMatchObject({ entity: null });
+    expect(await page.evaluate(() => maps.inked('left'))).toBeGreaterThan(3);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('mounts two boards that answer apart, disposes of one twice, and hears nothing from a canvas that is disposed of or detached', async () => {
+    const { page, errors } = await opened();
+    await page.evaluate(() => {
+      maps.mount('left').handle.show(maps.scenes.bridge);
+      maps.mount('right').handle.show(maps.scenes.field);
+    });
+    const left = await middle(page, 'left');
+    // The middle of the field is where four cells meet: a little down and right of it is cell (2, 2).
+    const right = await middle(page, 'right').then(({ x, y }) => ({ x: x + 12, y: y + 12 }));
+    const counts = () => page.evaluate(() => Object.fromEntries(Object.entries(maps.hosts).map(([id, host]) => [id, [host.picks.length, host.pointers.length]])));
+
+    // Each tells its own host, of its own map.
+    expect(await click(page, 'right', right)).toEqual({ cell: { x: 2, y: 2 }, entity: null });
+    expect(await counts()).toEqual({ left: [0, 0], right: [1, 1] });
+    expect(await click(page, 'left', left)).toEqual({ cell: { x: 3, y: 2, z: 3 }, entity: null });
+    expect(await counts()).toEqual({ left: [1, 1], right: [1, 1] });
+    // A level and a tilt are one board's: the flat map beside it refuses a cut and stays as it was.
+    expect(await page.evaluate(() => {
+      maps.hosts.left.handle.setLevel(0);
+      maps.hosts.left.handle.setTilt(true);
+      try {
+        maps.hosts.right.handle.setLevel(0);
+        return 'cut';
+      } catch (error) {
+        return (error as Error).message;
+      }
+    })).toBe('There is no level 0: the map shown has no levels.');
+    expect(await click(page, 'right', right)).toEqual({ cell: { x: 2, y: 2 }, entity: null });
+
+    // Disposed of twice, and asked for everything after: nothing throws, nothing is left, and its context is given back.
+    const gone = await page.evaluate(() => {
+      const { handle, canvas } = maps.hosts.left;
+      const gl = canvas.getContext('webgl2');
+      handle.dispose();
+      handle.dispose();
+      handle.show(maps.scenes.field);
+      handle.setLevel(9);
+      handle.setLook({ ink: '#000000' });
+      handle.setSelection({ entity: 'ogre' });
+      handle.fit();
+      handle.zoom(2);
+      handle.setTilt(false);
+      handle.dispose();
+      return { children: document.getElementById('left')!.children.length, connected: canvas.isConnected, lost: gl?.isContextLost() ?? null, others: maps.hosts.right.canvas.getContext('webgl2')?.isContextLost() ?? null };
+    });
+    expect(gone).toEqual({ children: 0, connected: false, lost: true, others: false });
+
+    // Its canvas is told of a pointer, as a page that kept hold of it might: no listener is left to hear.
+    const before = await counts();
+    await page.evaluate(({ x, y }) => {
+      const { canvas } = maps.hosts.left;
+      for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointerleave']) canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true }));
+      canvas.dispatchEvent(new WheelEvent('wheel', { clientX: x, clientY: y, deltaY: 120, cancelable: true }));
+    }, left);
+    await page.mouse.click(left.x, left.y);
+    expect(await counts()).toEqual(before);
+
+    // A canvas the host itself took out of the page, mid-press and with its board not disposed of, says nothing either.
+    await page.evaluate(() => maps.mount('left').handle.show(maps.scenes.bridge));
+    await page.mouse.move(left.x, left.y);
+    await page.mouse.down();
+    const detached = await page.evaluate(({ x, y }) => {
+      const host = maps.hosts.left;
+      const heard = [host.picks.length, host.pointers.length];
+      host.canvas.remove();
+      host.canvas.dispatchEvent(new PointerEvent('pointerup', { clientX: x, clientY: y, button: 0, pointerId: 1 }));
+      host.claim = true;
+      host.canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerId: 1 }));
+      return { heard, now: [host.picks.length, host.pointers.length] };
+    }, left);
+    await page.mouse.up();
+    expect(detached.heard).toEqual([0, 1]);
+    expect(detached.now).toEqual(detached.heard);
+    await page.evaluate(() => maps.hosts.left.handle.dispose());
+
+    // The board beside them went on through all of it.
+    expect(await click(page, 'right', right)).toEqual({ cell: { x: 2, y: 2 }, entity: null });
+    expect(await click(page, 'right', { x: right.x - 47, y: right.y - 47 })).toEqual({ cell: { x: 1, y: 1 }, entity: 'pawn' });
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('remounts a board twenty times beside a live one, which keeps its context and its picture', async () => {
+    const { page, errors } = await opened();
+    await page.evaluate(() => maps.mount('right').handle.show(maps.scenes.field));
+    const right = await middle(page, 'right').then(({ x, y }) => ({ x: x + 12, y: y + 12 }));
+    const inked = await page.evaluate(() => maps.inked('right'));
+    expect(inked).toBeGreaterThan(3);
+    const lost = await page.evaluate(async () => {
+      const contexts: (boolean | null)[] = [];
+      for (let round = 0; round < 20; round++) {
+        const host = maps.mount('left');
+        host.handle.show(maps.scenes.bridge);
+        host.handle.setTilt(round % 2 === 1);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const gl = host.canvas.getContext('webgl2');
+        host.handle.dispose();
+        contexts.push(gl?.isContextLost() ?? null);
+      }
+      return contexts;
+    });
+    expect(lost).toEqual(Array.from({ length: 20 }, () => true));
+    expect(await page.evaluate(() => [document.querySelectorAll('#left canvas').length, document.querySelectorAll('canvas').length, maps.hosts.right.canvas.getContext('webgl2')?.isContextLost()])).toEqual([0, 1, false]);
+    expect(await page.evaluate(() => maps.inked('right'))).toBe(inked);
+    expect(await click(page, 'right', right)).toEqual({ cell: { x: 2, y: 2 }, entity: null });
+
+    // And once more, to stay: both are live.
+    await page.evaluate(() => maps.mount('left').handle.show(maps.scenes.bridge));
+    expect(await click(page, 'left', await middle(page, 'left'))).toEqual({ cell: { x: 3, y: 2, z: 3 }, entity: null });
+    expect(await page.evaluate(() => maps.inked('left'))).toBeGreaterThan(3);
+    expect(await click(page, 'right', right)).toEqual({ cell: { x: 2, y: 2 }, entity: null });
+    expect(errors).toEqual([]);
     await page.close();
   });
 });

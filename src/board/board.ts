@@ -72,6 +72,20 @@ const readTheme = (element: HTMLElement): Theme => {
   };
 };
 
+/**
+ * What a board draws from: a presentation, or as much of one as a host with
+ * no ruleset has (`index.ts`).
+ */
+export interface Staged {
+  container?: Presentation['container'];
+  components: Presentation['components'];
+  boards?: Presentation['boards'];
+  art?: Presentation['art'];
+  stage: Presentation['stage'];
+  layout: Presentation['layout'];
+  scenario: { mapAt(state: State): SpaceMap | undefined };
+}
+
 export class Board {
   readonly element: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -80,6 +94,8 @@ export class Board {
   private readonly persp = new THREE.PerspectiveCamera(38, 1, 0.1, 2000);
   private readonly layers = { instruments: new THREE.Group(), art: new THREE.Group(), heat: new THREE.Group(), overlay: new THREE.Group(), selection: new THREE.Group(), marks: new THREE.Group() };
   private theme: Theme;
+  /** The colors a host gives in place of the page's. */
+  private look: Partial<Theme> = {};
   private readonly textures = new Map<string, THREE.Texture>();
   /** The images of the look in hand: read as they are drawn, and let go with the look. */
   private readonly art = new ArtStore(() => {
@@ -92,7 +108,7 @@ export class Board {
   private artDrawn = '';
   private readonly square = new THREE.PlaneGeometry(1, 1);
   private readonly glides = new Map<THREE.Object3D, { from: THREE.Vector3; to: THREE.Vector3; start: number }>();
-  private presentation: Presentation | null = null;
+  private presentation: Staged | null = null;
   private mounted: { instrument: Instrument; drawn: Drawn<ItemBase>; group: THREE.Group; board: number }[] = [];
   private readonly titles = new THREE.Group();
   private laid: { instrument: Instrument; items: ItemBase[] }[] = [];
@@ -115,6 +131,8 @@ export class Board {
   /** Set once the view has been panned or zoomed by hand: a resize then leaves it alone. */
   private manual = false;
   private readonly observer: ResizeObserver;
+  /** Ends every listener on the canvas. */
+  private readonly heard = new AbortController();
   private drag: { x: number; y: number; pan: boolean; moved: boolean } | null = null;
   /** Frames drawn, for measuring. */
   frames = 0;
@@ -146,7 +164,7 @@ export class Board {
   // ── What is shown ───────────────────────────────────────────────────────
 
   /** Puts a presentation's instruments on the board, each drawn by its form. */
-  setPresentation(presentation: Presentation | null): void {
+  setPresentation(presentation: Staged | null): void {
     for (const { drawn, group } of this.mounted) {
       drawn.dispose();
       this.layers.instruments.remove(group);
@@ -176,7 +194,7 @@ export class Board {
   }
 
   /** Draws one state. `animate` while a match plays; scrubbing and stepping draw the state with no animation. */
-  show(state: State, options: { animate?: boolean; map?: SpaceMap | null; layout?: ReturnType<Presentation['layout']> } = {}): void {
+  show(state: State, options: { animate?: boolean; map?: SpaceMap | null; layout?: ReturnType<Staged['layout']> } = {}): void {
     if (!this.presentation) return;
     this.state = state;
     this.given = options.map ?? undefined;
@@ -264,9 +282,15 @@ export class Board {
     this.invalidate();
   }
 
+  /** Draws with colors of the host's own, over the page's: those it leaves out stay the page's. */
+  setLook(look: Partial<Theme>): void {
+    this.look = { ...look };
+    this.refreshTheme();
+  }
+
   /** Reads the theme's CSS variables again and redraws with them. */
   refreshTheme(): void {
-    this.theme = readTheme(this.element);
+    this.theme = { ...readTheme(this.element), ...this.look };
     this.releaseTextures();
     const presentation = this.presentation;
     const state = this.state;
@@ -563,6 +587,7 @@ export class Board {
 
   private listen(): void {
     const canvas = this.renderer.domElement;
+    const { signal } = this.heard;
     const describe = (event: PointerEvent, type: BoardPointer['type']): BoardPointer | null => {
       const through = this.sight(event.clientX, event.clientY);
       if (!through) return null;
@@ -581,7 +606,7 @@ export class Board {
       const described = describe(event, 'down');
       const taken = event.button === 0 && described !== null && this.onPointer?.(described) === true;
       this.drag = { x: event.clientX, y: event.clientY, pan: !taken, moved: false };
-    });
+    }, { signal });
     canvas.addEventListener('pointermove', (event) => {
       const described = describe(event, 'move');
       if (!this.drag) {
@@ -600,7 +625,7 @@ export class Board {
       this.center = { x: this.center.x - event.movementX * perPixel, y: this.center.y - event.movementY * perPixel };
       this.onViewChange?.();
       this.invalidate();
-    });
+    }, { signal });
     canvas.addEventListener('pointerup', (event) => {
       const drag = this.drag;
       this.drag = null;
@@ -609,8 +634,8 @@ export class Board {
       if (!drag.pan) {
         if (described) this.onPointer?.(described);
       } else if (!drag.moved && event.button === 0) this.onPick?.(described?.pick ?? null, described?.cell ?? null);
-    });
-    canvas.addEventListener('pointerleave', () => this.onHover?.(null));
+    }, { signal });
+    canvas.addEventListener('pointerleave', () => this.onHover?.(null), { signal });
     canvas.addEventListener('wheel', (event) => {
       event.preventDefault();
       const before = this.sight(event.clientX, event.clientY)?.(undefined);
@@ -620,7 +645,7 @@ export class Board {
       if (before && after) this.center = { x: this.center.x + before.x - after.x, y: this.center.y + before.y - after.y };
       this.onViewChange?.();
       this.invalidate();
-    }, { passive: false });
+    }, { passive: false, signal });
   }
 
   // ── Drawing ─────────────────────────────────────────────────────────────
@@ -749,17 +774,27 @@ export class Board {
     if (moving) this.frame = requestAnimationFrame((next) => this.tick(next));
   }
 
+  /** Gives back all it holds: the canvas, its listeners and its context, and what was drawn. Once is enough, and twice does no harm. */
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.frame);
+    this.frame = 0;
     this.observer.disconnect();
+    this.heard.abort();
+    this.drag = null;
+    this.onPointer = this.onPick = this.onHover = this.onViewChange = null;
     this.setPresentation(null);
     this.clearArt();
     this.art.clear();
     this.square.dispose();
     for (const group of [...Object.values(this.layers), this.titles]) this.clear(group);
     for (const texture of this.textures.values()) texture.dispose();
+    this.textures.clear();
+    this.glides.clear();
     this.renderer.dispose();
+    // A page has few contexts to give: this one goes back now, not when the canvas is collected.
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }
