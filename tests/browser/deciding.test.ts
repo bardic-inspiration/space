@@ -12,9 +12,10 @@ beforeAll(async () => { site = await openSite(); });
 
 const caption = (board = 'main') => site.page.locator(`[data-board="${board}"] .board-caption`);
 const seek = (cursor: number) => site.page.evaluate((to) => studio.setCursor(to, false, false), cursor);
-const held = () => site.page.evaluate(() => ({ hash: studio.state.hash, log: studio.state.match!.record.logHash, cursor: studio.state.cursor }));
+const held = () => site.page.evaluate(() => ({ hash: studio.state.hash, variant: studio.state.match!.hash, record: JSON.stringify(studio.state.match!.record), events: studio.state.match!.log.length, cursor: studio.state.cursor }));
+const viewAs = (value: string) => site.page.selectOption('[aria-label="View as"]', value);
 
-test('INV-1: draughts’ caption names who is to decide and then how the match ended, and changes no record, hash or cursor', async () => {
+test('INV-1: draughts’ caption names who is to decide and then how the match ended, under each View as, and reading it so changes no record, hash or cursor', async () => {
   await site.select('international-draughts', '@standard');
   await site.page.evaluate(() => studio.set({ mode: 'run' }));
   const { decisions, agents, end, names } = await site.page.evaluate(() => {
@@ -24,18 +25,29 @@ test('INV-1: draughts’ caption names who is to decide and then how the match e
   });
   for (const index of [0, Math.floor(decisions.length / 2), decisions.length - 1]) {
     await seek(decisions[index]);
+    // Taken before the caption is drawn for this cursor, and compared after each view has drawn it.
     const before = await held();
-    await expect.poll(() => caption().locator('[data-deciding]').getAttribute('data-deciding')).toBe(agents[index]);
-    expect(await caption().innerText()).toBe(`To decide: ${names[index]}`);
-    // The dot is in the seat's color.
-    expect(await caption().locator('.i-dot').count()).toBe(1);
-    expect(await held()).toEqual(before);
+    expect(before.cursor).toBe(decisions[index]);
+    for (const view of ['all', 'decider', agents[index], agents.find((agent) => agent !== agents[index])!, 'all']) {
+      await viewAs(view);
+      expect(await site.page.evaluate(() => studio.state.viewAs)).toBe(view);
+      await expect.poll(() => caption().locator('[data-deciding]').getAttribute('data-deciding')).toBe(agents[index]);
+      expect(await caption().innerText()).toBe(`To decide: ${names[index]}`);
+      // The dot is in the seat's color.
+      expect(await caption().locator('.i-dot').count()).toBe(1);
+      expect(await held(), view).toEqual(before);
+    }
     if (index > 0) await site.page.screenshot({ path: `${shots}deciding-draughts.png` });
   }
   await seek(end);
-  await expect.poll(() => caption().locator('[data-ended]').count()).toBe(1);
-  expect(await caption().innerText()).toMatch(/^Ended: .*winner (white|black)/);
-  expect(await caption().locator('[data-deciding]').count()).toBe(0);
+  const ended = await held();
+  for (const view of ['all', agents[0], 'all']) {
+    await viewAs(view);
+    await expect.poll(() => caption().locator('[data-ended]').count()).toBe(1);
+    expect(await caption().innerText()).toMatch(/^Ended: .*winner (white|black)/);
+    expect(await caption().locator('[data-deciding]').count()).toBe(0);
+    expect(await held(), view).toEqual(ended);
+  }
   await site.page.screenshot({ path: `${shots}deciding-ended.png` });
 });
 
