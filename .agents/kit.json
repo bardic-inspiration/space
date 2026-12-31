@@ -8,7 +8,7 @@
   "docs": { "except": ["docs/studio.md", "docs/examples.md"] },
   "groups": {
     "site": [
-      "src/**", "examples/**", "index.html", "tests/browser/**", "tests/helpers.ts",
+      "src/**", "examples/**", "index.html", "tests/browser/**", "tests/consumer/**", "tests/helpers.ts", "dev/pack-space.mjs",
       "package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", ".github/workflows/ci.yml"
     ]
   },

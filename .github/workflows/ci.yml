@@ -75,9 +75,26 @@ jobs:
       - run: npm run build
       - run: npm run test:browser -- --shard ${{ matrix.shard }}/3
 
+  # The packed engine, installed in a second host outside the checkout (docs/package.md).
+  consumer:
+    needs: classify
+    if: contains(fromJSON(needs.classify.outputs.groups), 'site')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run pack:space
+      - run: npm run test:consumer
+
   # Runs after a failure or a cancellation too: skipped, it would count as passed.
   gate:
-    needs: [classify, types, unit, browser]
+    needs: [classify, types, unit, browser, consumer]
     if: ${{ always() && needs.classify.outputs.docs-only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

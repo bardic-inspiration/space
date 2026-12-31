@@ -1,6 +1,6 @@
 # Workers
 
-How a host plays, inspects and measures through the two clients in [`src/engine/client.ts`](../src/engine/client.ts): the session client for one match at a time, and the batch pool for many seeds. The Studio is one such host. What names a run is in [Compiled once](inspecting.md#compiled-once).
+How a host plays, inspects and measures through the two clients of [the engine's entry](../src/engine/index.ts): the session client for one match at a time, and the batch pool for many seeds. The Studio is one such host, and [another site installs the same entry as a package](package.md). What names a run is in [Compiled once](inspecting.md#compiled-once).
 
 A host is given promises and plain data. The messages between a client and its worker, and their ids, are the clients' own.
 

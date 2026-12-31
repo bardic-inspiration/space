@@ -2,7 +2,7 @@
 // an unknown key is refused, as in core.
 
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
-import type { Issue } from '../engine/protocol.ts';
+import type { Issue } from '../engine/index.ts';
 
 export const STUDIO_FORMAT = 1;
 

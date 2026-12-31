@@ -88,6 +88,8 @@ export default defineConfig({
     projects: [
       project('unit', ['tests/*.test.ts'], 120000),
       project('browser', ['tests/browser/*.test.ts'], 240000, { hookTimeout: 120000, fileParallelism: false }),
+      // `npm run test:consumer`, after `npm run pack:space`: it installs the packed engine in a host outside the checkout.
+      project('consumer', ['tests/consumer/*.test.ts'], 300000, { hookTimeout: 900000 }),
       ...parity,
     ],
   },

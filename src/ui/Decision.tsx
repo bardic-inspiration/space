@@ -5,8 +5,8 @@
 
 import { useState } from 'react';
 import type { Option } from '../core.ts';
-import { refusalOf, type CallsAt, type IntentAnswer } from '../engine/inspect.ts';
-import { choiceOf, type Choice, type DecisionInfo } from '../engine/session.ts';
+import { choiceOf, type CallsAt, type Choice, type DecisionInfo, type IntentAnswer } from '../engine/index.ts';
+import { refusalOf } from '../engine/inspect.ts';
 import { show } from './Inline.tsx';
 import { studio, useStudio } from './studio.ts';
 

@@ -10,15 +10,14 @@ import {
   deleteRefusal, listBatches, metricsHash, metricsPath, missingSeeds, newRunPath, resumeBlocks, runId, seedsOf, staleness, tally, writeBatch,
   type Batch, type BatchDoc, type Stale,
 } from '../analyze/batches.ts';
-import { compileMetrics, failed, type BatchRecord, type CompiledMetrics, type MetricsDoc } from '../analyze/metrics.ts';
 import type { BoardPointer, Mark } from '../board/board.ts';
-import { CORE_COMMIT, CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State, type Value } from '../core.ts';
-import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, type MatchEvidence, type Run } from '../engine/client.ts';
+import { CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State, type Value } from '../core.ts';
 import { CompiledCache, HELD } from '../engine/cache.ts';
-import { makeRun, rulesHash, variantHash, type Compiled } from '../engine/input.ts';
-import type { DecisionInfo, ForkSteps } from '../engine/session.ts';
-import type { CallsAt, IntentAnswer } from '../engine/inspect.ts';
-import { StateCache, decidingAt, decisionsOf } from '../log/cursor.ts';
+import {
+  BatchPool, CORE_COMMIT, Cancelled, InputErrors, SessionClient, StateCache, compileMetrics, decisionsOf, failed, makeRun, rulesHash, variantHash,
+  type BatchHandle, type BatchRecord, type CallsAt, type Compiled, type CompiledMetrics, type DecisionInfo, type ForkSteps, type IntentAnswer, type MatchEvidence, type MetricsDoc, type Run,
+} from '../engine/index.ts';
+import { decidingAt } from '../log/cursor.ts';
 import { buildTree, type LogTree } from '../log/tree.ts';
 import { bindPresentation, type Presentation } from '../present/presentation.ts';
 import { isAgent, isLive, seenBy, viewFor } from '../present/view.ts';
