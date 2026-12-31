@@ -223,7 +223,9 @@ table.grid th { position: sticky; top: 0; background: var(--panel); cursor: poin
 table.grid td:first-child, table.grid th:first-child { text-align: left; }
 table.grid tbody tr:hover { background: var(--hover); cursor: pointer; }
 .scroll { overflow: auto; max-height: calc(100vh - 330px); }
-.batch { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.batch { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.batch label { display: flex; flex: 1 1 260px; gap: 6px; align-items: center; }
+.grid tr.failure td { text-align: left; white-space: normal; color: var(--bad); }
 .stale { color: var(--bad); font-weight: 600; }
 .chart { display: block; }
 .chart text { fill: var(--ink); font-size: 11px; }

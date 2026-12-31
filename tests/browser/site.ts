@@ -30,6 +30,8 @@ export interface Site {
   errors: string[];
   /** Says what the next prompt is answered with. */
   answer(text: string): void;
+  /** Says whether the next question is confirmed. One is, until this says otherwise. */
+  confirm(yes: boolean): void;
   /** Opens a variant with the seed in hand, and gives its match's `logHash`. */
   select(ruleset: string, variant: string): Promise<string | undefined>;
   /** Waits for two frames. */
@@ -57,13 +59,15 @@ export async function openSite(): Promise<Site> {
   let answer = 'test-variant';
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
-  page.on('dialog', (dialog) => void dialog.accept(dialog.type() === 'prompt' ? answer : undefined));
+  let confirms = true;
+  page.on('dialog', (dialog) => void (dialog.type() === 'confirm' && !confirms ? dialog.dismiss() : dialog.accept(dialog.type() === 'prompt' ? answer : undefined)));
   const url = server.resolvedUrls!.local[0];
   await page.goto(url);
   await page.waitForFunction(() => studio.state.match !== null);
   return {
     page, url, errors,
     answer: (text) => { answer = text; },
+    confirm: (yes) => { confirms = yes; },
     select: (ruleset, variant) => page.evaluate(async ([r, v]) => {
       await studio.select(r, v);
       return studio.state.match?.record.logHash;
