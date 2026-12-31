@@ -10,6 +10,7 @@ import {
   CORE_COMMIT, RandomSeat, UtilitySeat, bindSeats, compile, compileBehaviors, loadContent, loadScenario,
   type Behaviors, type ContentLibrary, type Registry, type Scenario, type Seat,
 } from '../core.ts';
+import type { Issue } from './protocol.ts';
 
 /** What core takes to play a variant (spec 4.2). Appearance is never part of it (S20). */
 export interface RunInput {
@@ -79,57 +80,93 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/**
+ * JSON with every map's keys in the order they stand in. Core reads many maps
+ * of the documents it compiles rules from in that order: a ruleset's globals,
+ * the params of a function, the fields an effect sets, the entries of
+ * content. So those documents are named by this text, and two that differ
+ * only in the order of a map are two documents (`tests/map-order.ts`).
+ */
+export const written = (value: unknown): string => JSON.stringify(value ?? null);
+
 /** The first 16 hex digits of SHA-256 over a text. */
 export async function digest(text: string): Promise<string> {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
   return [...bytes.slice(0, 8)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-const documents = new WeakMap<object, Promise<string>>();
-
-/** A document's hash, worked out once for as long as the document stands. */
-function documentHash(doc: unknown): Promise<string> {
-  if (!doc || typeof doc !== 'object') return digest(canonical(doc ?? null));
-  let held = documents.get(doc);
-  if (!held) documents.set(doc, held = digest(canonical(doc)));
-  return held;
+/** A hash of each document, worked out once for as long as the document stands. */
+function hashes(text: (doc: unknown) => string): (doc: unknown) => Promise<string> {
+  const held = new WeakMap<object, Promise<string>>();
+  return (doc) => {
+    if (!doc || typeof doc !== 'object') return digest(text(doc));
+    let hash = held.get(doc);
+    if (!hash) held.set(doc, hash = digest(text(doc)));
+    return hash;
+  };
 }
 
-const each = (docs: unknown[]) => Promise.all(docs.map(documentHash));
+/** For a document the rules are compiled from: its keys as written. */
+const orderedHash = hashes(written);
+/** For a scenario and a map document, where no order of keys changes a match: its keys sorted. */
+const sortedHash = hashes((doc) => canonical(doc ?? null));
+
+const each = (docs: unknown[]) => Promise.all(docs.map(orderedHash));
+
+const LISTS = ['modules', 'extensions', 'behaviors', 'content'] as const;
+const DOCUMENTS = ['kit', 'ruleset', 'scenario'] as const;
+const isMap = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Core refused the input: every reason, by path, with core's code for each. */
+export class InputErrors extends Error {
+  readonly issues: Issue[];
+  constructor(issues: Issue[]) {
+    super(issues.map((issue) => `${issue.path}: ${issue.message}`).join('\n'));
+    this.issues = issues;
+  }
+}
 
 /**
- * What names a content document: its hash, and beside it the ids of its
- * entries in the order written. Core loads shared entries in that order, and
- * the hash alone, taken with every key sorted, is blind to it. A document
- * with no map of entries is named by its hash, and core says what is wrong.
+ * Throws `InputErrors` for an input with a part missing: a document that is
+ * not there, a list that is no list, or maps or bindings that are no map.
+ * What is in each part is core's to refuse.
  */
-async function contentKey(doc: unknown): Promise<string | { hash: string; entries: string[] }> {
-  const hash = await documentHash(doc);
-  const entries = doc && typeof doc === 'object' ? (doc as { entries?: unknown }).entries : undefined;
-  return entries && typeof entries === 'object' && !Array.isArray(entries) ? { hash, entries: Object.keys(entries) } : hash;
+function whole(input: RunInput): void {
+  const given = (input ?? {}) as unknown as Record<string, unknown>;
+  const issues: Issue[] = [
+    ...DOCUMENTS.filter((part) => given[part] === undefined).map((part) => ({ path: part, message: `the input has no ${part}` })),
+    ...LISTS.filter((part) => !Array.isArray(given[part])).map((part) => ({ path: part, message: `the input's ${part} are not a list` })),
+    ...(['maps', 'bind'] as const).filter((part) => !isMap(given[part])).map((part) => ({ path: part, message: `the input's ${part} are not a map` })),
+  ];
+  if (issues.length > 0) throw new InputErrors(issues);
 }
 
 /** The hashes of the documents the rules are compiled from. */
 async function ruleHashes(input: RunInput) {
   const [kit, ruleset, modules, extensions, behaviors, content] = await Promise.all([
-    documentHash(input.kit), documentHash(input.ruleset), each(input.modules), each(input.extensions), each(input.behaviors), Promise.all(input.content.map(contentKey)),
+    orderedHash(input.kit), orderedHash(input.ruleset), each(input.modules), each(input.extensions), each(input.behaviors), each(input.content),
   ]);
   return { kit, ruleset, modules, extensions, behaviors, content };
 }
 
-/** A name for what `compileRules` reads of an input: two scenarios of one ruleset share it. */
-export const rulesHash = async (input: RunInput): Promise<string> => digest(canonical(await ruleHashes(input)));
+/** A name for what `compileRules` reads of an input: two scenarios of one ruleset share it. Rejects with `InputErrors` when a part is missing. */
+export async function rulesHash(input: RunInput): Promise<string> {
+  whole(input);
+  return digest(canonical(await ruleHashes(input)));
+}
 
 /**
  * The variant hash (S8): a name for everything that decides how a match
  * plays, the core commit included. It names a batch, and a record carries it.
- * It is taken over the hashes of the documents, and the bindings.
+ * It is taken over the hashes of the documents, and the bindings. Rejects
+ * with `InputErrors` when a part is missing.
  */
 export async function variantHash(input: RunInput, core: string = CORE_COMMIT): Promise<string> {
+  whole(input);
   const [rules, scenario, maps] = await Promise.all([
     ruleHashes(input),
-    documentHash(input.scenario),
-    Promise.all(Object.entries(input.maps).map(async ([id, doc]) => [id, await documentHash(doc)] as const)),
+    sortedHash(input.scenario),
+    Promise.all(Object.entries(input.maps).map(async ([id, doc]) => [id, await sortedHash(doc)] as const)),
   ]);
   return digest(canonical({ core, input: { ...rules, scenario, maps: Object.fromEntries(maps), bind: input.bind } }));
 }
@@ -145,10 +182,12 @@ export interface Run {
 
 /**
  * The run every client shares. Both names are worked out here, from the
- * input alone. The input is kept as given, so the host leaves it unchanged
+ * input alone, and it rejects with `InputErrors` for an input with a part
+ * missing. The input is kept as given, so the host leaves it unchanged
  * while the run stands, and makes a new run of an edited one.
  */
 export async function makeRun(input: RunInput): Promise<Run> {
+  whole(input);
   const [hash, rules] = await Promise.all([variantHash(input), rulesHash(input)]);
   return Object.freeze({ input, rules, hash });
 }

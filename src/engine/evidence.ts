@@ -22,14 +22,26 @@ export interface MatchEvidence {
 /** The evidence is not of this run, or is not a decision of it. The message says which, and what to do. */
 export class Incompatible extends Error {}
 
-/** The hash of each log checked, for as long as the log stands. A checked log is frozen, so it stays the one hashed. */
+/** Freezes a value of a log and everything under it: the list, each entry, and each value an entry holds. */
+function freezeThrough(value: unknown): void {
+  if (value === null || typeof value !== 'object') return;
+  Object.freeze(value);
+  for (const item of Object.values(value)) freezeThrough(item);
+}
+
+/**
+ * The hash of each log checked, for as long as the log stands. A checked log
+ * is frozen through, entries and all, so it stays the one hashed: a hash kept
+ * for a log whose entries could still change would vouch for a log nobody
+ * hashed.
+ */
 const hashed = new WeakMap<readonly GameEvent[], string>();
 
 function logHashOf(log: GameEvent[]): string {
   let hash = hashed.get(log);
   if (hash === undefined) {
+    freezeThrough(log);
     hashed.set(log, hash = hashLog(log));
-    Object.freeze(log);
   }
   return hash;
 }

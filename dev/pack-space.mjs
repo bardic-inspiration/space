@@ -25,6 +25,9 @@ const WORKERS = { 'session.worker': 'src/engine/session.worker.ts', 'batch.worke
 const studio = JSON.parse(readFileSync(`${root}package.json`, 'utf8'));
 const pin = studio.dependencies['@bardic-inspiration/core'];
 const coreCommit = pin.slice(pin.lastIndexOf('/') + 1);
+// The format core reads, from core's own source: the manifest carries it without importing core.
+const coreFormat = Number(/^export const FORMAT_VERSION = (\d+);$/m.exec(readFileSync(`${CORE}/src/format.ts`, 'utf8'))?.[1]);
+if (!Number.isInteger(coreFormat)) throw new Error('core\'s format version was not found in its src/format.ts');
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 // A build with changes that no commit holds says so in its own name.
 const spaceCommit = git('rev-parse', 'HEAD') + (git('status', '--porcelain') ? '-dirty' : '');
@@ -77,7 +80,7 @@ await build({
   logLevel: 'warn',
   plugins: [workers],
   resolve: { alias: { core: CORE } },
-  define: { __CORE_COMMIT__: JSON.stringify(coreCommit), __SPACE_VERSION__: JSON.stringify(studio.version), __SPACE_COMMIT__: JSON.stringify(spaceCommit) },
+  define: { __CORE_COMMIT__: JSON.stringify(coreCommit), __CORE_FORMAT__: JSON.stringify(coreFormat), __SPACE_VERSION__: JSON.stringify(studio.version), __SPACE_COMMIT__: JSON.stringify(spaceCommit) },
   build: {
     outDir: `${pkg}/dist`,
     target: 'es2022',
@@ -91,6 +94,9 @@ await build({
     },
   },
 });
+
+// A page reads the manifest before it loads the engine, so the manifest brings nothing with it.
+if (/^\s*(import|export)\b[^\n]*\bfrom\b|\bimport\s*\(/m.test(readFileSync(`${pkg}/dist/manifest.js`, 'utf8'))) throw new Error('dist/manifest.js imports another file');
 
 // The declarations. `tsc` writes none for a file under `node_modules`, so core's source is laid beside
 // the Studio's first, and what the declarations import is then written as the files a consumer has.
@@ -176,6 +182,6 @@ writeFileSync(`${pkg}/README.md`, [
 ].join('\n'));
 
 const [packed] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', out], { cwd: pkg, encoding: 'utf8' }));
-const release = { name: NAME, version: studio.version, spaceCommit, coreCommit, tarball: packed.filename, integrity: packed.integrity, shasum: packed.shasum, files: packed.entryCount, bytes: packed.size, entries: Object.keys(ENTRIES), reserved: RESERVED, sources: [...sources].sort(), bundled: notices };
+const release = { name: NAME, version: studio.version, spaceCommit, coreCommit, coreFormat, tarball: packed.filename, integrity: packed.integrity, shasum: packed.shasum, files: packed.entryCount, bytes: packed.size, entries: Object.keys(ENTRIES), reserved: RESERVED, sources: [...sources].sort(), bundled: notices };
 writeFileSync(`${out}/release.json`, `${JSON.stringify(release, null, 2)}\n`);
 console.log(JSON.stringify(release, null, 2));

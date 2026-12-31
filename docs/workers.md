@@ -48,28 +48,32 @@ The first that differs is the answer, in words that say what to do. The page's c
 
 `decision`, `explain`, `calls` and `branch` reject with `Incompatible` for evidence that is not of the run, and for an index that is no decision. `replay` puts a log through core, which is how a log from elsewhere is accepted.
 
-A log is hashed once, and frozen when it is, so the log checked is the log read after. The same choice made again, with the amounts the log recorded, gives the parent's log. Another legal choice keeps the entries before the decision and gives a match with a record and a hash of its own. A host that keeps a fork keeps its parent and its steps, and never files a rerun as the match it reran.
+A log is hashed once, and frozen through when it is: the list, each entry and every value an entry holds. So the log checked is the log read after, and an attempt to change it in place throws a `TypeError` where it is made. A host that wants another log makes a copy, which is checked as a log of its own.
+
+The same choice made again, with the amounts the log recorded, gives the parent's log. Another legal choice keeps the entries before the decision and gives a match with a record and a hash of its own. A host that keeps a fork keeps its parent and its steps, and never files a rerun as the match it reran.
 
 ## Stopping
 
 A host can leave a page or change its draft while core is running. Each request belongs to one client and one worker. A worker that is stopped is not used again: its handlers are taken off, what it held is forgotten, and the next request makes another. A reply, an error or a request for an input that comes late from it answers nothing.
 
 - **A play.** `cancelPlay()` stops the play in hand, and a newer `play` does the same. The stopped promise rejects with `Cancelled`. The session worker is sent one request at a time. A play it is in the middle of ends with the worker, because nothing else interrupts a match. A play that waits is taken out of the line and the worker goes on. Other requests are kept and go to the next worker, so a play after a cancel succeeds.
-- **A batch.** `BatchPool.run(run, seeds, metrics, onRecord?)` gives each worker one seed at a time. `new BatchPool(1)` runs on one worker. Seeds are distinct strings: one asked twice is refused before anything is sent, and an empty list finishes at once. A pool that is running refuses another batch. A batch of other rules than the last one's starts on new workers ([Compiled once](inspecting.md#compiled-once)). `onRecord` counts each seed once. `cancel()` stops giving out seeds and ends the workers that are playing one. `done` then resolves once with `{ cancelled: true, records }`: the records that had come in, in the order their seeds were asked. The next batch can start as soon as it has.
+- **A batch.** `BatchPool.run(run, seeds, metrics, onRecord?)` gives each worker one seed at a time. `new BatchPool(1)` runs on one worker. Seeds are distinct strings, and are compared and sent as strings: one asked twice is refused before anything is sent, `1` beside `'1'` included, and an empty list finishes at once. A pool that is running refuses another batch. A batch of other rules than the last one's starts on new workers ([Compiled once](inspecting.md#compiled-once)). `onRecord` counts each seed once. When `onRecord` throws, the batch ends: its workers are stopped and `done` rejects, once, with what was thrown. `cancel()` stops giving out seeds and ends the workers that are playing one. `done` then resolves once with `{ cancelled: true, records }`: the records that had come in, in the order their seeds were asked. The next batch can start as soon as it has.
 - **A failure.** A worker that fails rejects what it was doing, once, with the failure's message. It is replaced, and its replacement is sent its inputs again.
 - **Disposal.** `dispose()` can be called twice. It ends the workers and settles what was asked as cancelled. A disposed client takes no more work, and another instance shares nothing with it.
 
-The clients take a function that makes a worker, which is how they replace one, and how a test answers by hand.
+The clients take a function that makes a worker, which is how they replace one, and how a test answers by hand. What it makes is an `EngineWorker`: `onmessage`, `onerror`, `postMessage` and `terminate`, which a browser's `Worker` has. The engine declares the type itself, so its declarations typecheck in a host with no DOM library.
 
 ## Results and failures
 
 A batch measures in the worker. A `BatchRecord` is core's record with the variant, the metrics and the per-cell counts beside it. Core's part is the same, byte for byte, as a session gives for that seed.
 
-Four things can go wrong, and each looks like itself:
+Six things can go wrong, and each looks like itself:
 
 | What | How it arrives |
 |---|---|
 | Core refuses the input | The promise rejects with `InputErrors`. Its `issues` are core's, each with its `code`, `path` and `message`. A host maps the paths to its own fields. |
+| The input has a part missing | `makeRun` rejects with `InputErrors` before core is asked. Each issue has the part as its `path`, a `message`, and no `code`. |
+| The host's `onRecord` throws | The batch's `done` rejects with what was thrown. |
 | A seed's match throws | The batch goes on. That seed's record has `error`, and no outcome. |
 | A metric can't be worked out | The record has its outcome, a null for that metric, and the reason under `errors`. |
 | The work is stopped | A play rejects with `Cancelled`. A batch resolves with `cancelled: true`. |
