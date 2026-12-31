@@ -16,8 +16,6 @@ export interface Face {
   rank?: string;
   suit?: string;
   text?: string;
-  /** What the list holds for the card: `{card}` in the name of its image. */
-  card?: Value;
 }
 
 export interface BoundCards extends Common {
@@ -33,6 +31,8 @@ export interface BoundCards extends Common {
 
 export interface CardsItem extends ItemBase {
   faces: Face[];
+  /** What the list holds for each face: `{card}` in the name of its image. */
+  held?: Value[];
   /** How many cards a face-down pile holds, when that is all that is shown of it. */
   count?: number;
   back: boolean;
@@ -70,10 +70,6 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundCards 
 }
 
 function faceOf(bound: BoundCards, frame: Frame, id: string | undefined, card: Value): Face {
-  return { ...shownOf(bound, frame, id, card), card };
-}
-
-function shownOf(bound: BoundCards, frame: Frame, id: string | undefined, card: Value): Face {
   if (!bound.text && !bound.rank && !bound.suit) return { text: String(card) };
   const part = (read: Reader | undefined, show: (value: Value) => string) => {
     if (!read) return undefined;
@@ -103,7 +99,7 @@ const layout = (bound: BoundCards, frame: Frame): CardsItem[] => subjects(bound,
   return [{
     key: `${bound.name}:${id ?? ''}`, instrument: bound.name, entity: id, point: pointOf(bound, frame, id),
     label: `${of}${count === undefined ? '' : `: ${count} cards`}${leak ? ' (private, not hidden)' : ''}`, dim: isDim(bound, frame, id),
-    faces: cards.map((card) => faceOf(bound, frame, id, card)), count, back: bound.back, hidden: bound.hidden, ...(leak ? { leaked: true as const } : {}),
+    faces: cards.map((card) => faceOf(bound, frame, id, card)), ...(bound.cards ? { held: cards } : {}), count, back: bound.back, hidden: bound.hidden, ...(leak ? { leaked: true as const } : {}),
   }];
 });
 
@@ -172,10 +168,10 @@ function paintMark(context: CanvasRenderingContext2D, w: number, h: number, leak
 const faceName = (face: Face) => face.text ?? `${face.rank ?? ''}${(face.suit ?? '').slice(0, 1).toUpperCase()}`;
 
 /** The image a card is drawn with, when the look gives one: its back when it is face down, and never the face then. */
-function imageOf(item: CardsItem, shown: Face | null): ArtImage | undefined {
+function imageOf(item: CardsItem, shown: Face | null, index: number): ArtImage | undefined {
   if (!shown) return item.art?.back;
   const faces = item.art?.faces;
-  return faces && { asset: faceAsset(faces.asset, faceName(shown), shown.card), key: faces.key };
+  return faces && { asset: faceAsset(faces.asset, faceName(shown), item.held?.[index]), key: faces.key };
 }
 
 function mount(bound: BoundCards, kit: BoardKit): Drawn<CardsItem> {
@@ -198,8 +194,8 @@ function mount(bound: BoundCards, kit: BoardKit): Drawn<CardsItem> {
         entry.group.position.set(item.point.x, (item.point.h ?? 0) + 0.03, item.point.y);
         const faces = drawnOf(item);
         // An image is drawn once it is read: until then, and if it never is, the card is as it is without.
-        const images = faces.map((face) => {
-          const image = imageOf(item, item.back ? null : face);
+        const images = faces.map((face, index) => {
+          const image = imageOf(item, item.back ? null : face, index);
           return image ? kit.image(image) : null;
         });
         const look = JSON.stringify([item.faces, item.dim, item.back, item.count, item.unknown, item.leaked, item.art, images.map((image) => image !== null)]);
