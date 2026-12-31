@@ -258,6 +258,7 @@ function Issues() {
       {issues.slice(0, 40).map((issue, index) => (
         <button key={index} className="issue bad" onClick={() => window.dispatchEvent(new CustomEvent('studio:goto', { detail: issue }))} title="Open in the editor">
           <code>{issue.file}{issue.line ? `:${issue.line}` : ''}</code> {issue.path && <i>{issue.path}</i>} {issue.message}
+          {issue.candidates && <span className="hint" data-testid="issue-candidates"> Written in one of: {issue.candidates.map((spot) => `${spot.file}${spot.line ? `:${spot.line}` : ''}`).join(', ')}</span>}
         </button>
       ))}
       {notes.map((note) => (
