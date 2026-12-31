@@ -8,7 +8,7 @@
 
 import {
   CORE_COMMIT, RandomSeat, UtilitySeat, bindSeats, compile, compileBehaviors, loadContent, loadScenario,
-  type Behaviors, type ContentLibrary, type Registry, type Scenario, type Seat,
+  type Behaviors, type ContentLibrary, type ExportDoc, type Registry, type Scenario, type Seat,
 } from '../core.ts';
 import type { Issue } from './protocol.ts';
 
@@ -29,6 +29,12 @@ export interface RunInput {
   maps: Record<string, unknown>;
   /** Seat to behavior name, or `random`. */
   bind: Record<string, string>;
+  /**
+   * What fills each of the scenario's slots, by slot name: the whole of what
+   * core's `exportEntities` gave, its build steps included. Core replays
+   * those steps and refuses an export they do not give.
+   */
+  entrants?: Record<string, ExportDoc>;
 }
 
 export interface Compiled {
@@ -56,7 +62,7 @@ export function compileRules(input: RunInput): Rules {
 
 /** The second step: the scenario on its map, and who drives each seat. Throws core's `CompileError`. */
 export function loadInput({ registry, behaviors, content }: Rules, input: RunInput): Compiled {
-  const scenario = loadScenario(registry, input.scenario, { maps: input.maps, content });
+  const scenario = loadScenario(registry, input.scenario, { maps: input.maps, content, entrants: input.entrants });
   const seats = (over: Record<string, string> = {}) => {
     const bind = { ...input.bind, ...over };
     return bindSeats(scenario, behaviors, Object.fromEntries(
@@ -108,7 +114,7 @@ function hashes(text: (doc: unknown) => string): (doc: unknown) => Promise<strin
 
 /** For a document the rules are compiled from: its keys as written. */
 const orderedHash = hashes(written);
-/** For a scenario and a map document, where no order of keys changes a match: its keys sorted. */
+/** For a scenario, a map document and an export, where no order of keys changes a match: its keys sorted. */
 const sortedHash = hashes((doc) => canonical(doc ?? null));
 
 const each = (docs: unknown[]) => Promise.all(docs.map(orderedHash));
@@ -137,6 +143,7 @@ function whole(input: RunInput): void {
     ...DOCUMENTS.filter((part) => given[part] === undefined).map((part) => ({ path: part, message: `the input has no ${part}` })),
     ...LISTS.filter((part) => !Array.isArray(given[part])).map((part) => ({ path: part, message: `the input's ${part} are not a list` })),
     ...(['maps', 'bind'] as const).filter((part) => !isMap(given[part])).map((part) => ({ path: part, message: `the input's ${part} are not a map` })),
+    ...(given.entrants === undefined || isMap(given.entrants) ? [] : [{ path: 'entrants', message: "the input's entrants are not a map" }]),
   ];
   if (issues.length > 0) throw new InputErrors(issues);
 }
@@ -156,19 +163,32 @@ export async function rulesHash(input: RunInput): Promise<string> {
 }
 
 /**
+ * The hash of each export, by the slot it is given for, under every name
+ * given: core refuses a name the scenario has no slot for, and an input it
+ * refuses is not the variant without that name. Undefined when none is given,
+ * so an input with no entrants and one with an empty set are one variant.
+ */
+async function entrantHashes(input: RunInput): Promise<Record<string, string> | undefined> {
+  const given = Object.entries(input.entrants ?? {});
+  if (given.length === 0) return undefined;
+  return Object.fromEntries(await Promise.all(given.map(async ([slot, doc]) => [slot, await sortedHash(doc)] as const)));
+}
+
+/**
  * The variant hash (S8): a name for everything that decides how a match
  * plays, the core commit included. It names a batch, and a record carries it.
- * It is taken over the hashes of the documents, and the bindings. Rejects
- * with `InputErrors` when a part is missing.
+ * It is taken over the hashes of the documents, the bindings, and the
+ * entrants by slot. Rejects with `InputErrors` when a part is missing.
  */
 export async function variantHash(input: RunInput, core: string = CORE_COMMIT): Promise<string> {
   whole(input);
-  const [rules, scenario, maps] = await Promise.all([
+  const [rules, scenario, maps, entrants] = await Promise.all([
     ruleHashes(input),
     sortedHash(input.scenario),
     Promise.all(Object.entries(input.maps).map(async ([id, doc]) => [id, await sortedHash(doc)] as const)),
+    entrantHashes(input),
   ]);
-  return digest(canonical({ core, input: { ...rules, scenario, maps: Object.fromEntries(maps), bind: input.bind } }));
+  return digest(canonical({ core, input: { ...rules, scenario, maps: Object.fromEntries(maps), bind: input.bind, entrants } }));
 }
 
 /** What the clients are asked to play: an input, the name of its rules and the name of the whole. */

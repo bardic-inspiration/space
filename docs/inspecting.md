@@ -136,7 +136,7 @@ Compiling takes two steps. The first compiles the rules: the kit, ruleset, modul
 | The session worker | The last two rulesets | The last four loaded against them |
 | Each batch worker | One ruleset | The last four loaded against it |
 
-So editing a scenario, a map or a binding, or switching between scenarios that share their rules, compiles no rules in any of them.
+So editing a scenario, a map, a binding or an entrant, or switching between scenarios that share their rules, compiles no rules in any of them.
 
 A batch worker that is given a job of other rules releases the rules it held, with every variant loaded against them, and asks for the input of a variant it released.
 
@@ -147,7 +147,7 @@ The pool goes further: a batch of other rules than the last one's ends the worke
 | Name | What it names |
 |---|---|
 | `run.rules` | The kit, the ruleset and, each in order, the modules, extensions, behavior sets and content documents. |
-| `run.hash`, the variant hash | The same, and the core commit, the scenario with its limits, the maps by id, and the seat bindings. |
+| `run.hash`, the variant hash | The same, and the core commit, the scenario with its limits, the maps by id, the seat bindings, and each entrant by the slot it is given for. |
 | `record.logHash` | Core's hash of the entries one match wrote. |
 | A batch's metrics hash | The definitions its records were measured with. |
 
@@ -158,16 +158,19 @@ A document is hashed once for as long as it stands. The order of a list always e
 | The kit, the ruleset, and each module, extension, behavior set and content document | In the order written | Core reads many of their maps in order: a ruleset's globals, the params of a function, an intent or a helper, the fields an effect sets, the entries of content. The same data in another order can play another match, or be refused. |
 | The scenario and each map document | Sorted | No map of theirs, turned round, changes a match of any scenario core recorded. |
 | The maps by id, and the seat bindings | Sorted | The same. |
+| Each entrant's export, and the entrants by slot | Sorted | Core fills slots in the order of their names, whatever order they are given in. |
 
-So a copy of an input has the names of the original, and two rule documents that differ only in the order of a map have different names, compile apart and share no registry. Reordering the keys of a scenario, of a map document, among the maps or among the bindings changes neither name.
+So a copy of an input has the names of the original, and two rule documents that differ only in the order of a map have different names, compile apart and share no registry. Reordering the keys of a scenario, of a map document, of an export, among the maps, among the bindings or among the entrants changes neither name.
+
+An entrant enters the variant hash and not `run.rules`, because only loading the scenario reads it. Every slot name the host gives is paired with the hash of its whole export: the lists of an export keep their order, its build steps and its entities among them. A name the scenario has no slot for is hashed with the rest, so an input core refuses never has the name of one it took. An input with no entrants and one with an empty set have the same name, which is the one the input had before it could be given any.
 
 Which maps core reads in order is found by trying each: `tests/map-order.test.ts` turns every map of every document round, one at a time, for each of the 18 scenarios core recorded, and fails when core plays seed 1 otherwise, or refuses the input, under a name that stayed the same. It plays each match to its first decisions, and `npm run parity` to its end.
 
-`makeRun`, `rulesHash` and `variantHash` reject with `InputErrors` for an input with a part missing: a kit, ruleset or scenario that is not there, a list that is no list, or maps or bindings that are no map. What is in each part is core's to refuse, and a content document that is not sound still makes a run and reaches core.
+`makeRun`, `rulesHash` and `variantHash` reject with `InputErrors` for an input with a part missing: a kit, ruleset or scenario that is not there, a list that is no list, or maps, bindings or entrants that are no map. What is in each part is core's to refuse, and a content document that is not sound still makes a run and reaches core.
 
-Editing a scenario, a map or a binding gives a new variant hash and the same rules. Editing anything the rules are compiled from gives both anew. A seed, a look, a view, a metric and a clock enter neither (INV-1).
+Editing a scenario, a map or a binding gives a new variant hash and the same rules. So does giving a slot another export, giving an export to another slot, or changing anything in an export: a field, a link or an entry of a build step's log. What a thread kept under the old hash is not read for the new one: the loaded variant, the snapshots of a match, and the decision last explained. Editing anything the rules are compiled from gives both anew. A seed, a look, a view, a metric and a clock enter neither (INV-1).
 
-A batch kept under a hash its variant no longer has stays readable and is marked stale, and a match offered to a run it was not played under is refused with the reason. The hash each was written with is left as it was.
+A batch kept under a hash its variant no longer has stays readable and is marked stale, and a match offered to a run it was not played under is refused with the reason. Core replays a log without the exports its match was loaded with, since what filled a slot is among the log's own starting writes. So the variant beside a match, and not its replay, is what says which entrants it was played with. The hash each was written with is left as it was.
 
 A worker is sent an input once per variant hash. A worker that has dropped it asks again and is sent it. [Workers](workers.md) has what a host asks of them.
 

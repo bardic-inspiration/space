@@ -8,6 +8,8 @@ A host is given promises and plain data. The messages between a client and its w
 
 The host puts its documents in the order core loads them and passes the kit, ruleset, modules, extensions, behaviors, content, scenario, maps and bindings as a [`RunInput`](../src/engine/input.ts). `makeRun(input)` gives the `Run` every client takes. The seed travels beside it.
 
+A scenario may leave a slot for a character built elsewhere. The host fills it with `entrants`, the one part of a `RunInput` that may be left out: for each slot name, the whole of what core's `exportEntities` gave, as an `ExportDoc` with its export metadata, entities, links and build steps. The host passes the document as it has it, and the engine rebuilds nothing from a sheet. The page, the session worker and every batch worker give core the same entrants with the same maps and content, when a run is first loaded and when one a thread had dropped is loaded again. Core replays the build steps and fills the slots before the seats are bound, so [what core refuses](#results-and-failures) of an entrant is refused in each thread, before anything is played.
+
 `SessionClient.prepare(run)` compiles the rules, loads the scenario and checks the seat bindings in the worker, and plays nothing. It resolves with `{ initial, setupCount }`: the state the scenario's setup writes fold to, and how many they are. Only data that can be copied crosses to the worker. A registry, a seat driver and a live match stay in the thread that made them.
 
 `play(run, seed)` resolves with a finished match, and so does `branch`:
@@ -71,7 +73,7 @@ Six things can go wrong, and each looks like itself:
 
 | What | How it arrives |
 |---|---|
-| Core refuses the input | The promise rejects with `InputErrors`. Its `issues` are core's, each with its `code`, `path` and `message`. A host maps the paths to its own fields. |
+| Core refuses the input | The promise rejects with `InputErrors`. Its `issues` are core's, each with its `code`, `path` and `message`. A host maps the paths to its own fields. An entrant's are under `scenario.slots.<name>`: a slot with no entrant and an entrant with no slot at the slot itself, rules the export was not made under at `.export.ruleset` or `.export.extensions`, a field or a link that its build steps do not give at `.entities.<n>.fields.<field>` or `.links.<n>`, and a step that does not replay at `.build.steps.<n>`. |
 | The input has a part missing | `makeRun` rejects with `InputErrors` before core is asked. Each issue has the part as its `path`, a `message`, and no `code`. |
 | The host's `onRecord` throws | The batch's `done` rejects with what was thrown. |
 | A seed's match throws | The batch goes on. That seed's record has `error`, and no outcome. |
