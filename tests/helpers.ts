@@ -34,6 +34,20 @@ export function exampleFiles(): Record<string, string> {
   return files;
 }
 
+/** The images the bundled looks name, by their path in the project. */
+export function exampleArt(): Record<string, Blob> {
+  const found: Record<string, Blob> = {};
+  const walkArt = (dir: string) => {
+    for (const name of readdirSync(`${EXAMPLES_ROOT}${dir}`).sort()) {
+      const path = `${dir}/${name}`;
+      if (statSync(`${EXAMPLES_ROOT}${path}`).isDirectory()) walkArt(path);
+      else if (/\.(png|jpe?g|webp)$/.test(name)) found[path] = new Blob([readFileSync(`${EXAMPLES_ROOT}${path}`)]);
+    }
+  };
+  walkArt('studio');
+  return found;
+}
+
 export const coreProject = () => new MemoryFiles(coreFiles());
 export const exampleProject = () => new MemoryFiles(exampleFiles());
 

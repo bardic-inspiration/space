@@ -384,13 +384,19 @@ export class Studio {
     return project!.studioDoc<MetricsDoc>('metrics', metricsPath(ruleset));
   }
 
+  /** Reads a file a look names, from the look's own folder. */
+  private assetsOf(look: string): (asset: string) => Promise<Blob | undefined> {
+    const project = this.state.project!;
+    return (asset) => project.asset(`${look.slice(0, look.lastIndexOf('/') + 1)}${asset}`);
+  }
+
   /** Binds the presentation file in use to the last good compile. Its refusals join the issues; nothing of it reaches a run. */
   private rebind(): void {
     const { project, compiled, look } = this.state;
     if (!project || !compiled) return;
     const path = this.presentationPath();
     const file = look === 'none' ? { issues: [] as FileIssue[] } : project.studioDoc<PresentationDoc>('presentation', path);
-    const presentation = bindPresentation(file.doc, compiled, file.doc ? look : 'default');
+    const presentation = bindPresentation(file.doc, compiled, file.doc ? look : 'default', this.assetsOf(path));
     // What the start already shows of a board key that isn't listed; a later state says so when it gets there.
     if (presentation.boards) presentation.layout(this.startState(compiled));
     presentation.onIssue = (issue) => queueMicrotask(() => {
@@ -843,7 +849,7 @@ export class Studio {
         const compiled = this.cache.get({ hash, rules, input: resolved.input });
         const file = look === 'none' ? undefined : project.studioDoc<PresentationDoc>('presentation', this.presentationPath()).doc;
         if (this.compiledByHash.size > 6) this.compiledByHash.clear();
-        this.compiledByHash.set(key, { compiled, presentation: bindPresentation(file, compiled, look), start: this.startState(compiled) });
+        this.compiledByHash.set(key, { compiled, presentation: bindPresentation(file, compiled, look, this.assetsOf(this.presentationPath())), start: this.startState(compiled) });
       } catch {
         return null;
       }

@@ -1,0 +1,101 @@
+# The `default` table with a painted deck: a picture for each of the 52 faces
+# and one for the back, drawn by `dev/art/make.mjs`.
+format: 1
+presentation: { ruleset: gin-rummy, title: Illustrated }
+
+instruments:
+  table:
+    form: table
+    places:
+      stock: { label: Stock }
+      pile: { label: Pile }
+      chair0: { label: "" }
+      chair1: { label: "" }
+      meld0: { at: [2.3, 2.5], label: "" }
+      meld1: { at: [6, 2.5], label: "" }
+      meld2: { at: [9.7, 2.5], label: "" }
+  hand:
+    form: cards
+    of: player
+    cards: "self.hand"
+    at: { place: "chair{chair}" }
+    face: { rank: "card / 4 + 2", suit: "card % 4" }
+  score:
+    form: cards
+    of: player
+    cards: "['score ' + string(self.score), 'boxes ' + string(self.boxes)]"
+    at: { place: "chair{chair}", offset: [5.1, 0] }
+  turn:
+    form: cards
+    of: player
+    cards: "[string(self.seat)] + (self.chair == game.turn && game.phase != 'done' && game.phase != 'deal' ? ['turn'] : [])"
+    at: { place: "chair{chair}", offset: [-4.6, 0] }
+  stock:
+    form: cards
+    count: "game.stockCount"
+    back: true
+    at: { place: stock }
+  pile:
+    form: cards
+    cards: "[game.top].filter(c, c >= 0)"
+    at: { place: pile }
+    face: { rank: "card / 4 + 2", suit: "card % 4" }
+  # Eleven cards hold no more than three melds.
+  meld-1:
+    form: cards
+    cards: "all.meld.size() > 0 ? all.meld[0].cards : []"
+    at: { place: meld0 }
+    face: { rank: "card / 4 + 2", suit: "card % 4" }
+  meld-2:
+    form: cards
+    cards: "all.meld.size() > 1 ? all.meld[1].cards : []"
+    at: { place: meld1 }
+    face: { rank: "card / 4 + 2", suit: "card % 4" }
+  meld-3:
+    form: cards
+    cards: "all.meld.size() > 2 ? all.meld[2].cards : []"
+    at: { place: meld2 }
+    face: { rank: "card / 4 + 2", suit: "card % 4" }
+
+outcome: winner
+
+sections:
+  - { on: { global: hand }, title: "Hand {value}" }
+
+sentences:
+  # A report whose field a sentence takes a face of holds cards: the inspector draws it so too.
+  observe:
+    hand: "{agent.seat} is told their hand: {fields.cards.face}, deadwood {fields.deadwood}, left {fields.left | 'none'}"
+    theirs: "{agent.seat} is told the other holds {fields.card.face}"
+    layout: "{agent.seat} is told a way to lay the hand down: {fields.cards.face}, in melds of {fields.sizes}"
+  intent:
+    pass: "{seat} passes"
+    draw: "{seat} draws from the stock"
+    take: "{seat} takes the top of the pile"
+    discard: "{seat} discards {params.card.face}"
+    knock: "{seat} knocks, discarding {params.card.face}"
+    bigGin: "{seat} declares big gin"
+    arrange: "{seat} chooses how to lay the hand down"
+    layOff: "{seat} lays off {params.card.face} on {params.on.cards.face}"
+    stand: "{seat} has nothing more to lay off"
+  signal:
+    hand.scored: "{args.finish}: {args.points} points"
+  set:
+    player.hand: "{id.seat} holds {value}"
+    player.score: "{id.seat} score {was} → {value}"
+  create:
+    meld: "{id.cards.face} is laid down"
+  global:
+    hand: "hand {value}"
+    top: "top of the pile: {value.face}"
+    barred: "barred from discard: {value.face | 'no card'}"
+
+art:
+  scenarios: [to-100]
+  instruments:
+    hand: { faces: "art/cards/{face}.png", back: art/cards/back.webp }
+    stock: { back: art/cards/back.webp }
+    pile: { faces: "art/cards/{face}.png", back: art/cards/back.webp }
+    meld-1: { faces: "art/cards/{face}.png", back: art/cards/back.webp }
+    meld-2: { faces: "art/cards/{face}.png", back: art/cards/back.webp }
+    meld-3: { faces: "art/cards/{face}.png", back: art/cards/back.webp }

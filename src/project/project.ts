@@ -125,6 +125,11 @@ export class Project {
     return this.texts.has(path);
   }
 
+  /** A file that isn't text, read from the folder now: an image of a look's art. */
+  asset(path: string): Promise<Blob | undefined> {
+    return this.files.asset(path);
+  }
+
   /** Every held path under a folder. */
   under(folder: string): string[] {
     const prefix = folder.endsWith('/') ? folder : `${folder}/`;

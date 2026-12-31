@@ -20,6 +20,12 @@ Opening an unmodified example, or switching between its scenarios, reads no YAML
 
 The text is still what the Files tab shows, what an edit starts from and what an error's line is found in. A value stands for the one text it was parsed from: a shadow, an edit, an undo and a file from a folder each parse their own text. A project opened from a folder parses as it opens, and says "Loading the rules…" first. The examples say it only while their rules compile.
 
+## Art
+
+The images a look names under [`art`](studio.md#art) are files beside it, under `studio/presentation/<ruleset>/`. Opening a project reads none of them. Each is read when a board first draws it, from a folder and from the bundled examples alike, and every read is counted, as YAML reads are.
+
+In the built site the examples' images are files of the site, fetched from where the page came from. The site's content security policy allows that as it stands.
+
 ## What a ruleset's folder holds
 
 `ruleset.yaml`, and beside it `modules/`, `extensions/`, `behaviors/`, `content/`, `maps/` and `scenarios/`. A variant under `studio/variants/<ruleset>/<id>/` may shadow any of them with a file at the same path under its `files/`. The Files tab lists them all.
