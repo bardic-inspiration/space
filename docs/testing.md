@@ -16,6 +16,25 @@ Shared helpers are in `tests/helpers.ts`. Fixtures are the bundled examples unde
 
 The v1 tests are grouped by milestone (`m0`–`m3`). New tests mirror the source structure.
 
+## What CI runs
+
+A PR runs the tests that its changes can reach:
+
+| Job | Runs | When |
+|---|---|---|
+| `types` | `tsc --noEmit` | On every PR that isn't docs-only. |
+| `unit` | The unit tests that import a changed file, directly or through other files (`vitest --changed`). | The same. |
+| `browser` | Every browser test: each drives the whole site, so any change to the site can reach any of them. | When the PR touches the `site` group in [`.agents/kit.json`](../.agents/kit.json). |
+| `gate` | Nothing: it is red unless the jobs above passed or weren't needed. | The same as `types`. |
+
+A docs-only PR runs none of them. The docs a test reads don't count as docs, and `kit.json` lists them under `docs.except`. A push to `main` runs every test, and so does `npm run validate`.
+
+A change to core's pin, the packages, the examples or the Vite, TypeScript or CI settings runs every unit test: `forceRerunTriggers` in `vite.config.ts` lists them. A test that reads any other file by path must import it too, or a change to that file wouldn't run it. `tests/selection.test.ts` checks this for paths written as `new URL('../…')`.
+
+`npx vitest list --project unit --filesOnly --changed origin/main` prints the unit test files a branch would run.
+
+`unit` and `browser` are split over machines by `--shard`, a file at a time, so the longest file sets the least time a full run takes.
+
 ## Rules
 
 - **The failing test comes first,** for features as well as fixes. An issue's acceptance criteria are the tests to write; one that can't become a test isn't specific enough yet.

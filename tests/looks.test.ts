@@ -16,6 +16,8 @@ import type { PresentationDoc, SentenceGroup } from '../src/present/types.ts';
 import { Project } from '../src/project/project.ts';
 import type { Compiled } from '../src/engine/input.ts';
 import { compiledOf, EXAMPLES_ROOT, exampleProject, recordedMatches } from './helpers.ts';
+// Read by path below, because Vitest empties an imported stylesheet; imported so that a change to it runs this file.
+import '../src/ui/styles.css';
 
 const project = await Project.open(exampleProject());
 const read = <T>(path: string): T => parse(readFileSync(`${EXAMPLES_ROOT}studio/${path}`, 'utf8')) as T;

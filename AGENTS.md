@@ -9,7 +9,7 @@ How to work in this repo, for any agent or person. Sessions start with no memory
 | Task | Command |
 |---|---|
 | Install | `npm install`, then `npx playwright install chromium` once |
-| **Check:** everything CI runs, green before every push | `npm run validate` |
+| **Check:** every test CI can run, green before every push | `npm run validate` |
 | Run one test | `npx vitest run --project unit tests/m1.test.ts` (browser tests: `--project browser`, after `npm run build`) |
 | Replay all 720 of core's recorded matches | `npm run parity` |
 | Run the project | `npm run dev` |
