@@ -10,7 +10,7 @@ What Spatial Test Studio is and does on `main`, in the present tense. What comes
 | [`building.md`](building.md) | Adding entities from content, their fields and refusals, and moving them. |
 | [`inspecting.md`](inspecting.md) | What a decision tells, why an option was offered, forks, what agents are told, the fields of an entity, how a cell reads on a map with levels, seeing a match as one agent, what is compiled and hashed once, and what names a run. |
 | [`workers.md`](workers.md) | Making a run ready, what a finished match is trusted by, inspecting and forking it, stopping a play or a batch, and how each failure arrives. |
-| [`package.md`](package.md) | The engine and the board as a package for another site: what it imports, how it is packed and installed, mounting the board on a map with no match, what a host serves, and the second host that proves it. |
+| [`package.md`](package.md) | The engine and the board as a package for another site: what it imports, how it is packed and installed, mounting the board on a map with no match, what a host serves, the second host that proves it, and handing a build to a host and going back. |
 | [`examples.md`](examples.md) | The bundled examples, their looks and metrics, and the notices they need. |
-| [`testing.md`](testing.md) | How the tests are laid out, and the rules they follow. |
+| [`testing.md`](testing.md) | How the tests are laid out, what CI runs, the release rehearsal and its report, and the rules they follow. |
 | [`archive/`](archive/README.md) | The v1 design and spec: background, not contract. Nothing new goes there. |
