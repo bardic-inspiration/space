@@ -1,7 +1,7 @@
 // A board in the page. The main board follows the match in focus; a second
 // one stands beside it for a fork's parent, or a second batch's heatmap.
 
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Board, type Heat } from '../board/board.ts';
 import { cutAt } from '../forms/relief.ts';
 import type { SpaceMap, State } from '../core.ts';
@@ -21,7 +21,7 @@ export interface Scene {
 const boards = new Map<string, Board>();
 (window as unknown as { boards: typeof boards }).boards = boards;
 
-export function BoardView({ name, scene, heat, interactive, caption }: { name: string; scene: Scene | null; heat?: Heat | null; interactive?: boolean; caption?: string }) {
+export function BoardView({ name, scene, heat, interactive, caption }: { name: string; scene: Scene | null; heat?: Heat | null; interactive?: boolean; caption?: ReactNode }) {
   const host = useRef<HTMLDivElement>(null);
   const [board, setBoard] = useState<Board | null>(null);
   const [, reproject] = useReducer((n) => n + 1, 0);

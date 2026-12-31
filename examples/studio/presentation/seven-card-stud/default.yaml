@@ -84,6 +84,11 @@ sections:
   - { on: { global: hand }, title: "Hand {value}" }
 
 sentences:
+  # A report whose field a sentence takes a face of holds cards: the inspector draws it so too.
+  observe:
+    down: "{agent.seat} is told their down cards: {fields.cards.face}"
+    dead: "{agent.seat} is told what {key} showed and folded: {fields.cards.face}"
+    hands: "{agent.seat} is told what {fields.player} shows: {fields.cards.face}"
   intent:
     bringIn: "{seat} brings it in"
     fold: "{seat} folds"

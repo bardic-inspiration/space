@@ -1,13 +1,14 @@
 // Templates: an instrument's label, a place's name, a section's title, and
 // the log's sentences. `{path}` is replaced by a value read from what the
-// template is given, and `{flag ? 'text'}` writes the text when the value is
-// true. A template is not CEL and computes nothing (S11). A last step `face`
+// template is given, `{flag ? 'text'}` writes the text when the value is true,
+// and `{path | 'text'}` writes it when the path gives nothing or an empty string. A template is not CEL and computes nothing (S11). A last step `face`
 // writes a card, or a list of them, as its rank and suit.
 
 import { isCell, showCell, type Registry, type State, type Value, type ValueType } from '../core.ts';
-import { SUITS, SUIT_SIGNS, rankText } from '../forms/icons.ts';
+import { RED_SUITS, SUITS, SUIT_SIGNS, rankText } from '../forms/icons.ts';
+import type { InlineNode } from './types.ts';
 
-export type Part = { text: string } | { path: string[]; then?: string };
+export type Part = { text: string } | { path: string[]; then?: string; or?: string };
 
 export function parseTemplate(source: string): Part[] {
   const parts: Part[] = [];
@@ -15,8 +16,8 @@ export function parseTemplate(source: string): Part[] {
   let last = 0;
   for (let match = pattern.exec(source); match; match = pattern.exec(source)) {
     if (match.index > last) parts.push({ text: source.slice(last, match.index) });
-    const flag = /^\s*([\w.#-]+)\s*\?\s*(['"])(.*)\2\s*$/.exec(match[1]);
-    if (flag) parts.push({ path: flag[1].split('.'), then: flag[3] });
+    const flag = /^\s*([\w.#-]+)\s*([?|])\s*(['"])(.*)\3\s*$/.exec(match[1]);
+    if (flag) parts.push({ path: flag[1].split('.'), [flag[2] === '?' ? 'then' : 'or']: flag[4] });
     else parts.push({ path: match[1].trim().split('.') });
     last = match.index + match[0].length;
   }
@@ -55,6 +56,13 @@ export function readPath(path: string[], scope: Record<string, Typed>, registry:
 /** A card of core's deck, 0 to 51: rank `card / 4 + 2`, suit `card % 4`. */
 const cardFace = (card: number): string => (card >= 0 && card < 52 ? `${rankText(Math.floor(card / 4) + 2)}${SUIT_SIGNS[SUITS[card % 4]]}` : '');
 
+/** A card, or a list of them, as cards in a row or a list; null for what holds no card of the deck. */
+export function cardsInline(value: Value | undefined): InlineNode | null {
+  const cards = [value ?? []].flat();
+  if (cards.length === 0 || !cards.every((card) => typeof card === 'number' && cardFace(card) !== '')) return null;
+  return { class: 'i-cards', children: cards.map((card) => ({ class: `i-card${RED_SUITS.has(SUITS[(card as number) % 4]) ? ' i-red' : ''}`, children: [cardFace(card as number)] })) };
+}
+
 /** A value as plain words. */
 export function plain(value: Value | undefined): string {
   if (value === undefined || value === null) return '';
@@ -66,12 +74,16 @@ export function plain(value: Value | undefined): string {
   return String(value);
 }
 
+/** Whether a path gave nothing to write: no value, an empty list, or an empty string, as the face of a number that is no card. */
+export const nothing = (value: Value | undefined): boolean => value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
+
 /** A template filled in as plain text: a label, a place's name, a title. */
 export function fill(parts: Part[], scope: Record<string, Typed>, registry: Registry, state: State): string {
   return parts.map((part) => {
     if ('text' in part) return part.text;
     const { value } = readPath(part.path, scope, registry, state);
-    return part.then === undefined ? plain(value) : value === true ? part.then : '';
+    if (part.then !== undefined) return value === true ? part.then : '';
+    return nothing(value) && part.or !== undefined ? part.or : plain(value);
   }).join('');
 }
 

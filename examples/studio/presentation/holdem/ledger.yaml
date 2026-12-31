@@ -33,3 +33,10 @@ instruments:
     color: "#7a5bb0"
 
 outcome: result
+
+sentences:
+  # A report whose field a sentence takes a face of holds cards: the inspector draws it so too.
+  observe:
+    hole: "{agent.seat} is told their hole cards: {fields.cards.face}"
+    board: "{agent.seat} is told the board: {fields.cards.face}"
+    hands: "{agent.seat} is told what {fields.player} shows: {fields.cards.face}"
