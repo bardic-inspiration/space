@@ -3,8 +3,8 @@
 // Node's tests run the same code.
 
 import {
-  Match, RuleError, UtilitySeat, fork, hashLog, replay, summarize,
-  type Authored, type Decision, type Explanation, type GameEvent, type MatchRecord, type Option, type ScoreParts, type Seat, type Snapshot, type Value,
+  Match, RuleError, UtilitySeat, apply, emptyState, fork, hashLog, replay, summarize,
+  type Authored, type Decision, type Explanation, type GameEvent, type MatchRecord, type Option, type ScoreParts, type Seat, type Snapshot, type State, type Value,
 } from '../core.ts';
 import { driverOf, type Compiled } from './input.ts';
 
@@ -69,6 +69,22 @@ const decisionsIn = (log: readonly GameEvent[], until = log.length) => {
   for (let i = 0; i < until; i++) if (log[i].t === 'intent') count += 1;
   return count;
 };
+
+/** A variant made ready and not yet played: the state its setup writes fold to, and how many they are. */
+export function prepared(compiled: Compiled): { initial: State; setupCount: number } {
+  const { setup } = compiled.scenario;
+  return { initial: setup.reduce<State>((state, write) => apply(state, write), emptyState()), setupCount: setup.length };
+}
+
+/** Why a record is not of these rules: the ruleset, its version or the scenario differs. Null when it is. */
+export function mismatch(compiled: Compiled, record: Pick<MatchRecord, 'ruleset' | 'version' | 'scenario'>): string | null {
+  const { registry, scenario } = compiled;
+  const id = scenario.doc.scenario.id;
+  if (record.ruleset !== registry.id) return `the record is of ruleset "${record.ruleset}", and the run is of "${registry.id}": play the seed again to inspect it`;
+  if (record.version !== registry.version) return `the record is of ${registry.id} ${record.version}, and the run is of ${registry.version}: play the seed again to inspect it`;
+  if (record.scenario !== id) return `the record is of scenario "${record.scenario}", and the run is of "${id}": play the seed again to inspect it`;
+  return null;
+}
 
 /** Plays one seed to the end. */
 export function play(compiled: Compiled, seed: string | number): Played {

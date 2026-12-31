@@ -1,0 +1,79 @@
+# Workers
+
+How a host plays, inspects and measures through the two clients in [`src/engine/client.ts`](../src/engine/client.ts): the session client for one match at a time, and the batch pool for many seeds. The Studio is one such host. What names a run is in [Compiled once](inspecting.md#compiled-once).
+
+A host is given promises and plain data. The messages between a client and its worker, and their ids, are the clients' own.
+
+## From input to a decision
+
+The host puts its documents in the order core loads them and passes the kit, ruleset, modules, extensions, behaviors, content, scenario, maps and bindings as a [`RunInput`](../src/engine/input.ts). `makeRun(input)` gives the `Run` every client takes. The seed travels beside it.
+
+`SessionClient.prepare(run)` compiles the rules, loads the scenario and checks the seat bindings in the worker, and plays nothing. It resolves with `{ initial, setupCount }`: the state the scenario's setup writes fold to, and how many they are. Only data that can be copied crosses to the worker. A registry, a seat driver and a live match stay in the thread that made them.
+
+`play(run, seed)` resolves with a finished match, and so does `branch`:
+
+```ts
+type MatchEvidence = {
+  core: string        // the full core commit it was played on
+  variant: string     // the hash of its run
+  record: MatchRecord // core's
+  log: GameEvent[]    // core's
+}
+```
+
+`new StateCache(log).at(n)` is the state after exactly `n` entries. A log starts with its seed, so play starts at `1 + setupCount`. `decisionsOf(log)` gives the index of every decision a seat made, and the state just before a decision is the one at its index.
+
+## What a host can trust
+
+Core's log hash leaves the core revision out, and two variants can write the same log. So a match is evidence of a run only with the commit and variant beside it. Each operation below takes `(run, evidence)` and then its own arguments, and checks before it reads anything kept for the log:
+
+| Checked | Against | Where |
+|---|---|---|
+| `evidence.core` | The commit this build runs | The page |
+| `evidence.variant` | `run.hash` | The page |
+| `record.seed` | The seed entry the log starts with | The page |
+| `record.logHash` | `hashLog(log)`, worked out from the log itself | The page |
+| The index | An entry of `decisionsOf(log)` | The page |
+| `record.ruleset`, `record.version`, `record.scenario` | The rules and scenario the worker compiled | The worker |
+
+The first that differs is the answer, in words that say what to do. The page's checks come before the worker is sent anything. The worker's come before it replays, forks or explains.
+
+| Operation | Arguments after `(run, evidence)` | Answer |
+|---|---|---|
+| `replay` | none | `{ ok: true }`, or `{ ok: false, error }` with the first thing that differs or the entry where the rules part from the log |
+| `decision` | `seq`, and seat bindings when a fork changed them | `DecisionInfo`: the legal options, their ranges and scores |
+| `explain` | `seq, intent` | `IntentAnswer`, or null for an intent the decision doesn't offer |
+| `calls` | `seq, intent, at` | The `HostCall`s behind that part of the explanation |
+| `branch` | `seq, steps`, and seat bindings | Another `MatchEvidence`. The parent is read and not changed. |
+
+`decision`, `explain`, `calls` and `branch` reject with `Incompatible` for evidence that is not of the run, and for an index that is no decision. `replay` puts a log through core, which is how a log from elsewhere is accepted.
+
+A log is hashed once, and frozen when it is, so the log checked is the log read after. The same choice made again, with the amounts the log recorded, gives the parent's log. Another legal choice keeps the entries before the decision and gives a match with a record and a hash of its own. A host that keeps a fork keeps its parent and its steps, and never files a rerun as the match it reran.
+
+## Stopping
+
+A host can leave a page or change its draft while core is running. Each request belongs to one client and one worker. A worker that is stopped is not used again: its handlers are taken off, what it held is forgotten, and the next request makes another. A reply, an error or a request for an input that comes late from it answers nothing.
+
+- **A play.** `cancelPlay()` stops the play in hand, and a newer `play` does the same. The stopped promise rejects with `Cancelled`. The session worker is sent one request at a time. A play it is in the middle of ends with the worker, because nothing else interrupts a match. A play that waits is taken out of the line and the worker goes on. Other requests are kept and go to the next worker, so a play after a cancel succeeds.
+- **A batch.** `BatchPool.run(run, seeds, metrics, onRecord?)` gives each worker one seed at a time. `new BatchPool(1)` runs on one worker. Seeds are distinct strings: one asked twice is refused before anything is sent, and an empty list finishes at once. A pool that is running refuses another batch. `onRecord` counts each seed once. `cancel()` stops giving out seeds and ends the workers that are playing one. `done` then resolves once with `{ cancelled: true, records }`: the records that had come in, in the order their seeds were asked. The next batch can start as soon as it has.
+- **A failure.** A worker that fails rejects what it was doing, once, with the failure's message. It is replaced, and its replacement is sent its inputs again.
+- **Disposal.** `dispose()` can be called twice. It ends the workers and settles what was asked as cancelled. A disposed client takes no more work, and another instance shares nothing with it.
+
+The clients take a function that makes a worker, which is how they replace one, and how a test answers by hand.
+
+## Results and failures
+
+A batch measures in the worker. A `BatchRecord` is core's record with the variant, the metrics and the per-cell counts beside it. Core's part is the same, byte for byte, as a session gives for that seed.
+
+Four things can go wrong, and each looks like itself:
+
+| What | How it arrives |
+|---|---|
+| Core refuses the input | The promise rejects with `InputErrors`. Its `issues` are core's, each with its `code`, `path` and `message`. A host maps the paths to its own fields. |
+| A seed's match throws | The batch goes on. That seed's record has `error`, and no outcome. |
+| A metric can't be worked out | The record has its outcome, a null for that metric, and the reason under `errors`. |
+| The work is stopped | A play rejects with `Cancelled`. A batch resolves with `cancelled: true`. |
+
+A worker that fails rejects with a plain `Error`.
+
+A raw log holds what no one agent sees. It is for the tester in front of the page. A host keeps it out of telemetry and out of what it gives a seat's driver.

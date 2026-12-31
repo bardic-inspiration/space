@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { fork, type Explanation } from '../src/core.ts';
 import { SessionClient, type Run } from '../src/engine/client.ts';
-import { compileInput, rulesHash, variantHash, type Compiled } from '../src/engine/input.ts';
+import { compileInput, makeRun, type Compiled } from '../src/engine/input.ts';
 import { legalFirst, refusalOf, scoreOf } from '../src/engine/inspect.ts';
 import { decisionAt, play } from '../src/engine/session.ts';
 import { decisionsOf } from '../src/log/cursor.ts';
@@ -29,8 +29,7 @@ const size = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
 const MB = 1024 * 1024;
 
 async function runOf(ruleset: string, variant: string): Promise<Run> {
-  const { input } = project.resolve(ruleset, variant)!;
-  return { input, hash: await variantHash(input), rules: await rulesHash(input) };
+  return makeRun(project.resolve(ruleset, variant)!.input);
 }
 
 describe('the 523-option decision of sunken-crypt', () => {
@@ -40,7 +39,7 @@ describe('the 523-option decision of sunken-crypt', () => {
   let log: Awaited<ReturnType<SessionClient['play']>>;
   /** What core explains, asked directly. */
   let whole: Explanation;
-  const ask = <T>(call: (id: [Run, typeof log.log, string, number]) => Promise<T>) => call([run, log.log, log.record.logHash, SEQ]);
+  const ask = <T>(call: (id: [Run, typeof log, number]) => Promise<T>) => call([run, log, SEQ]);
   const lastReply = () => threads.at(-1)!.answered.at(-1)!;
 
   beforeAll(async () => {

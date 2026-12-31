@@ -13,7 +13,7 @@ import {
 import { compileMetrics, failed, type BatchRecord, type CompiledMetrics, type MetricsDoc } from '../analyze/metrics.ts';
 import type { BoardPointer, Mark } from '../board/board.ts';
 import { CORE_COMMIT, CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State } from '../core.ts';
-import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, type Run } from '../engine/client.ts';
+import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, type MatchEvidence, type Run } from '../engine/client.ts';
 import { CompiledCache, HELD } from '../engine/cache.ts';
 import { rulesHash, variantHash, type Compiled } from '../engine/input.ts';
 import type { DecisionInfo, ForkSteps } from '../engine/session.ts';
@@ -194,6 +194,9 @@ const initial: StudioState = {
   // Build
   revision: 0,
 };
+
+/** A match on the page as the session client is shown it: played on this build, under the variant it was watched as. */
+const evidenceFor = ({ hash, record, log }: Pick<Watched, 'hash' | 'record' | 'log'>): MatchEvidence => ({ core: CORE_COMMIT, variant: hash, record, log });
 
 export class Studio {
   state: StudioState = initial;
@@ -616,7 +619,7 @@ export class Studio {
     if (!run || run.hash !== watched.hash) return;
     setTimeout(() => {
       if (ask !== this.asked) return;
-      this.sessionClient.decision(run, watched.log, watched.record.logHash, cursor, watched.binds).then((info) => {
+      this.sessionClient.decision(run, evidenceFor(watched), cursor, watched.binds).then((info) => {
         if (ask === this.asked && this.state.cursor === cursor) this.set({ decision: { seq: cursor, info } });
       }).catch((error) => {
         if (ask === this.asked && !(error instanceof Cancelled)) this.set({ decision: { seq: cursor, info: null, error: (error as Error).message } });
@@ -635,7 +638,7 @@ export class Studio {
     const watched = this.watched;
     const run = this.run;
     if (!decision?.info || !watched || !run || run.hash !== watched.hash) return null;
-    return { info: decision.info, args: [run, watched.log, watched.record.logHash, decision.seq] as const };
+    return { info: decision.info, args: [run, evidenceFor(watched), decision.seq] as const };
   }
 
   /** One intent of the decision in hand: null when it isn't offered, undefined when the decision is gone meanwhile. */
@@ -706,7 +709,7 @@ export class Studio {
     this.pause();
     this.set({ running: true, error: null });
     try {
-      const { log, record } = await this.sessionClient.branch(run, parent.log, parent.record.logHash, at, steps, parent.binds);
+      const { log, record } = await this.sessionClient.branch(run, evidenceFor(parent), at, steps, parent.binds);
       const branch = this.watch(log, record, {
         hash: run.hash, seed: parent.seed, binds: { ...parent.binds, ...steps.bind }, fork: { at, steps, parent: parent.fork?.id ?? null },
       });
@@ -752,7 +755,7 @@ export class Studio {
         (seed) => this.sessionClient.play(run, seed),
         (parent, seq, steps, held) => {
           binds.push({ ...held, ...steps.bind });
-          return this.sessionClient.branch(run, parent.log, parent.record.logHash, seq, steps, held);
+          return this.sessionClient.branch(run, evidenceFor({ ...parent, hash: run.hash }), seq, steps, held);
         },
       );
       const watched = runs.map((played, index) => this.watch(played.log, played.record, {
