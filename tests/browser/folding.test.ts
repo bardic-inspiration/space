@@ -127,7 +127,7 @@ describe('a long replay’s log', () => {
     await page.evaluate(() => studio.set({ panel: null }));
     await page.evaluate(() => studio.set({ panel: 'log' }));
     await expect.poll(top).toBe(at);
-    expect(await page.locator('.log-row.at').count()).toBe(1);
+    await expect.poll(() => page.locator('.log-row.at').count()).toBe(1);
   });
 
   test('the match and a fork beside it keep their own selection and folds, through stepping and closing the panel, until another match opens, and no file changes', async () => {

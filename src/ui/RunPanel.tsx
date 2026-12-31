@@ -179,7 +179,8 @@ export function LogPanel() {
   useLayoutEffect(() => {
     const element = view.current;
     if (!element) return undefined;
-    const observer = new ResizeObserver(() => setHeight(element.clientHeight));
+    // A closed panel has no height. It keeps the last one it had, so its rows are drawn as soon as it opens.
+    const observer = new ResizeObserver(() => element.clientHeight > 0 && setHeight(element.clientHeight));
     observer.observe(element);
     return () => observer.disconnect();
   }, [watched === null]);
@@ -187,14 +188,15 @@ export function LogPanel() {
   const rows = useMemo(() => (watched ? rowsOf(watched.tree, folds, hidden) : []), [watched?.tree, folds.closed, folds.opened, told, agent]);
   const groups = useMemo(() => (watched ? groupsOf(watched.tree, hidden) : []), [watched?.tree, told, agent]);
   const current = watched && cursor > 0 ? rowOf(watched.tree, rows, cursor - 1, hidden) : -1;
-  // The row that marks the cursor is brought into view when it changes, and when the panel opens: its own row, or the nearest
-  // above it that shows when it is folded away. A panel that only changes height leaves the log where the tester scrolled it.
+  // The row that marks the cursor is brought into view when it changes: its own row, or the nearest above it that shows when
+  // it is folded away. A closed panel marks none, so opening it does the same. The view's measured height is no cause: it
+  // lags a frame or more behind, and would pull back a log the tester has since scrolled.
   useLayoutEffect(() => {
     const element = view.current;
     if (!element || current < 0) return;
     const top = current * ROW;
     if (top < element.scrollTop + ROW || top > element.scrollTop + element.clientHeight - ROW * 2) element.scrollTop = Math.max(0, top - element.clientHeight / 2);
-  }, [rows[current]?.node, watched, height > 0]);
+  }, [rows[current]?.node, watched]);
 
   if (!watched) return <div className="panel"><h2>Log</h2><p className="hint">No match is open.</p></div>;
   const selected = folds.selected.size;
