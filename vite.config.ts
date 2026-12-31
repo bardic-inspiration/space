@@ -47,6 +47,15 @@ export function bundledFiles(): { path: string; file: string }[] {
   return [...core.map((path) => ({ path, file: `${CORE}/${path}` })), ...yamlUnder(EXAMPLES, 'studio').map((path) => ({ path, file: `${EXAMPLES}/${path}` }))];
 }
 
+/** The files of the studio's examples that aren't text: the images its looks name. */
+export function bundledAssets(): { path: string; file: string }[] {
+  const under = (folder: string): string[] => readdirSync(`${EXAMPLES}/${folder}`, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((entry) => {
+    const path = `${folder}/${entry.name}`;
+    return entry.isDirectory() ? under(path) : /\.(png|jpe?g|webp)$/i.test(entry.name) ? [path] : [];
+  });
+  return under('studio').map((path) => ({ path, file: `${EXAMPLES}/${path}` }));
+}
+
 // The bundled examples are parsed here, once, and the page is handed each file's text and its value
 // (`docs/project.md`). A file that can't be carried fails the build by its path.
 const BUNDLED = 'virtual:bundled-examples';
@@ -60,7 +69,11 @@ const examples: Plugin = {
     const { texts, values } = bundle(Object.fromEntries(files.map(({ path, file }) => [path, readFileSync(file, 'utf8')])));
     // JSON in a string is read faster than the same value written as an object.
     const carried = (value: unknown) => `JSON.parse(${JSON.stringify(JSON.stringify(value))})`;
-    return `export const texts = ${carried(texts)};\nexport const values = ${carried(values)};\n`;
+    // An image stays a file of its own, which the page fetches when a look that names it is shown.
+    const assets = bundledAssets();
+    const imports = assets.map(({ file }, index) => `import asset${index} from ${JSON.stringify(`${file}?no-inline`)};\n`).join('');
+    const urls = `{${assets.map(({ path }, index) => `${JSON.stringify(path)}: asset${index}`).join(', ')}}`;
+    return `${imports}export const texts = ${carried(texts)};\nexport const values = ${carried(values)};\nexport const assets = ${urls};\n`;
   },
 };
 
@@ -88,6 +101,8 @@ export default defineConfig({
     projects: [
       project('unit', ['tests/*.test.ts'], 120000),
       project('browser', ['tests/browser/*.test.ts'], 240000, { hookTimeout: 120000, fileParallelism: false }),
+      // `npm run test:consumer`, after `npm run pack:space`: it installs the packed engine in a host outside the checkout.
+      project('consumer', ['tests/consumer/*.test.ts'], 300000, { hookTimeout: 900000 }),
       ...parity,
     ],
   },

@@ -5,8 +5,7 @@
 
 import { LineCounter, isMap, isScalar, isSeq, parse, parseDocument, stringify, type Document, type Node } from '../yaml.ts';
 import { CORE_COMMIT, authorAt, expandPatterns, listedModules, mergeLayers, type LayerInput, type Ownership } from '../core.ts';
-import type { RunInput } from '../engine/input.ts';
-import type { Issue } from '../engine/protocol.ts';
+import type { Issue, RunInput } from '../engine/index.ts';
 import { guard, type ProjectFiles } from './files.ts';
 import { STUDIO_FORMAT, checkDoc, type StudioDoc } from './schemas.ts';
 
@@ -123,6 +122,11 @@ export class Project {
 
   has(path: string): boolean {
     return this.texts.has(path);
+  }
+
+  /** A file that isn't text, read from the folder now: an image of a look's art. */
+  asset(path: string): Promise<Blob | undefined> {
+    return this.files.asset(path);
   }
 
   /** Every held path under a folder. */

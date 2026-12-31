@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Playtest</title>
+  </head>
+  <body>
+    <h1>Playtest</h1>
+    <p>Nothing of the simulation is loaded until you start it.</p>
+    <button id="start" type="button">Start the playtest</button>
+    <label>Scenario
+      <select id="scenario" disabled></select>
+    </label>
+    <button id="play" type="button" disabled>Play seed 1</button>
+    <p id="status" role="status">Not started.</p>
+    <ul id="results"></ul>
+    <footer><a href="NOTICE.md">Notices for the 5e material</a></footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

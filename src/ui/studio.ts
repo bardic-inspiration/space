@@ -10,15 +10,14 @@ import {
   deleteRefusal, listBatches, metricsHash, metricsPath, missingSeeds, newRunPath, resumeBlocks, runId, seedsOf, staleness, tally, writeBatch,
   type Batch, type BatchDoc, type Stale,
 } from '../analyze/batches.ts';
-import { compileMetrics, failed, type BatchRecord, type CompiledMetrics, type MetricsDoc } from '../analyze/metrics.ts';
 import type { BoardPointer, Mark } from '../board/board.ts';
-import { CORE_COMMIT, CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State, type Value } from '../core.ts';
-import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, type MatchEvidence, type Run } from '../engine/client.ts';
+import { CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State, type Value } from '../core.ts';
 import { CompiledCache, HELD } from '../engine/cache.ts';
-import { makeRun, rulesHash, variantHash, type Compiled } from '../engine/input.ts';
-import type { DecisionInfo, ForkSteps } from '../engine/session.ts';
-import type { CallsAt, IntentAnswer } from '../engine/inspect.ts';
-import { StateCache, decidingAt, decisionsOf } from '../log/cursor.ts';
+import {
+  BatchPool, CORE_COMMIT, Cancelled, InputErrors, SessionClient, StateCache, compileMetrics, decisionsOf, failed, makeRun, rulesHash, variantHash,
+  type BatchHandle, type BatchRecord, type CallsAt, type Compiled, type CompiledMetrics, type DecisionInfo, type ForkSteps, type IntentAnswer, type MatchEvidence, type MetricsDoc, type Run,
+} from '../engine/index.ts';
+import { decidingAt } from '../log/cursor.ts';
 import { NO_FOLDS, type Folds } from '../log/folds.ts';
 import { buildTree, type LogTree } from '../log/tree.ts';
 import { bindPresentation, type Presentation } from '../present/presentation.ts';
@@ -394,13 +393,19 @@ export class Studio {
     return project!.studioDoc<MetricsDoc>('metrics', metricsPath(ruleset));
   }
 
+  /** Reads a file a look names, from the look's own folder. */
+  private assetsOf(look: string): (asset: string) => Promise<Blob | undefined> {
+    const project = this.state.project!;
+    return (asset) => project.asset(`${look.slice(0, look.lastIndexOf('/') + 1)}${asset}`);
+  }
+
   /** Binds the presentation file in use to the last good compile. Its refusals join the issues; nothing of it reaches a run. */
   private rebind(): void {
     const { project, compiled, look } = this.state;
     if (!project || !compiled) return;
     const path = this.presentationPath();
     const file = look === 'none' ? { issues: [] as FileIssue[] } : project.studioDoc<PresentationDoc>('presentation', path);
-    const presentation = bindPresentation(file.doc, compiled, file.doc ? look : 'default');
+    const presentation = bindPresentation(file.doc, compiled, file.doc ? look : 'default', this.assetsOf(path));
     // What the start already shows of a board key that isn't listed; a later state says so when it gets there.
     if (presentation.boards) presentation.layout(this.startState(compiled));
     presentation.onIssue = (issue) => queueMicrotask(() => {
@@ -872,7 +877,7 @@ export class Studio {
         const compiled = this.cache.get({ hash, rules, input: resolved.input });
         const file = look === 'none' ? undefined : project.studioDoc<PresentationDoc>('presentation', this.presentationPath()).doc;
         if (this.compiledByHash.size > 6) this.compiledByHash.clear();
-        this.compiledByHash.set(key, { compiled, presentation: bindPresentation(file, compiled, look), start: this.startState(compiled) });
+        this.compiledByHash.set(key, { compiled, presentation: bindPresentation(file, compiled, look, this.assetsOf(this.presentationPath())), start: this.startState(compiled) });
       } catch {
         return null;
       }

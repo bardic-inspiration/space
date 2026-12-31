@@ -8,6 +8,7 @@ Vitest, with its projects declared in [`vite.config.ts`](../vite.config.ts):
 
 - **`unit`:** `tests/*.test.ts`, run in Node.
 - **`browser`:** `tests/browser/*.test.ts`, which drive the built site in headless Chromium through Playwright, so they need `npm run build` first (`npm run validate` does it). They leave screenshots in `tests/browser/shots/`, which is not committed. Each file opens a site and a page of its own with `openSite` from `tests/browser/site.ts`, and the files run one at a time, because some of them measure speed.
+- **`consumer`:** `tests/consumer/`, run by `npm run test:consumer` after `npm run pack:space`. It installs the packed engine in [a second host](package.md#the-second-host) outside the checkout, with npm, so it needs the registry or a warm npm cache.
 - **`parity-1`, `parity-2` and so on:** `tests/parity/`, run by `npm run parity` alone, once per core of the machine. Each run takes its share of the seeds.
 
 Shared helpers are in `tests/helpers.ts`. Fixtures are the bundled examples under `examples/studio/` and core's own rulesets and recorded matches, read from the pinned dependency. `tests/replay.test.ts` also reads the YAML example in [`studio.md`](studio.md).
@@ -25,6 +26,7 @@ A PR runs the tests that its changes can reach:
 | `types` | `tsc --noEmit` | On every PR that isn't docs-only. |
 | `unit` | The unit tests that import a changed file, directly or through other files (`vitest --changed`). | The same. |
 | `browser` | Every browser test: each drives the whole site, so any change to the site can reach any of them. | When the PR touches the `site` group in [`.agents/kit.json`](../.agents/kit.json). |
+| `consumer` | `npm run pack:space`, then the second host's tests. | The same as `browser`. |
 | `gate` | Nothing: it is red unless the jobs above passed or weren't needed. | The same as `types`. |
 
 A docs-only PR runs none of them. The docs a test reads don't count as docs, and `kit.json` lists them under `docs.except`. A push to `main` runs every test, and so does `npm run validate`.

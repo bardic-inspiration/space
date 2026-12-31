@@ -6,7 +6,7 @@ What Space reads, where core comes from, and what a variant of a ruleset is give
 
 Core is an npm dependency on GitHub's tarball of one commit, named in full in `package.json`. `npm ci` alone installs it, with its source, rulesets, pattern kit and recorded matches. The npm package leaves those out, and so would a git dependency.
 
-`core/*` means the package's own folder, past its closed `exports`: `paths` in `tsconfig.json` and `resolve.alias` in `vite.config.ts` say so. `src/core.ts` is the one door to it for `src/`, core's internals included. Tests may import core directly.
+`core/*` means the package's own folder, past its closed `exports`: `paths` in `tsconfig.json` and `resolve.alias` in `vite.config.ts` say so. `src/core.ts` is the one door to it for `src/`, core's internals included. Tests may import core directly. The [engine's package](package.md) bundles this core, so a site that installs it needs neither the alias nor core itself.
 
 The commit in the dependency's URL is part of every variant hash, so a new core marks batches stale. If GitHub ever repacks the tarball, `npm ci` fails on the lockfile's `integrity`, and reinstalling core mends it.
 
@@ -19,6 +19,12 @@ The bundled examples are core's kit and rulesets and the studio's own `examples/
 Opening an unmodified example, or switching between its scenarios, reads no YAML on the page. `src/yaml.ts` is the one door to the YAML library for `src/`, and counts each read. The values and the variant hashes are those the text gives.
 
 The text is still what the Files tab shows, what an edit starts from and what an error's line is found in. A value stands for the one text it was parsed from: a shadow, an edit, an undo and a file from a folder each parse their own text. A project opened from a folder parses as it opens, and says "Loading the rules…" first. The examples say it only while their rules compile.
+
+## Art
+
+The images a look names under [`art`](studio.md#art) are files beside it, under `studio/presentation/<ruleset>/`. Opening a project reads none of them. Each is read when a board first draws it, from a folder and from the bundled examples alike, and every read is counted, as YAML reads are.
+
+In the built site the examples' images are files of the site, fetched from where the page came from. The site's content security policy allows that as it stands.
 
 ## What a ruleset's folder holds
 

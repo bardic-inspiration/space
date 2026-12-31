@@ -5,10 +5,10 @@
 
 import { parse, stringify } from '../yaml.ts';
 import { CORE_COMMIT } from '../core.ts';
+import { failed, type BatchRecord, type MetricsDoc } from '../engine/index.ts';
 import { canonical, digest } from '../engine/input.ts';
 import type { Project } from '../project/project.ts';
 import { STUDIO_FORMAT } from '../project/schemas.ts';
-import { failed, type BatchRecord, type MetricsDoc } from './metrics.ts';
 
 const ROOT = 'studio/batches';
 

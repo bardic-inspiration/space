@@ -145,3 +145,18 @@ A sentence for a report that takes a field's face also tells the inspector that 
 The icons include chess's `king`, `queen`, `rook`, `bishop`, `knight` and `pawn`, and `crown` for a draughts king.
 
 Chess, international draughts, spades, gin rummy and seven-card stud each ship a `default` look. Who is to act is a card beside them, except in draughts, whose state doesn't hold it: there, as everywhere, the [board's caption](studio.md#who-is-to-decide) says who is to decide. Hands a ruleset hides are shown and marked, as everything is.
+
+## Art
+
+What a look's [`art`](studio.md#art) names is drawn in place of the plain form, once its file is read. Until then, and for good when the file can't be read, the plain form is drawn.
+
+- **A background** is stretched over its `cells`, or over the whole map. It lies on the ground and under what a layer paints, so rock, rough ground and a change to either still show. It covers the grid's lines: one that should keep them has them drawn in, or is partly clear.
+- **Scenery** lies flat on what a layer paints, and under a heatmap and the pieces.
+- **A piece** has its image in place of its counter's face, `size` cells wide for each cell of its footprint. The counter's rim stays, in the piece's color. A piece that is out, where the look dims it, has its image faded.
+- **A card** has its image over its whole face or back. The corner mark of a list hidden from some seats is drawn over it.
+
+An image is as wide as `size` and as tall as its own proportions make it. `anchor` is a point of it, `[0, 0]` its top left corner and `[1, 1]` its bottom right, and lies at the center of what the image stands for. What is clear in an image shows the board under it.
+
+Selection, map marks, replay effects, a heatmap and the debug overlay are drawn over art. Cells and pieces are picked as without it, at any zoom: a click goes by the token's footprint and the card's outline, whatever the image's shape.
+
+Each board holds the images of the look it shows. Choosing another look or scenario, or closing the board, gives back every texture the look brought, and what was painted for it.

@@ -6,7 +6,7 @@ import { Board, type Heat } from '../board/board.ts';
 import { cutAt } from '../forms/relief.ts';
 import type { SpaceMap, State } from '../core.ts';
 import type { Presentation } from '../present/presentation.ts';
-import type { StateCache } from '../log/cursor.ts';
+import type { StateCache } from '../engine/index.ts';
 import { Replay } from './Replay.tsx';
 import { studio, useStudio } from './studio.ts';
 

@@ -2,7 +2,7 @@
 // is optional (S10), and none of it ever reaches a run (S20).
 
 import type { Cell, Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
-import type { Issue } from '../engine/protocol.ts';
+import type { Issue } from '../engine/index.ts';
 
 export type Expr = string | number | boolean;
 export type AtDoc = Expr | { place: string; offset?: [number, number] } | { cell: Expr };
@@ -88,6 +88,8 @@ export interface PresentationDoc {
   outcome?: string;
   sections?: SectionDoc[];
   sentences?: Partial<Record<SentenceGroup, Record<string, SentenceDoc>>>;
+  /** Images for the board, in the scenarios it lists. Checked by `bindArt`, an item at a time. */
+  art?: unknown;
 }
 
 /** What an instrument is checked against: one compiled variant. */
