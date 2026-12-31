@@ -98,11 +98,11 @@ type BoardHandle = {
 
 **The scene.** `SpaceMap` is core's plain resolved map. Coordinates count from zero at the top left, and `z` counts levels upwards; on a map with levels a token with no `z` stands on level 0. `show` puts a scene in place of the one before, so a piece the new one lacks is gone. The scene is read and never written: a frozen one works. A token covers a square `size` cells on a side from `at`, its lowest corner, one cell when absent; a size that is not a whole number above zero, and an id given twice, are refused. A token is drawn as a counter with the first letters of its `label`, or of its id. The map's layers are drawn as the Studio draws them with no look: a number along a ramp, any other value in a color of the palette, and nothing for a layer's default.
 
-**The element** gives the board its size, and the board follows it as it changes. The canvas fills it. The board's colors are the CSS variables the Studio's theme sets, read from the element, each with a light default: `--board`, `--plane`, `--grid`, `--ink`, `--muted`, `--face`, `--accent`, `--good`, `--bad` and `--dim`. `setLook` puts colors of the host's own over them, each written `#rrggbb`: `background` is behind the map and is its ground, `ink` its lines and solid edges, `accent` the selection. Anything else is refused, and no function is part of a look.
+**The element** gives the board its size, and the board follows it as it changes. The canvas fills it. The board's colors are the CSS variables the Studio's theme sets, read from the element, each with a light default: `--board`, `--plane`, `--grid`, `--ink`, `--muted`, `--face`, `--accent`, `--good`, `--bad` and `--dim`. `setLook` puts colors of the host's own over them, each written `#rrggbb`: `background` is behind the map and is its ground, `ink` its lines and solid edges, `accent` the selection. Anything else is refused, and no function is part of a look. The board entry takes no [art](studio.md#art): images and models are the Studio's.
 
 **The view.** `fit` shows the whole map, `zoom` multiplies how much of it is in view, so a factor under one comes closer, and `setTilt` looks at it from the side. A wheel zooms about the pointer and a drag pans, as in the Studio. `setLevel` cuts a map with levels at one of them and `null` shows all of it. A level that is not a whole number, or that the map lacks, is refused with a `RangeError` and the level stays; a scene whose map lacks the level in hand is shown whole. `setSelection` outlines a cell and rings a piece, as wide as the cells it covers.
 
-**A pick.** A click that no tool took calls `onPick` with the cell and the piece under the pointer, each `null` when there is none: off the grid, or before any scene, both are. With all levels shown the cell is the one that rests on top of the column the line of sight meets; cut at a level, it is the cell of that level, and what is above is neither drawn nor picked. So under a bridge whose deck is solid on level 2, the same square is picked on level 3 from above and on level 0 through a cut, upright and tilted. A piece is picked from any of its cells. Tilted, a line of sight that passes under a deck meets that column too.
+**A pick.** A click that no tool took calls `onPick` with the cell and the piece under the pointer, each `null` when there is none: off the grid, or before any scene, both are. With all levels shown the cell is the one that rests on top of the column the line of sight meets; cut at a level, it is the cell of that level, and what is above is neither drawn nor picked. On a map with levels a picked cell always has its `z`, on the ground too. So under a bridge whose deck is solid on level 2, the same square is picked on level 3 from above and on level 0 through a cut, upright and tilted. A piece is picked from any of its cells. Tilted, a line of sight that passes under a deck meets that column too.
 
 **A gesture.** `onPointer` is told of every pointer going down, in the map's coordinates. Returning `true` takes the gesture: its moves and its release then go to `onPointer`, and the board neither pans nor picks. Otherwise the page hears no more of it, a drag pans and a click picks. Painting, undo, the palette and what is saved are the host's.
 
@@ -137,6 +137,8 @@ It then plays seed 1 of both in Node, and drives the built page in Chromium unde
 - An altered log and a match of another variant are refused by name. A bad binding arrives as core's issue. A cancelled batch and a cancelled play settle once and the clients play again. Changed content plays under rules of its own, and the first run still under its.
 - A missing worker file, a package that is not the pinned one, data of another ruleset version and a data file that was changed are each said on the page, and nothing is played.
 - A seed asked as `1` and as `'1'` is refused as asked twice, and a batch whose `onRecord` throws rejects and leaves the pool free.
+- The same eight seeds run on the fight and on an edit of it, the worg's Armor Class. The edit changes that one value of the state the fight starts in and gives a variant of its own. Its batch is stopped after three records and finished with only the seeds it lacks, and the two parts are the batch run through. A row reopens from its variant and seed as the match with its hash.
+- A fight with a slot for each of two characters, a Fighter and a Barbarian built under core's rules in the test, plays in the session and the batch to the bytes the checkout's own engine gives, and replays. The slots given in another order are the same variant. A forged field, a forged link and a missing slot are each refused with core's paths, by `prepare`, `play` and the batch, and the party still plays after.
 
 The fixture's second page, built apart for `/library/maps/`, is a map editor's: it loads the board when the editor is opened, and mounts it on a ravine with a bridge and on a flat field, both written as plain values. The test finds where a cell is drawn only from what the board tells the page, and then:
 
@@ -147,4 +149,26 @@ The fixture's second page, built apart for `/library/maps/`, is a map editor's: 
 - INV-1: with seed 1 of Worg vs Scout played beside the board by the same package, the record's bytes, the variant hash, the cursor and the frozen scene are the same after each view control and look.
 - WebGL that fails throws `BoardUnavailable` and leaves the element as it was. Two boards answer apart; one is disposed of twice and remounted twenty times beside the other, which keeps its context and its picture; and a canvas that was disposed of or detached calls nothing.
 
+It ends by writing [the rehearsal's report](testing.md#the-report): what was packed and installed, and what the first page cost to start.
+
 `SPACE_CONSUMER_KEEP=1 npm run test:consumer` leaves the built host in place and prints where.
+
+## Handing a build to a host
+
+A build is handed over as a tarball and the report of [the release rehearsal](testing.md#the-release-rehearsal) that passed on it. Nothing is published to a registry, and handing one over changes nothing a host has stored.
+
+**The pair.** The package bundles core at one commit, which reads one format, and a host brings the rulesets. The pair the fixtures are recorded under is core `d9de106239b048b525c7217ceea5d114017ab8b7`, format 4, with `dnd-5e-2024` version `0.22.0`. [Library's issue 1031](https://github.com/bardic-inspiration/ttrpg-library/issues/1031) is where Library confirms that pair against its own ordered 5e bundle. A disagreement is settled before a candidate is accepted. A change of core's pin is a PR of its own with `npm run parity` in it ([`AGENTS.md`](../AGENTS.md)), and makes a new candidate.
+
+**What a host keeps:** the tarball, where its lockfile says; the lockfile; its pin of the pair and the ruleset's version; and a digest of each data file in order, as [the second host](#the-second-host) does. With those, `npm ci` refuses any other file and the page refuses any other engine or data.
+
+**Who does what.** Space gives the workers, the metrics, the replay and the board, and the Studio and a host run the same implementation. Core validates and plays the rules. [Library](https://github.com/bardic-inspiration/ttrpg-library/issues/1030) owns translating its content, the 5e data bundle, drafts, profiles, its own pages and local history, painting a map, building a character's export, and what a result means.
+
+| What a build proves | What Library can build on it |
+|---|---|
+| The engine, the pair and the two fights | Its [simulation service](https://github.com/bardic-inspiration/ttrpg-library/issues/1032), and then [matched experiments](https://github.com/bardic-inspiration/ttrpg-library/issues/1035) |
+| The board, loaded on demand | Its [map editor](https://github.com/bardic-inspiration/ttrpg-library/issues/1037), with its service and map schema |
+| Character entrants | [Characters in a fight](https://github.com/bardic-inspiration/ttrpg-library/issues/1040), with its service and creature adapter |
+
+A host may develop against an engine build that was reviewed before the board and the entrants were. It pins the combined tarball only after the whole rehearsal and its review have passed on it.
+
+**Going back.** A host that pinned a build which then fails keeps the tarball, lockfile, pin and data digests of the last build that passed, and goes back by restoring them and running `npm ci`: the lockfile's integrity refuses anything else. A match names the core commit and the variant it was played under, and an engine that runs another commit refuses it as evidence, saying which ([Workers](workers.md#what-a-host-can-trust)). A host marks such results unavailable and does not rewrite them. The fix is a corrected commit, packed and rehearsed again as a new candidate.

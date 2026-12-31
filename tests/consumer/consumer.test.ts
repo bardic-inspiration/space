@@ -7,20 +7,22 @@
 // The fixture's second page mounts the package's board, and is built apart
 // for `/library/maps/`.
 
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { arch, cpus, platform, tmpdir, totalmem } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { FORMAT_VERSION } from '../../src/core.ts';
+import { compileInput, compileRules, makeRun, runJob, type RunInput } from '../../src/engine/index.ts';
 import { Project } from '../../src/project/project.ts';
 import { CORE_COMMIT } from '../../vite.config.ts';
 import { CORE_ROOT, coreProject } from '../helpers.ts';
+import { builtCharacter, partyFight } from '../party.ts';
 
 type Engine = typeof import('../../src/engine/index.ts');
 /** What the fixture's page leaves on its window (`fixture/src/main.ts`). */
@@ -61,7 +63,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const BASE = '/library/playtest/';
 const MAPS = '/library/maps/';
 const RULESET = 'dnd-5e-2024';
-// Seed 1 of the two fixtures, as `spec/release.md` pins them: events, decisions and core's log hash.
+// Seed 1 of the two fixtures, as `docs/testing.md` pins them: events, decisions and core's log hash.
 const PINNED = [
   { scenario: 'worg-vs-scout', events: 584, decisions: 29, logHash: '4082cf84' },
   { scenario: 'gatehouse', events: 2149, decisions: 84, logHash: '2f705e33' },
@@ -74,7 +76,8 @@ const STUDIO_MARKS = ['react.transitional.element', 'react-dom', 'WebGLRenderer'
 const CSP = "default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self'";
 
 interface Release {
-  name: string; version: string; spaceCommit: string; coreCommit: string; tarball: string; integrity: string;
+  name: string; version: string; spaceCommit: string; coreCommit: string; coreFormat: number; tarball: string; integrity: string;
+  shasum: string; files: number; bytes: number;
   entries: string[]; sources: string[]; bundled: { name: string; license: string }[];
   /** For each entry and worker, the files it loads when imported, and the modules and packages in them. */
   reach: Record<string, { files: string[]; sources: string[]; bundled: string[] }>;
@@ -93,7 +96,9 @@ let consumer: string;
 let server: Server;
 let origin: string;
 let browser: Browser;
-let nodeRun: { manifest: Playtest['manifest']; core: string; dom: string; records: Record<string, unknown>[] };
+let nodeRun: { manifest: Playtest['manifest']; core: string; dom: string; records: Record<string, unknown>[]; cost: { ms: number; peakRssKb: number } };
+/** The party's fight as the checkout's own engine plays seed 1 of it in this process: the record a batch gives, as bytes. */
+let partyRecord: string;
 
 const run = (command: string, args: string[]) => execFileSync(command, args, { cwd: consumer, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -152,6 +157,12 @@ beforeAll(async () => {
     writeFileSync(`${consumer}/public/data/${scenario}.json`, text);
     return { scenario, file: `${scenario}.json`, sha256: createHash('sha256').update(text).digest('hex') };
   });
+  // A fight with two characters built under core's rules: core's export of each, proof and all, by slot (`tests/party.ts`).
+  const worg = project.resolve(RULESET, '@worg-vs-scout')!.input;
+  const rules = compileRules(worg);
+  const party: RunInput = { ...worg, scenario: partyFight(rules, worg), bind: {}, entrants: { hero: builtCharacter(rules, 'quickFighter'), ally: builtCharacter(rules, 'quickBarbarian') } };
+  writeFileSync(`${consumer}/public/data/party.json`, JSON.stringify(party));
+  partyRecord = JSON.stringify(runJob(compileInput(party), (await makeRun(party)).hash, '1', null));
   writeFileSync(`${consumer}/src/pin.json`, JSON.stringify({ coreCommit: CORE_COMMIT, coreFormat: FORMAT_VERSION, ruleset: { id: RULESET, version: '0.22.0' }, assets }, null, 2));
   const versionOf = (name: string) => (JSON.parse(readFileSync(`${root}node_modules/${name}/package.json`, 'utf8')) as { version: string }).version;
   writeFileSync(`${consumer}/package.json`, JSON.stringify({
@@ -600,6 +611,135 @@ describe('the second host, built for /library/playtest/', () => {
     await page.click('#play');
     await says(/^Played worg-vs-scout/);
     expect(await page.textContent('#results [data-scenario="worg-vs-scout"]')).toContain('4082cf84');
+    await page.close();
+  });
+  test('runs the same seeds on a fight and an edit of it, shows what the edit set up, resumes a cancelled batch with only the seeds left, and reopens a row', async () => {
+    const { page, errors } = await played();
+    const got = await page.evaluate(async () => {
+      const { engine, inputs, runs, session, pool } = playtest;
+      const run = runs['worg-vs-scout'];
+      const input = structuredClone(inputs['worg-vs-scout']);
+      // The one edit: the worg's Armor Class.
+      const monsters = (input.content as { entries: Record<string, { fields: Record<string, unknown> }> }[]).find((doc) => 'worg-stats' in doc.entries)!;
+      const was = monsters.entries['worg-stats'].fields.ac;
+      monsters.entries['worg-stats'].fields.ac = 30;
+      const edited = await engine.makeRun(input);
+      /** Where two values differ, as paths. */
+      const differs = (a: unknown, b: unknown, at = ''): string[] => {
+        if (a === b) return [];
+        if (a && b && typeof a === 'object' && typeof b === 'object') {
+          const [left, right] = [a as Record<string, unknown>, b as Record<string, unknown>];
+          return [...new Set([...Object.keys(left), ...Object.keys(right)])].flatMap((key) => differs(left[key], right[key], at ? `${at}.${key}` : key));
+        }
+        return [`${at}: ${JSON.stringify(a)} -> ${JSON.stringify(b)}`];
+      };
+      const setup = differs((await session.prepare(run)).initial, (await session.prepare(edited)).initial);
+
+      const seeds = Array.from({ length: 8 }, (_, index) => String(index + 1));
+      const base = (await pool.run(run, seeds, null).done).records;
+      // The edit's batch is stopped after its third record, and only what it lacks is asked for again.
+      const handle = pool.run(edited, seeds, null, (_record, done) => {
+        if (done === 3) handle.cancel();
+      });
+      const stopped = await handle.done;
+      const had = new Set(stopped.records.map((record) => record.seed));
+      const left = seeds.filter((seed) => !had.has(seed));
+      const resumed = await pool.run(edited, left, null).done;
+      const joined = [...stopped.records, ...resumed.records].sort((a, b) => Number(a.seed) - Number(b.seed));
+      const through = (await pool.run(edited, seeds, null).done).records;
+
+      // A row is reopened by what names it: its variant and its seed give the match, whose log has the row's hash.
+      const row = base[4];
+      if (engine.failed(row)) throw new Error(row.error);
+      const reopened = await session.play(run, row.seed);
+      return {
+        was, setup, names: [edited.hash !== run.hash, base.every((record) => record.variant === run.hash), through.every((record) => record.variant === edited.hash)],
+        seeds: [base.map((record) => record.seed), through.map((record) => record.seed)],
+        failed: [...base, ...through].filter((record) => engine.failed(record)).length,
+        moved: base.filter((record, index) => !engine.failed(record) && !engine.failed(through[index]) && record.logHash !== (through[index] as typeof record).logHash).length,
+        stopped: [stopped.cancelled, stopped.records.length, left.length, resumed.cancelled, resumed.records.map((record) => record.seed).join() === left.join()],
+        joined: JSON.stringify(joined) === JSON.stringify(through),
+        first: engine.failed(base[0]) ? base[0].error : base[0].logHash,
+        row: [row.seed, row.logHash === reopened.record.logHash, engine.hashLog(reopened.log) === row.logHash, reopened.variant === row.variant, await session.replay(run, reopened)],
+      };
+    });
+    // The stat block the worg reads its Armor Class from, and nothing else of the state the fight starts in.
+    expect(got.setup).toEqual([`entities.worg-stats.fields.ac: ${JSON.stringify(got.was)} -> 30`]);
+    expect(got.names).toEqual([true, true, true]);
+    const seeds = ['1', '2', '3', '4', '5', '6', '7', '8'];
+    expect(got.seeds).toEqual([seeds, seeds]);
+    expect(got.failed).toBe(0);
+    expect(got.moved).toBeGreaterThan(0);
+    const [cancelled, kept, left, resumedCancelled, onlyLeft] = got.stopped as [boolean, number, number, boolean, boolean];
+    expect([cancelled, resumedCancelled, onlyLeft]).toEqual([true, false, true]);
+    expect(kept).toBeGreaterThanOrEqual(3);
+    expect(left).toBeGreaterThan(0);
+    expect(kept + left).toBe(8);
+    expect(got.joined).toBe(true);
+    expect(got.first).toBe('4082cf84');
+    expect(got.row).toEqual(['5', true, true, true, { ok: true }]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('plays a party of characters built under core\'s rules to the checkout\'s own record, replays it, and refuses a forgery with core\'s paths', async () => {
+    const { page, errors } = await played();
+    const got = await page.evaluate(async () => {
+      const { engine, session, pool } = playtest;
+      type Input = import('../../src/engine/index.ts').RunInput;
+      const input = await (await fetch(new URL('data/party.json', document.baseURI))).json() as Input;
+      const run = await engine.makeRun(input);
+      const { initial } = await session.prepare(run);
+      const evidence = await session.play(run, 1);
+      const [batched] = (await pool.run(run, ['1'], null).done).records;
+      if (engine.failed(batched)) throw new Error(batched.error);
+      const { variant, metrics, cells, ...record } = batched;
+      const { hero, ally } = input.entrants!;
+      const swapped = await engine.makeRun({ ...input, entrants: { ally, hero } });
+      // The Fighter's export with ten more Hit Points than its build proves, and with a spell no step of it learned.
+      const forge = (change: (doc: any) => void): Input => {
+        const forged = structuredClone(input);
+        change(forged.entrants!.hero);
+        return forged;
+      };
+      const issues = (asked: Promise<unknown>) => asked.then(() => ['it played'], (error: Error) => (error instanceof engine.InputErrors ? error.issues.map((issue) => `${issue.code} ${issue.path}`) : [error.message]));
+      const refused: Record<string, string[][]> = {};
+      for (const [what, bad] of [
+        ['field', forge((doc) => { doc.entities[0].fields.hpBase += 10; })],
+        ['link', forge((doc) => { doc.links.push({ rel: 'learned', from: 'hero', to: 'fire-bolt' }); })],
+        ['missing', { ...input, entrants: { hero } }],
+      ] as [string, Input][]) {
+        const forged = await engine.makeRun(bad);
+        refused[what] = [[String(forged.hash !== run.hash)], await issues(session.prepare(forged)), await issues(session.play(forged, 1)), await issues(pool.run(forged, ['1'], null).done)];
+      }
+      const [again] = (await pool.run(run, ['1'], null).done).records;
+      return {
+        slots: Object.values(initial.entities).filter((entity) => ['hero', 'ally'].includes((entity as { fields: { seat?: string } }).fields.seat ?? '')).length,
+        wields: (initial.links.wields ?? []).length,
+        batch: JSON.stringify(batched), session: JSON.stringify(evidence.record) === JSON.stringify(record),
+        names: [variant === run.hash, evidence.variant === run.hash, swapped.hash === run.hash, swapped.rules === run.rules],
+        hashed: engine.hashLog(evidence.log) === evidence.record.logHash, decisions: engine.decisionsOf(evidence.log).length,
+        replay: await session.replay(run, evidence), refused,
+        after: [JSON.stringify(again) === JSON.stringify(batched), await session.replay(run, evidence)],
+      };
+    });
+    expect(got.slots).toBe(2);
+    expect(got.wields).toBeGreaterThanOrEqual(5);
+    // The same bytes from the installed package's batch worker as from the checkout's engine in this process.
+    expect(got.batch).toBe(partyRecord);
+    expect(got.session).toBe(true);
+    expect(got.names).toEqual([true, true, true, true]);
+    expect(got.hashed).toBe(true);
+    expect(got.decisions).toBeGreaterThan(0);
+    expect(got.replay).toEqual({ ok: true });
+    const each = (path: string) => [['true'], [path], [path], [path]];
+    expect(got.refused).toEqual({
+      field: each('invalid scenario.slots.hero.entities.0.fields.hpBase'),
+      link: each('invalid scenario.slots.hero.links.4'),
+      missing: each('invalid scenario.slots.ally'),
+    });
+    expect(got.after).toEqual([true, { ok: true }]);
+    expect(errors).toEqual([]);
     await page.close();
   });
 });
@@ -1075,5 +1215,120 @@ describe('the board in a second host, built for /library/maps/', () => {
     expect(await click(page, 'right', right)).toEqual({ cell: { x: 2, y: 2 }, entity: null });
     expect(errors).toEqual([]);
     await page.close();
+  });
+});
+
+// What the release rehearsal records of the candidate (`docs/testing.md`): what was packed and
+// installed, and what the second host cost to start in a browser of its own. The times and sizes
+// are written down and never judged: a machine decides them, and the owner reads them.
+describe('the rehearsal\'s report', () => {
+  /** The process ids under one, with the memory each holds, where `ps` can say. */
+  const processesUnder = (root: number): Promise<{ pid: number; rssKb: number }[]> => new Promise((resolve) => {
+    execFile('ps', ['-eo', 'pid=,ppid=,rss='], (error, out) => {
+      if (error) return resolve([]);
+      const rows = out.trim().split('\n').map((line) => line.trim().split(/\s+/).map(Number));
+      const found = new Map<number, number>();
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const [pid, parent, rss] of rows) {
+          if (!found.has(pid) && (parent === root || found.has(parent))) {
+            found.set(pid, rss);
+            grew = true;
+          }
+        }
+      }
+      resolve([...found].map(([pid, rssKb]) => ({ pid, rssKb })));
+    });
+  });
+
+  test('is written beside the tarball, with the candidate, the pin, the lockfile and what the second host cost to start', async () => {
+    const before = new Set((await processesUnder(process.pid)).map(({ pid }) => pid));
+    const own = await chromium.launch();
+    // The browser's own processes, by what this one did not have under it before.
+    const mine = async () => (await processesUnder(process.pid)).filter(({ pid }) => !before.has(pid));
+    let peakRssKb = 0;
+    let sampling = false;
+    const sampler = setInterval(async () => {
+      if (sampling) return;
+      sampling = true;
+      peakRssKb = Math.max(peakRssKb, (await mine()).reduce((sum, { rssKb }) => sum + rssKb, 0));
+      sampling = false;
+    }, 100);
+
+    /** One visit, from the address to a batch of two seeds: how long each step took, what was fetched for it, and the workers alive after it. */
+    const visit = async (context: import('playwright').BrowserContext) => {
+      const page = await context.newPage();
+      const fetched: Promise<number>[] = [];
+      page.on('response', (response) => fetched.push(response.body().then((body) => body.length, () => 0)));
+      const steps: Record<string, { ms: number; bytes: number; requests: number; workers: number }> = {};
+      let counted = 0;
+      let bytes = 0;
+      const step = async (name: string, act: () => Promise<unknown>) => {
+        const began = performance.now();
+        await act();
+        const ms = Math.round(performance.now() - began);
+        const sizes = await Promise.all(fetched.slice(counted));
+        steps[name] = { ms, bytes: sizes.reduce((sum, size) => sum + size, 0), requests: sizes.length, workers: page.workers().length };
+        counted += sizes.length;
+        bytes += steps[name].bytes;
+      };
+      const status = (pattern: RegExp) => page.waitForFunction((source) => new RegExp(source).test(document.getElementById('status')!.textContent ?? ''), pattern.source);
+      await step('page', () => page.goto(`${origin}${BASE}`, { waitUntil: 'load' }));
+      await step('start', async () => { await page.click('#start'); await status(/^Ready/); });
+      await step('sessionWorker', () => page.evaluate(() => playtest.session.prepare(playtest.runs['worg-vs-scout']).then(() => null)));
+      await step('firstPlay', async () => { await page.click('#play'); await status(/^Played worg-vs-scout/); });
+      await step('playAgain', () => page.evaluate(() => playtest.session.play(playtest.runs['worg-vs-scout'], 2).then(() => null)));
+      await step('firstBatch', () => page.evaluate(() => playtest.pool.run(playtest.runs['worg-vs-scout'], ['1', '2'], null).done.then(() => null)));
+      await step('batchAgain', () => page.evaluate(() => playtest.pool.run(playtest.runs['worg-vs-scout'], ['3', '4'], null).done.then(() => null)));
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Performance.enable');
+      const { metrics } = await cdp.send('Performance.getMetrics') as { metrics: { name: string; value: number }[] };
+      const pageHeapBytes = metrics.find(({ name }) => name === 'JSHeapUsedSize')?.value ?? null;
+      await page.close();
+      return { steps, bytes, requests: counted, pageHeapBytes };
+    };
+
+    const context = await own.newContext();
+    const cold = await visit(context);
+    const warm = await visit(context);
+    clearInterval(sampler);
+    const processes = (await mine()).length;
+    const chromiumVersion = own.version();
+    await own.close();
+
+    // Nothing of the engine before the tester starts, one worker for the session, and one more for each of the pool's two.
+    for (const { steps } of [cold, warm]) {
+      expect([steps.page.workers, steps.start.workers, steps.firstPlay.workers, steps.firstBatch.workers, steps.batchAgain.workers]).toEqual([0, 0, 1, 3, 3]);
+      expect(steps.page.bytes).toBeLessThan(steps.start.bytes);
+      expect([steps.playAgain.requests, steps.batchAgain.requests]).toEqual([0, 0]);
+    }
+
+    const lockfile = readFileSync(`${consumer}/package-lock.json`);
+    const lock = JSON.parse(lockfile.toString()) as { packages: Record<string, { version: string; resolved: string; integrity: string }> };
+    const { resolved, ...installed } = lock.packages[`node_modules/${release.name}`];
+    expect(installed.integrity).toBe(release.integrity);
+    const { reach, sources, ...candidate } = release as Release & Record<string, unknown>;
+    const report = {
+      candidate,
+      pin: JSON.parse(readFileSync(`${consumer}/src/pin.json`, 'utf8')) as unknown,
+      fixtures: PINNED,
+      lockfile: { sha256: createHash('sha256').update(lockfile).digest('hex'), installed, tools: Object.fromEntries(['typescript', 'vite'].map((name) => [name, lock.packages[`node_modules/${name}`].version])) },
+      environment: {
+        node: process.version, chromium: chromiumVersion, platform: `${platform()} ${arch()}`, cpus: cpus().length, cpu: cpus()[0]?.model ?? null,
+        memoryMb: Math.round(totalmem() / 2 ** 20),
+      },
+      method: {
+        visits: 'One headless Chromium launched for this alone, with an empty cache. `cold` is its first visit to the site built for /library/playtest/, and `warm` a second page in the same context. The server sends no cache headers and does not compress.',
+        steps: 'page: the address until `load`. start: the click until the page says Ready (the data, its digests, the engine and both runs). sessionWorker: the first `prepare`, which makes the worker, loads core in it and compiles 5e. firstPlay and playAgain: seeds 1 and 2 of Worg vs Scout in that worker. firstBatch: seeds 1 and 2 on a pool of two, which makes both workers and compiles in each. batchAgain: seeds 3 and 4 on the same pool.',
+        bytes: 'The length of every response body the page and its workers were given during the step, as served.',
+        workers: 'The page\'s workers alive after the step.',
+        memory: '`peakRssMb` is the most the browser\'s processes held together, as `ps` gives resident memory every 100 ms over both visits; pages shared between processes are counted in each, and it is null where `ps` can\'t say. `pageHeapBytes` is the page\'s own JavaScript heap at the end of a visit, without its workers. Node\'s is `process.resourceUsage().maxRSS` after seed 1 of both fixtures, and its time runs from the imports to the last record.',
+      },
+      node: { ms: nodeRun.cost.ms, peakRssMb: Math.round(nodeRun.cost.peakRssKb / 1024) },
+      browser: { cold, warm, processes, peakRssMb: peakRssKb > 0 ? Math.round(peakRssKb / 1024) : null },
+    };
+    writeFileSync(`${root}dist/package/rehearsal.json`, `${JSON.stringify(report, null, 2)}\n`);
+    expect(JSON.parse(readFileSync(`${root}dist/package/rehearsal.json`, 'utf8'))).toMatchObject({ candidate: { integrity: release.integrity, coreCommit: CORE_COMMIT }, fixtures: PINNED });
   });
 });

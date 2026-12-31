@@ -5,7 +5,7 @@
 
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
-  CORE_COMMIT, CompileError, Match, exportEntities, fold, loadScenario, type CompileIssue, type ExportDoc, type GameEvent,
+  CORE_COMMIT, CompileError, fold, loadScenario, type CompileIssue, type ExportDoc, type GameEvent,
 } from '../src/core.ts';
 import { resumeBlocks, staleness, type Batch } from '../src/analyze/batches.ts';
 import { runJob } from '../src/analyze/metrics.ts';
@@ -16,6 +16,7 @@ import { branch, choiceOf, decisionAt, play } from '../src/engine/session.ts';
 import { StateCache, decisionsOf } from '../src/log/cursor.ts';
 import { Project } from '../src/project/project.ts';
 import { coreProject } from './helpers.ts';
+import { builtCharacter, partyFight } from './party.ts';
 import { threads, useThreads, type Thread } from './threads.ts';
 
 const seen = vi.hoisted(() => ({ compiled: 0 }));
@@ -32,41 +33,9 @@ const { registry } = rules;
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const bytes = (value: unknown) => JSON.stringify(value);
 
-/** A level 1 character of a class's quick build, as core exports it when the build has ended. */
-function built(preset: string): ExportDoc {
-  const doc = {
-    format: 4, scenario: { id: 'creation' }, ruleset: { id: registry.id, version: registry.version }, seats: { player: {}, referee: { referee: true } },
-    space: { width: 4, height: 4, levels: 2 }, end: [], limits: { maxDecisions: 2000 }, build: true,
-    entities: [{ id: 'armory', from: 'armory' }, { id: 'hero', from: 'new-character', fields: { seat: 'player', side: 'heroes', pos: [0, 0, 0], startLevel: 1 } }],
-  };
-  const match = new Match(registry, loadScenario(registry, doc, { content: rules.content }), 1);
-  let taken = false;
-  for (let decision = match.advance(); decision; decision = match.advance()) {
-    const quick: number = taken ? -1 : decision.options.findIndex((option) => option.intent === preset);
-    taken ||= quick >= 0;
-    // Otherwise an Orc acolyte who stops shopping and takes fixed Hit Points, as core's own tests build one.
-    match.submit(quick >= 0 ? quick : Math.max(0, decision.options.findIndex((option) => option.intent === 'doneShopping' || option.intent === 'fixedHitPoints'
-      || option.params.species === 'orc' || option.params.background === 'acolyte')));
-  }
-  expect(taken).toBe(true);
-  return plain(exportEntities(match, ['hero']));
-}
-
-const fighter = built('quickFighter');
-const barbarian = built('quickBarbarian');
-
-/** The worg's fight, with a slot for each of two adventurers in the scout's place. */
-const fight = {
-  format: 4, scenario: { id: 'worg-vs-party', title: 'Worg against a party' }, ruleset: { id: registry.id, version: registry.version },
-  seats: { wild: { behavior: 'hunter' }, hero: { behavior: 'skirmisher' }, ally: { behavior: 'skirmisher' }, referee: { referee: true } },
-  space: { width: 24, height: 12, levels: 2 },
-  slots: {
-    hero: { kind: 'creature', fields: { seat: 'hero', side: 'adventurers', pos: [20, 6, 0] } },
-    ally: { kind: 'creature', fields: { seat: 'ally', side: 'adventurers', pos: [20, 4, 0] } },
-  },
-  entities: [{ id: 'worg', from: 'worg', fields: { seat: 'wild', side: 'monsters', pos: [2, 6, 0] } }],
-  end: (worg.scenario as { end: unknown }).end,
-};
+const fighter = builtCharacter(rules, 'quickFighter');
+const barbarian = builtCharacter(rules, 'quickBarbarian');
+const fight = partyFight(rules, worg);
 const given = (entrants?: Record<string, ExportDoc>, scenario: unknown = fight): RunInput => ({ ...worg, scenario, bind: {}, ...(entrants ? { entrants } : {}) });
 const input = given({ hero: fighter, ally: barbarian });
 /** Other variants of the same rules: enough of them push one out of what a thread holds. */
@@ -211,7 +180,7 @@ describe('what names a variant with entrants', () => {
   });
   const variants: [string, RunInput][] = [
     ['a slot', given({ hero: barbarian, ally: fighter })],
-    ['an export', given({ hero: fighter, ally: built('quickRogue') })],
+    ['an export', given({ hero: fighter, ally: builtCharacter(rules, 'quickRogue') })],
     ['a proof', given({ hero: proofChanged, ally: barbarian })],
     ['a field with its proof unchanged', given({ hero: changed(fighter, (doc) => { doc.entities[0].fields.hpBase += 10; }), ally: barbarian })],
     ['a slot more', given({ hero: fighter, ally: barbarian, ghost: fighter })],
