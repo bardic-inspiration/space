@@ -97,3 +97,69 @@ Signal overrides name arguments. Use `kind: point` or `entity` with `to`,
 `line` or `projectile` with `from` and `to`, or `area` with `cells`. A line or
 projectile can also `flash` its destination. A color alone restyles stock
 geometry. Unknown signals and invalid references produce diagnostics.
+
+## Batch history
+
+**Run** in Analyze always starts a new batch, in a folder of its own:
+`studio/batches/<ruleset>/<variant>/run-<uuid>/`. The folder's path is the
+run's name. Two runs of the same range and variant stay two runs, and both
+are there when the folder is opened again. A new run plays every seed, takes
+nothing from another run and never lands on a folder that exists. A legacy
+`<hash>/` folder beside them is read the same way.
+
+Each folder holds a format-1 `batch.yaml` and a `records.jsonl` with one line
+per seed, in seed order ([`batches.ts`](../src/analyze/batches.ts)). `ran` in
+`batch.yaml` is when the run started, in UTC. The clock and the UUID are in no
+record and no hash, so the same range of the same variant gives the same
+`records.jsonl` in each run.
+
+The list tells runs apart by variant, the first eight characters of the UUID
+(a legacy folder's hash), the start time, the inclusive range, how many seeds
+are recorded, how many of those failed, and whether the run is partial,
+complete or running. A legacy run that never noted its start says `time
+unknown`. A run is partial while it holds fewer seeds than its range.
+Selecting runs compares them by path, and wherever two are read together each
+is named with its short ID.
+
+A row of the table opens its seed in Run only when the run's variant still
+resolves to the hash the record was played on and the core is the same. The
+regenerated log is then checked against the record's `logHash`. Otherwise the
+row is refused with the reason, and the match on the board stays. A failed
+seed is a record: it shows as `failed`, counts as recorded, and a click shows
+its error.
+
+### Resume
+
+Cancel keeps the records that came in and the range that was asked for.
+**Resume** on a partial run plays only the seeds that run has no record for,
+into that run. Earlier lines are kept, a failed seed is not played again, and
+the result is the file an uninterrupted run gives. When it started doesn't
+change.
+
+The variant, the core commit, the metrics and the records are checked when
+Resume is pressed. A run is not resumed, and says why, when:
+
+- its variant is gone, has errors or no longer resolves to its hash;
+- it was played on another core;
+- the metrics changed;
+- `records.jsonl` has a line that can't be read, a seed twice, a seed outside
+  the range or a record of another variant.
+
+Such a run stays readable, and its name carries `stale` in comparisons. A
+heatmap is drawn over the run's own variant's map, so a run whose variant
+changed is not drawn at all. A run stale only by its metrics is drawn and
+marked.
+
+### Delete
+
+**Delete** asks with the run's name and path. Declining changes nothing.
+Confirming removes that run's folder, its selection and its heatmap, and no
+other run. The folder is asked first: if it refuses, the error is shown and
+the run stays listed, selected and held.
+
+A run that is playing is refused. So is any path that isn't
+`studio/batches/<ruleset>/<variant>/<name>` with a `batch.yaml` that reads,
+and any folder with another run inside it.
+
+A run the folder refuses to take is shown with an error that says it lasts
+only for the page.
