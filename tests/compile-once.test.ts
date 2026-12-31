@@ -4,10 +4,10 @@
 
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { canonical, rulesHash, variantHash } from '../src/engine/input.ts';
-import { SessionClient } from '../src/engine/client.ts';
+import { BatchPool, SessionClient } from '../src/engine/client.ts';
 import { studio } from '../src/ui/studio.ts';
 import { exampleProject } from './helpers.ts';
-import { threads, useThreads } from './threads.ts';
+import { threads, useThreads, type Thread } from './threads.ts';
 
 const seen = vi.hoisted(() => ({ events: [] as string[] }));
 vi.mock('../src/core.ts', async (original) => {
@@ -169,12 +169,81 @@ async function studioProject() {
   return Project.open(exampleProject());
 }
 
+const small = [['junkyard', '@yard'], ['pathfinder-2e-slice', 'citadel'], ['holdem', '@four-handed']] as const;
+const runOf = async (ruleset: string, variant: string, bind?: Record<string, string>) => {
+  const resolved = (await studioProject()).resolve(ruleset, variant)!;
+  const input = bind ? { ...resolved.input, bind } : resolved.input;
+  return { input, hash: await variantHash(input), rules: await rulesHash(input) };
+};
+
+test('a batch worker keeps the rules of one ruleset: another releases them with their variants, and it asks for the input again', async () => {
+  useThreads();
+  const worker = new Worker('batch.worker.ts') as unknown as Worker & Thread;
+  const [yard, rebound, holdem] = await Promise.all([runOf(...small[0]), runOf(...small[0], { rust: 'random' }), runOf(...small[2])]);
+  expect(rebound.rules).toBe(yard.rules);
+  expect(rebound.hash).not.toBe(yard.hash);
+  /** Sends one job, with its input or without, and gives the answer as the bytes that came back. */
+  const job = (run: typeof yard, seed: string, withInput: boolean) => new Promise<string>((resolve) => {
+    worker.onmessage = ({ data }) => resolve(JSON.stringify(data));
+    worker.postMessage({ type: 'job', id: 0, hash: run.hash, rules: run.rules, seed, metrics: null, ...(withInput ? { input: run.input } : {}) });
+  });
+  const needsInput = JSON.stringify({ id: 0, type: 'need-input' });
+  seen.events.length = 0;
+
+  // Two variants of the same rules: one compile, and both are held.
+  const first = await job(yard, '1', true);
+  const other = await job(rebound, '1', true);
+  expect(await job(yard, '1', false)).toBe(first);
+  expect(await job(rebound, '1', false)).toBe(other);
+  expect(compiles()).toBe(1);
+
+  // Other rules: the junkyard's registry and both of its variants go.
+  expect(JSON.parse(await job(holdem, '1', true)).type).toBe('record');
+  expect(compiles()).toBe(2);
+  expect(await job(yard, '1', false)).toBe(needsInput);
+  expect(await job(rebound, '1', false)).toBe(needsInput);
+  expect(compiles()).toBe(2);
+
+  // Sent again, the junkyard compiles once more and plays the same bytes.
+  expect(await job(yard, '1', true)).toBe(first);
+  expect(await job(rebound, '1', true)).toBe(other);
+  expect(compiles()).toBe(3);
+  expect(await job(holdem, '1', false)).toBe(needsInput);
+}, 120000);
+
+test('the pool keeps its workers for a batch of the same rules, and starts new ones for a batch of other rules', async () => {
+  useThreads();
+  const stopped: Thread[] = [];
+  const pool = new BatchPool(1, () => {
+    const worker = new Worker('batch.worker.ts') as unknown as Worker & Thread;
+    worker.terminate = () => void stopped.push(worker);
+    return worker;
+  });
+  const [yard, rebound, holdem] = await Promise.all([runOf(...small[0]), runOf(...small[0], { rust: 'random' }), runOf(...small[2])]);
+  const play = async (run: typeof yard, seeds: string[]) => JSON.stringify((await pool.run(run, seeds, null).done).records);
+  seen.events.length = 0;
+
+  const first = await play(yard, ['1', '2']);
+  await play(rebound, ['1']);
+  await play(yard, ['3']);
+  expect(threads).toHaveLength(1);
+  expect(stopped).toEqual([]);
+  expect(compiles()).toBe(1);
+
+  await play(holdem, ['1']);
+  expect(threads).toHaveLength(2);
+  expect(stopped).toEqual([threads[0]]);
+
+  // Back to the junkyard: a new worker, sent the input with its first job, plays the same bytes.
+  expect(await play(yard, ['1', '2'])).toBe(first);
+  expect(threads).toHaveLength(3);
+  expect(stopped).toEqual([threads[0], threads[1]]);
+  expect(threads[2].sent.map((message) => message.input !== undefined)).toEqual([true, false]);
+  expect(threads[2].answered.map((message) => message.type)).toEqual(['record', 'record']);
+  expect(compiles()).toBe(3);
+}, 120000);
+
 describe('the session client', () => {
-  const small = [['junkyard', '@yard'], ['pathfinder-2e-slice', 'citadel'], ['holdem', '@four-handed']] as const;
-  const runOf = async (ruleset: string, variant: string) => {
-    const { input } = (await studioProject()).resolve(ruleset, variant)!;
-    return { input, hash: await variantHash(input), rules: await rulesHash(input) };
-  };
 
   test('sends a worker its input once per hash, and again when the worker has dropped it', async () => {
     useThreads();

@@ -97,10 +97,22 @@ Forking, the debug overlay and scores are the tester's, and take no view. Build 
 
 ## Compiled once
 
-Compiling takes two steps. The first compiles the rules: the kit, ruleset, modules, extensions, behavior sets and content. The second loads the scenario on its map and binds its seats. The page, the session worker and each batch worker keep the rules of the last two rulesets, and the last few variants loaded against them. So editing a scenario, a map or a binding, or switching between scenarios that share their rules, compiles no rules.
+Compiling takes two steps. The first compiles the rules: the kit, ruleset, modules, extensions, behavior sets and content. The second loads the scenario on its map and binds its seats. Each thread keeps what it compiled in a cache of its own:
+
+| Thread | Rules kept | Variants kept |
+|---|---|---|
+| The page | The last two rulesets | The last four loaded against them |
+| The session worker | The last two rulesets | The last four loaded against them |
+| Each batch worker | One ruleset | The last four loaded against it |
+
+So editing a scenario, a map or a binding, or switching between scenarios that share their rules, compiles no rules in any of them.
+
+A batch worker that is given a job of other rules releases the rules it held, with every variant loaded against them, and asks for the input of a variant it released.
+
+The pool goes further: a batch of other rules than the last one's ends the workers and starts new ones, which compile the rules again. A worker that has played D&D is slower at a small game for as long as it holds D&D's rules, and for one batch after it releases them. On new workers a batch takes what it takes on a fresh page.
 
 A document is hashed once for as long as its text stands. The variant hash is taken over the hashes of the documents, the bindings and the core commit.
 
-A worker is sent an input once per variant hash. A worker that has dropped it asks again.
+A worker is sent an input once per variant hash. A worker that has dropped it asks again and is sent it.
 
 While the page parses and compiles rules it doesn't hold, the top bar says "Loading the rules…".

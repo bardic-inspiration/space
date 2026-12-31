@@ -122,6 +122,8 @@ export class BatchPool {
   private readonly size: number;
   private readonly make: () => Worker;
   private busy = false;
+  /** The rules of the last batch. A batch of other rules starts on new workers. */
+  private rules: string | null = null;
 
   constructor(size: number = poolSize(), make: () => Worker = () => new Worker(new URL('./batch.worker.ts', import.meta.url), { type: 'module' })) {
     this.size = size;
@@ -136,6 +138,9 @@ export class BatchPool {
   run(run: Run, seeds: string[], metrics: MetricsDoc | null, onRecord?: (record: BatchRecord, done: number, total: number) => void): BatchHandle {
     if (this.busy) throw new Error('the pool is already running a batch');
     this.busy = true;
+    // A worker that has played other rules is slower at these, even with those rules released.
+    if (this.rules !== run.rules) this.dispose();
+    this.rules = run.rules;
     while (this.workers.length < Math.min(this.size, Math.max(1, seeds.length))) {
       this.workers.push(this.make());
       this.holds.push([]);
