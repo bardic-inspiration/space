@@ -21,8 +21,8 @@ npm run validate
 
 - **One concern per PR**, on a branch from `main`. Link its issue, or state
   the task in the description.
-- **Test first, and `npm run validate` green before you push** — CI runs the same
-  command.
+- **Test first, and `npm run validate` green before you push** — CI runs
+  the part of it your changes reach ([`docs/testing.md`](docs/testing.md)).
 - **PRs land by squash merge:** the title becomes the commit subject on `main`
   and the description its body, so write both for `git log`. CI checks both.
 - **Never force-push a pushed branch**; merge `main` in to catch up.

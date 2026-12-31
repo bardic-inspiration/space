@@ -1,5 +1,6 @@
-# The merge gate: one command, the same here and locally (AGENTS.md "Commands"). A docs-only PR
-# skips the checks, but the job still runs, because a required check that never reports blocks forever.
+# The merge gate. A PR runs the tests its changes can reach, and a push to main runs them all
+# (docs/testing.md "What CI runs"). `gate` is the one check GitHub requires. A docs-only PR skips it,
+# which GitHub counts as passed; a path filter on the workflow would leave it unreported and block the PR.
 name: CI
 
 on:
@@ -19,28 +20,73 @@ jobs:
   classify:
     uses: bardic-inspiration/agent-kit/.github/workflows/classify.yml@main
 
-  gate:
+  types:
     needs: classify
-    if: ${{ !cancelled() }}
+    if: needs.classify.outputs.docs-only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-node@v7
-        if: needs.classify.outputs.docs-only != 'true'
         with:
           node-version: 22
           cache: npm
+      - run: npm ci
+      - run: npm run typecheck
 
-      - name: Install
-        if: needs.classify.outputs.docs-only != 'true'
-        run: npm ci
+  unit:
+    needs: classify
+    if: needs.classify.outputs.docs-only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      # A PR is checked out as its merge into the base, so the first parent is the base.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --shard ${{ matrix.shard }}/2 ${{ github.event_name == 'pull_request' && '--changed HEAD^1' || '' }}
 
-      - name: Install Chromium
-        if: needs.classify.outputs.docs-only != 'true'
-        run: npx playwright install --with-deps chromium
+  browser:
+    needs: classify
+    if: contains(fromJSON(needs.classify.outputs.groups), 'site')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run test:browser -- --shard ${{ matrix.shard }}/3
 
-      - name: Check
-        if: needs.classify.outputs.docs-only != 'true'
-        run: npm run validate
+  # Runs after a failure or a cancellation too: skipped, it would count as passed.
+  gate:
+    needs: [classify, types, unit, browser]
+    if: ${{ always() && needs.classify.outputs.docs-only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed, or wasn't needed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success|skipped) ;; *) exit 1 ;; esac
+          done

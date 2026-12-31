@@ -49,6 +49,8 @@ export default defineConfig({
   worker: { format: 'es' },
   build: { target: 'es2022', chunkSizeWarningLimit: 4000 },
   test: {
+    // What reaches every test without being imported by it: `--changed` runs them all when one of these changes.
+    forceRerunTriggers: ['**/package.json', '**/package-lock.json', '**/vite.config.ts', '**/tsconfig.json', '**/examples/**', '**/.github/workflows/ci.yml'],
     projects: [
       project('unit', ['tests/*.test.ts'], 120000),
       project('browser', ['tests/browser/*.test.ts'], 240000, { hookTimeout: 120000, fileParallelism: false }),
