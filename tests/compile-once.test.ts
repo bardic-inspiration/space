@@ -3,7 +3,7 @@
 // messages: the store and the real worker scripts run here (`threads.ts`).
 
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { canonical, rulesHash, variantHash } from '../src/engine/input.ts';
+import { canonical, makeRun, rulesHash, variantHash } from '../src/engine/input.ts';
 import { BatchPool, SessionClient } from '../src/engine/client.ts';
 import { studio } from '../src/ui/studio.ts';
 import { exampleProject } from './helpers.ts';
@@ -171,9 +171,8 @@ async function studioProject() {
 
 const small = [['junkyard', '@yard'], ['pathfinder-2e-slice', 'citadel'], ['holdem', '@four-handed']] as const;
 const runOf = async (ruleset: string, variant: string, bind?: Record<string, string>) => {
-  const resolved = (await studioProject()).resolve(ruleset, variant)!;
-  const input = bind ? { ...resolved.input, bind } : resolved.input;
-  return { input, hash: await variantHash(input), rules: await rulesHash(input) };
+  const { input } = (await studioProject()).resolve(ruleset, variant)!;
+  return makeRun(bind ? { ...input, bind } : input);
 };
 
 test('a batch worker keeps the rules of one ruleset: another releases them with their variants, and it asks for the input again', async () => {
@@ -259,16 +258,5 @@ describe('the session client', () => {
     expect((await client.play(first, 1)).record.logHash).toBe(played.record.logHash);
     expect(thread.sent.map((message) => message.input !== undefined)).toEqual([false, true]);
     expect(thread.answered.map((message) => message.type)).toEqual(['need-input', 'played']);
-  });
-
-  test('a play that a newer one has superseded is not sent again when the worker asks for its input', async () => {
-    const worker = { onmessage: null as ((event: { data: unknown }) => void) | null, sent: [] as { type: string; id: number; input?: unknown }[], postMessage(message: never) { this.sent.push(message); }, terminate() {} };
-    const client = new SessionClient(worker as unknown as Worker);
-    const run = await runOf(...small[0]);
-    const old = client.play(run, 1);
-    void client.play(run, 2);
-    worker.onmessage!({ data: { id: 1, type: 'need-input' } });
-    await expect(old).rejects.toThrow('cancelled');
-    expect(worker.sent.filter((message) => message.type === 'play')).toHaveLength(2);
   });
 });

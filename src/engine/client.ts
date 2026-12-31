@@ -1,14 +1,22 @@
-// The page's side of the workers: the session worker as promises, and the
-// batch pool as a queue of seeds.
+// The page's side of the workers, and all a host needs of them: the session
+// worker as promises, and the batch pool as a queue of seeds. A host is given
+// no message and no request id.
+//
+// Each request belongs to one client and one worker. A worker that is
+// stopped, or fails, is not used again: its handlers are taken off, and the
+// next request makes another. So a reply that comes late finds nothing to
+// answer.
 
-import type { GameEvent, HostCall, MatchRecord } from '../core.ts';
+import { CORE_COMMIT, type GameEvent, type HostCall, type State } from '../core.ts';
 import type { BatchRecord, MetricsDoc } from '../analyze/metrics.ts';
-import { HELD, type Run } from './cache.ts';
+import { HELD } from './cache.ts';
+import { Incompatible, incompatibility, notDecision, type MatchEvidence } from './evidence.ts';
+import type { Run } from './input.ts';
 import type { CallsAt, IntentAnswer } from './inspect.ts';
 import type { BatchReply, BatchRequest, Issue, SessionReply, SessionRequest } from './protocol.ts';
 import type { DecisionInfo, ForkSteps } from './session.ts';
 
-/** Core refused the input: every reason, by path. */
+/** Core refused the input: every reason, by path, with core's code for each. */
 export class InputErrors extends Error {
   readonly issues: Issue[];
   constructor(issues: Issue[]) {
@@ -16,117 +24,221 @@ export class InputErrors extends Error {
     this.issues = issues;
   }
 }
+/** The request was stopped: by `cancelPlay`, by a newer play, or by `dispose`. */
 export class Cancelled extends Error {}
 
-export type { Run };
+export { Incompatible };
+export type { MatchEvidence, Run };
 
 type Unsent<T> = T extends unknown ? Omit<T, 'id' | 'hash' | 'rules' | 'input'> : never;
+type Reply<T extends SessionReply['type']> = Extract<SessionReply, { type: T }>;
+
+interface Asked {
+  run: Run;
+  request: Unsent<SessionRequest>;
+  /** The id it was last sent under. A reply under any other is not its. */
+  id: number;
+  resolve(reply: SessionReply): void;
+  reject(error: Error): void;
+}
+
+const failure = (event: { message?: string } | undefined, what: string): Error => new Error(event?.message || `the ${what} worker failed`);
+
+const sessionWorker = () => new Worker(new URL('./session.worker.ts', import.meta.url), { type: 'module' });
+const batchWorker = () => new Worker(new URL('./batch.worker.ts', import.meta.url), { type: 'module' });
 
 export class SessionClient {
-  private readonly worker: Worker;
+  private readonly make: () => Worker;
+  private worker: Worker | null = null;
   private next = 1;
-  private readonly waiting = new Map<number, { resolve(reply: SessionReply): void }>();
-  private latestPlay = 0;
+  /** The request the worker has, and those waiting for it to answer. The worker is sent one at a time. */
+  private active: Asked | null = null;
+  private readonly queue: Asked[] = [];
   /** The hashes the worker was last sent an input for. It may have dropped one since, and then asks. */
   private holds: string[] = [];
+  private disposed = false;
 
-  constructor(worker: Worker = new Worker(new URL('./session.worker.ts', import.meta.url), { type: 'module' })) {
-    this.worker = worker;
-    worker.onmessage = (event: MessageEvent<SessionReply>) => {
-      this.waiting.get(event.data.id)?.resolve(event.data);
-      this.waiting.delete(event.data.id);
-    };
+  constructor(make: () => Worker = sessionWorker) {
+    this.make = make;
   }
 
-  private async ask(run: Run, request: Unsent<Exclude<SessionRequest, { type: 'cancel' }>>): Promise<SessionReply> {
-    const id = this.next++;
-    if (request.type === 'play') {
-      if (this.latestPlay) this.cancel(this.latestPlay);
-      this.latestPlay = id;
-    }
-    const send = (withInput: boolean) => new Promise<SessionReply>((resolve) => {
-      this.waiting.set(id, { resolve });
-      this.holds = [...this.holds.filter((hash) => hash !== run.hash), run.hash].slice(-HELD);
-      this.worker.postMessage({ ...request, id, hash: run.hash, rules: run.rules, ...(withInput ? { input: run.input } : {}) } as SessionRequest);
+  private ask<T extends SessionReply['type']>(run: Run, request: Unsent<SessionRequest>, type: T): Promise<Reply<T>> {
+    if (this.disposed) return Promise.reject(new Error('the session client is disposed'));
+    if (request.type === 'play') this.cancelPlay();
+    return new Promise<SessionReply>((resolve, reject) => {
+      this.queue.push({ run, request, id: 0, resolve, reject });
+      this.pump();
+    }).then((reply) => {
+      if (reply.type === 'errors') throw new InputErrors(reply.errors);
+      if (reply.type === 'error') throw new Error(reply.error);
+      if (reply.type === 'refused') throw new Incompatible(reply.error);
+      if (reply.type !== type) throw new Error(`unexpected ${reply.type}`);
+      return reply as Reply<T>;
     });
-    let reply = await send(!this.holds.includes(run.hash));
-    if (reply.type === 'need-input') {
-      // Sent again, a superseded play would supersede the one that took its place.
-      if (request.type === 'play' && this.latestPlay !== id) throw new Cancelled('cancelled');
-      reply = await send(true);
+  }
+
+  /** Sends the worker the next request, when it has none. */
+  private pump(): void {
+    if (this.active || this.disposed) return;
+    const asked = this.active = this.queue.shift() ?? null;
+    if (asked) this.send(asked, !this.holds.includes(asked.run.hash));
+  }
+
+  private send(asked: Asked, withInput: boolean): void {
+    const { run } = asked;
+    asked.id = this.next++;
+    try {
+      const worker = this.worker ??= this.start();
+      worker.postMessage({ ...asked.request, id: asked.id, hash: run.hash, rules: run.rules, ...(withInput ? { input: run.input } : {}) } as SessionRequest);
+      this.holds = [...this.holds.filter((hash) => hash !== run.hash), run.hash].slice(-HELD);
+    } catch (error) {
+      this.active = null;
+      asked.reject(error as Error);
+      this.pump();
     }
-    if (reply.type === 'errors') throw new InputErrors(reply.errors);
-    if (reply.type === 'error') throw new Error(reply.error);
-    if (reply.type === 'cancelled') throw new Cancelled('cancelled');
-    return reply;
   }
 
-  cancel(id: number): void {
-    if (this.waiting.has(id)) this.worker.postMessage({ type: 'cancel', id } satisfies SessionRequest);
+  private start(): Worker {
+    const worker = this.make();
+    worker.onmessage = (event: MessageEvent<SessionReply>) => {
+      const asked = this.active;
+      if (worker !== this.worker || !asked || event.data.id !== asked.id) return;
+      if (event.data.type === 'need-input') return this.send(asked, true);
+      this.active = null;
+      asked.resolve(event.data);
+      this.pump();
+    };
+    worker.onerror = (event) => {
+      if (worker !== this.worker) return;
+      const asked = this.active;
+      this.active = null;
+      this.stop();
+      asked?.reject(failure(event, 'session'));
+      this.pump();
+    };
+    return worker;
   }
 
-  async play(run: Run, seed: string | number): Promise<{ log: GameEvent[]; record: MatchRecord }> {
-    const reply = await this.ask(run, { type: 'play', seed: String(seed) });
-    if (reply.type !== 'played') throw new Error(`unexpected ${reply.type}`);
-    return { log: reply.log, record: reply.record };
+  /** Ends the worker, and with it whatever it was doing and holds. The next request makes another. */
+  private stop(): void {
+    const { worker } = this;
+    if (!worker) return;
+    this.worker = null;
+    this.holds = [];
+    worker.onmessage = worker.onerror = null;
+    worker.terminate();
   }
 
-  async decision(run: Run, log: GameEvent[], logHash: string, seq: number, bind?: Record<string, string>): Promise<DecisionInfo> {
-    const reply = await this.ask(run, { type: 'decision', log, logHash, seq, bind });
-    if (reply.type !== 'decision') throw new Error(`unexpected ${reply.type}`);
-    return reply.decision;
+  /**
+   * Stops the play in hand, whose promise rejects with `Cancelled`. A play
+   * the worker is in the middle of ends with its worker, since nothing else
+   * interrupts a match; one that waits is taken out of the line. Other
+   * requests are kept, and go to the next worker.
+   */
+  cancelPlay(): void {
+    const stopped: Asked[] = [];
+    if (this.active?.request.type === 'play') {
+      stopped.push(this.active);
+      this.active = null;
+      this.stop();
+    }
+    for (let i = this.queue.length - 1; i >= 0; i--) if (this.queue[i].request.type === 'play') stopped.push(...this.queue.splice(i, 1));
+    for (const asked of stopped) asked.reject(new Cancelled('cancelled'));
+    this.pump();
   }
 
-  async explain(run: Run, log: GameEvent[], logHash: string, seq: number, intent: string): Promise<IntentAnswer | null> {
-    const reply = await this.ask(run, { type: 'explain', log, logHash, seq, intent });
-    if (reply.type !== 'explained') throw new Error(`unexpected ${reply.type}`);
-    return reply.answer;
+  /** Compiles the rules, loads the scenario and checks the seat bindings, in the worker. Nothing is played. */
+  async prepare(run: Run): Promise<{ initial: State; setupCount: number }> {
+    const { initial, setupCount } = await this.ask(run, { type: 'prepare' }, 'prepared');
+    return { initial, setupCount };
   }
 
-  async calls(run: Run, log: GameEvent[], logHash: string, seq: number, intent: string, at: CallsAt): Promise<HostCall[]> {
-    const reply = await this.ask(run, { type: 'calls', log, logHash, seq, intent, at });
-    if (reply.type !== 'calls') throw new Error(`unexpected ${reply.type}`);
-    return reply.calls;
+  /** Plays a seed to its end. A newer play supersedes one still in hand. */
+  async play(run: Run, seed: string | number): Promise<MatchEvidence> {
+    const { log, record } = await this.ask(run, { type: 'play', seed: String(seed) }, 'played');
+    return { core: CORE_COMMIT, variant: run.hash, record, log };
   }
 
-  async branch(run: Run, log: GameEvent[], logHash: string, seq: number, steps: ForkSteps, binds?: Record<string, string>): Promise<{ log: GameEvent[]; record: MatchRecord }> {
-    const reply = await this.ask(run, { type: 'branch', log, logHash, seq, steps, binds });
-    if (reply.type !== 'played') throw new Error(`unexpected ${reply.type}`);
-    return { log: reply.log, record: reply.record };
+  /** The request for a log that is evidence of the run. Throws `Incompatible` for one that is not, before anything is asked. */
+  private shown(run: Run, evidence: MatchEvidence, seq?: number) {
+    const refusal = incompatibility(run, evidence) ?? (seq === undefined ? null : notDecision(evidence.log, seq));
+    if (refusal) throw new Incompatible(refusal);
+    const { ruleset, version, scenario, logHash } = evidence.record;
+    return { log: evidence.log, logHash, record: { ruleset, version, scenario } };
   }
 
-  async replay(run: Run, log: GameEvent[]): Promise<{ ok: boolean; error?: string }> {
-    const reply = await this.ask(run, { type: 'replay', log });
-    if (reply.type !== 'replayed') throw new Error(`unexpected ${reply.type}`);
-    return { ok: reply.ok, error: reply.error };
+  /** Puts the log back through the rules: ok, or the first thing that makes it no evidence of this run. */
+  async replay(run: Run, evidence: MatchEvidence): Promise<{ ok: true } | { ok: false; error: string }> {
+    const refusal = incompatibility(run, evidence);
+    if (refusal) return { ok: false, error: refusal };
+    const reply = await this.ask(run, { type: 'replay', ...this.shown(run, evidence) }, 'replayed');
+    return reply.ok ? { ok: true } : { ok: false, error: reply.error ?? 'the log does not replay' };
   }
 
+  async decision(run: Run, evidence: MatchEvidence, seq: number, bind?: Record<string, string>): Promise<DecisionInfo> {
+    return (await this.ask(run, { type: 'decision', ...this.shown(run, evidence, seq), seq, bind }, 'decision')).decision;
+  }
+
+  async explain(run: Run, evidence: MatchEvidence, seq: number, intent: string): Promise<IntentAnswer | null> {
+    return (await this.ask(run, { type: 'explain', ...this.shown(run, evidence, seq), seq, intent }, 'explained')).answer;
+  }
+
+  async calls(run: Run, evidence: MatchEvidence, seq: number, intent: string, at: CallsAt): Promise<HostCall[]> {
+    return (await this.ask(run, { type: 'calls', ...this.shown(run, evidence, seq), seq, intent, at }, 'calls')).calls;
+  }
+
+  /** Leaves the match at a decision and plays on: a match of its own. The parent is read and not changed. */
+  async branch(run: Run, evidence: MatchEvidence, seq: number, steps: ForkSteps, binds?: Record<string, string>): Promise<MatchEvidence> {
+    const { log, record } = await this.ask(run, { type: 'branch', ...this.shown(run, evidence, seq), seq, steps, binds }, 'played');
+    return { core: CORE_COMMIT, variant: run.hash, record, log };
+  }
+
+  /** Ends the worker and settles everything asked as cancelled. Nothing more is taken. */
   dispose(): void {
-    this.worker.terminate();
+    if (this.disposed) return;
+    this.disposed = true;
+    const pending = [...(this.active ? [this.active] : []), ...this.queue.splice(0)];
+    this.active = null;
+    this.stop();
+    for (const asked of pending) asked.reject(new Cancelled('cancelled'));
   }
 }
 
+export interface BatchResult {
+  /** The records that came in, in the order their seeds were asked. */
+  records: BatchRecord[];
+  cancelled: boolean;
+}
+
 export interface BatchHandle {
-  /** Resolves with the records in, in seed order, when the batch finishes or is cancelled. */
-  done: Promise<{ records: BatchRecord[]; cancelled: boolean }>;
+  /** Settles once: with the records in when the batch finishes or is cancelled, or with the reason it failed. */
+  done: Promise<BatchResult>;
+  /** Stops giving out seeds and ends the workers that are playing one. */
   cancel(): void;
 }
 
 /** How many workers the pool runs: one core is left for the page. */
 export const poolSize = (cores: number = navigator.hardwareConcurrency || 2): number => Math.max(1, Math.min(8, cores - 1));
 
+interface Slot {
+  worker: Worker | null;
+  /** The hashes the worker was last sent an input for, as `SessionClient.holds`. */
+  holds: string[];
+}
+
 export class BatchPool {
-  private readonly workers: Worker[] = [];
-  /** The hashes each worker was last sent an input for, as `SessionClient.holds`. */
-  private readonly holds: string[][] = [];
+  private readonly slots: Slot[] = [];
   private readonly size: number;
   private readonly make: () => Worker;
-  private busy = false;
+  private next = 1;
+  /** Ends the batch in hand as cancelled; null when there is none. */
+  private current: (() => void) | null = null;
+  private disposed = false;
   /** The rules of the last batch. A batch of other rules starts on new workers. */
   private rules: string | null = null;
 
-  constructor(size: number = poolSize(), make: () => Worker = () => new Worker(new URL('./batch.worker.ts', import.meta.url), { type: 'module' })) {
-    this.size = size;
+  constructor(size: number = poolSize(), make: () => Worker = batchWorker) {
+    this.size = Math.max(1, Math.floor(size));
     this.make = make;
   }
 
@@ -134,69 +246,98 @@ export class BatchPool {
     return this.size;
   }
 
-  /** Plays one seed per job from a shared queue. `onRecord` is called as each record comes in. */
-  run(run: Run, seeds: string[], metrics: MetricsDoc | null, onRecord?: (record: BatchRecord, done: number, total: number) => void): BatchHandle {
-    if (this.busy) throw new Error('the pool is already running a batch');
-    this.busy = true;
-    // A worker that has played other rules is slower at these, even with those rules released.
-    if (this.rules !== run.rules) this.dispose();
-    this.rules = run.rules;
-    while (this.workers.length < Math.min(this.size, Math.max(1, seeds.length))) {
-      this.workers.push(this.make());
-      this.holds.push([]);
-    }
-    const queue = [...seeds];
-    const records = new Map<string, BatchRecord>();
-    let stopped = false;
-    let active = 0;
-    let finish!: (value: { records: BatchRecord[]; cancelled: boolean }) => void;
-    let fail!: (error: Error) => void;
-    const done = new Promise<{ records: BatchRecord[]; cancelled: boolean }>((resolve, reject) => {
-      finish = resolve;
-      fail = reject;
-    });
-    const settle = () => {
-      if (active > 0 || (!stopped && queue.length > 0)) return;
-      this.busy = false;
-      finish({ records: seeds.flatMap((seed) => (records.has(seed) ? [records.get(seed)!] : [])), cancelled: stopped });
-    };
-    const feed = (index: number) => {
-      const worker = this.workers[index];
-      const seed = stopped ? undefined : queue.shift();
-      if (seed === undefined) return settle();
-      active += 1;
-      const send = (withInput: boolean) => {
-        if (withInput) this.holds[index] = [...this.holds[index].filter((hash) => hash !== run.hash), run.hash].slice(-HELD);
-        worker.postMessage({ type: 'job', id: index, hash: run.hash, rules: run.rules, seed, metrics, ...(withInput ? { input: run.input } : {}) } satisfies BatchRequest);
-      };
-      worker.onerror = (event) => {
-        this.busy = false;
-        stopped = true;
-        fail(new Error(event.message));
-      };
-      worker.onmessage = (event: MessageEvent<BatchReply>) => {
-        const reply = event.data;
-        if (reply.type === 'need-input') return send(true);
-        active -= 1;
-        if (reply.type === 'errors') {
-          stopped = true;
-          this.busy = false;
-          return fail(new InputErrors(reply.errors));
-        }
-        records.set(seed, reply.record);
-        onRecord?.(reply.record, records.size, seeds.length);
-        feed(index);
-      };
-      send(!this.holds[index].includes(run.hash));
-    };
-    this.workers.forEach((_, index) => feed(index));
-    if (seeds.length === 0) settle();
-    return { done, cancel: () => { stopped = true; settle(); } };
+  /** Ends a slot's worker, and with it the seed it was playing and what it holds. */
+  private stop(slot: Slot): void {
+    const { worker } = slot;
+    if (!worker) return;
+    slot.worker = null;
+    slot.holds = [];
+    worker.onmessage = worker.onerror = null;
+    worker.terminate();
   }
 
+  /**
+   * Plays each seed once, a worker taking the next when it has answered its
+   * last. `onRecord` is called as each record comes in. Throws when the pool
+   * is disposed or busy, or a seed is asked twice.
+   */
+  run(run: Run, seeds: string[], metrics: MetricsDoc | null, onRecord?: (record: BatchRecord, done: number, total: number) => void): BatchHandle {
+    if (this.disposed) throw new Error('the pool is disposed');
+    if (this.current) throw new Error('the pool is already running a batch');
+    const twice = seeds.find((seed, index) => seeds.indexOf(seed) !== index);
+    if (twice !== undefined) throw new Error(`seed ${twice} is asked for twice`);
+    if (seeds.length === 0) return { done: Promise.resolve({ records: [], cancelled: false }), cancel: () => {} };
+
+    const queue = [...seeds];
+    const records = new Map<string, BatchRecord>();
+    /** The seed each slot is playing, and the id it was sent under. */
+    const playing = new Map<Slot, { id: number; seed: string }>();
+    let settled = false;
+    let resolve!: (result: BatchResult) => void;
+    let reject!: (error: Error) => void;
+    const done = new Promise<BatchResult>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    const finish = (end: { cancelled: boolean } | Error) => {
+      if (settled) return;
+      settled = true;
+      this.current = null;
+      for (const slot of playing.keys()) this.stop(slot);
+      playing.clear();
+      if (end instanceof Error) reject(end);
+      else resolve({ records: seeds.flatMap((seed) => (records.has(seed) ? [records.get(seed)!] : [])), cancelled: end.cancelled });
+    };
+    const send = (slot: Slot, job: { id: number; seed: string }, withInput: boolean) => {
+      if (withInput) slot.holds = [...slot.holds.filter((hash) => hash !== run.hash), run.hash].slice(-HELD);
+      slot.worker!.postMessage({ type: 'job', id: job.id, hash: run.hash, rules: run.rules, seed: job.seed, metrics, ...(withInput ? { input: run.input } : {}) } satisfies BatchRequest);
+    };
+    const feed = (slot: Slot) => {
+      if (settled) return;
+      const seed = queue.shift();
+      if (seed === undefined) {
+        if (playing.size === 0) finish({ cancelled: false });
+        return;
+      }
+      const job = { id: this.next++, seed };
+      playing.set(slot, job);
+      try {
+        const worker = slot.worker ??= this.make();
+        // The handlers are this batch's: a worker kept from the last one answers to nothing of it.
+        worker.onmessage = (event: MessageEvent<BatchReply>) => {
+          const reply = event.data;
+          if (settled || worker !== slot.worker || playing.get(slot) !== job || reply.id !== job.id) return;
+          if (reply.type === 'need-input') return send(slot, job, true);
+          if (reply.type === 'errors') return finish(new InputErrors(reply.errors));
+          playing.delete(slot);
+          records.set(seed, reply.record);
+          onRecord?.(reply.record, records.size, seeds.length);
+          feed(slot);
+        };
+        worker.onerror = (event) => {
+          if (worker === slot.worker) finish(failure(event, 'batch'));
+        };
+        send(slot, job, !slot.holds.includes(run.hash));
+      } catch (error) {
+        finish(error as Error);
+      }
+    };
+
+    // A worker that has played other rules is slower at these, even with those rules released.
+    if (this.rules !== run.rules) for (const slot of this.slots) this.stop(slot);
+    this.rules = run.rules;
+    this.current = () => finish({ cancelled: true });
+    while (this.slots.length < Math.min(this.size, seeds.length)) this.slots.push({ worker: null, holds: [] });
+    for (const slot of this.slots.slice(0, Math.min(this.size, seeds.length))) feed(slot);
+    return { done, cancel: () => finish({ cancelled: true }) };
+  }
+
+  /** Ends every worker and settles the batch in hand as cancelled. Nothing more is taken. */
   dispose(): void {
-    for (const worker of this.workers) worker.terminate();
-    this.workers.length = 0;
-    this.holds.length = 0;
+    if (this.disposed) return;
+    this.disposed = true;
+    this.current?.();
+    for (const slot of this.slots) this.stop(slot);
+    this.slots.length = 0;
   }
 }

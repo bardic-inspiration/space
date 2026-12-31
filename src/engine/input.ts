@@ -97,10 +97,22 @@ function documentHash(doc: unknown): Promise<string> {
 
 const each = (docs: unknown[]) => Promise.all(docs.map(documentHash));
 
+/**
+ * What names a content document: its hash, and beside it the ids of its
+ * entries in the order written. Core loads shared entries in that order, and
+ * the hash alone, taken with every key sorted, is blind to it. A document
+ * with no map of entries is named by its hash, and core says what is wrong.
+ */
+async function contentKey(doc: unknown): Promise<string | { hash: string; entries: string[] }> {
+  const hash = await documentHash(doc);
+  const entries = doc && typeof doc === 'object' ? (doc as { entries?: unknown }).entries : undefined;
+  return entries && typeof entries === 'object' && !Array.isArray(entries) ? { hash, entries: Object.keys(entries) } : hash;
+}
+
 /** The hashes of the documents the rules are compiled from. */
 async function ruleHashes(input: RunInput) {
   const [kit, ruleset, modules, extensions, behaviors, content] = await Promise.all([
-    documentHash(input.kit), documentHash(input.ruleset), each(input.modules), each(input.extensions), each(input.behaviors), each(input.content),
+    documentHash(input.kit), documentHash(input.ruleset), each(input.modules), each(input.extensions), each(input.behaviors), Promise.all(input.content.map(contentKey)),
   ]);
   return { kit, ruleset, modules, extensions, behaviors, content };
 }
@@ -120,6 +132,25 @@ export async function variantHash(input: RunInput, core: string = CORE_COMMIT): 
     Promise.all(Object.entries(input.maps).map(async ([id, doc]) => [id, await documentHash(doc)] as const)),
   ]);
   return digest(canonical({ core, input: { ...rules, scenario, maps: Object.fromEntries(maps), bind: input.bind } }));
+}
+
+/** What the clients are asked to play: an input, the name of its rules and the name of the whole. */
+export interface Run {
+  /** The variant hash. */
+  hash: string;
+  /** The hash of the documents its rules are compiled from. */
+  rules: string;
+  input: RunInput;
+}
+
+/**
+ * The run every client shares. Both names are worked out here, from the
+ * input alone. The input is kept as given, so the host leaves it unchanged
+ * while the run stands, and makes a new run of an edited one.
+ */
+export async function makeRun(input: RunInput): Promise<Run> {
+  const [hash, rules] = await Promise.all([variantHash(input), rulesHash(input)]);
+  return Object.freeze({ input, rules, hash });
 }
 
 /** What drives a seat, for display: a behavior's name, or `random`. */

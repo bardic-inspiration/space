@@ -4,20 +4,14 @@
 // the thread asks for: two on the page and in the session worker, and one in
 // a batch worker, where a large registry slows the matches of a small one.
 
-import { compileRules, loadInput, type Compiled, type Rules, type RunInput } from './input.ts';
+import { compileRules, loadInput, type Compiled, type Rules, type Run, type RunInput } from './input.ts';
+
+export type { Run };
 
 /** How many loaded variants a thread keeps. */
 export const HELD = 4;
 /** How many compiled rules the page and the session worker keep. */
 export const RULES = 2;
-
-export interface Run {
-  /** The variant hash. */
-  hash: string;
-  /** The hash of the documents its rules are compiled from. */
-  rules: string;
-  input: RunInput;
-}
 
 export class CompiledCache {
   private readonly rules = new Map<string, Rules>();
