@@ -313,3 +313,35 @@ describe('a batch of one seed', () => {
     pool.dispose();
   });
 });
+
+describe('a checked log', () => {
+  test('can\'t be changed inside an entry, so what was hashed is what is read after, and a changed copy is refused as altered', async () => {
+    useThreads();
+    const client = new SessionClient();
+    const run = await makeRun(holdem);
+    const evidence = await client.play(run, 3);
+    const seq = decisionsOf(evidence.log)[20];
+    const first = await client.decision(run, evidence, seq);
+    const kept = bytes(evidence.log);
+    const entry = evidence.log[seq] as { intent: string; params?: Record<string, unknown> };
+    expect(() => { entry.intent = 'altered'; }).toThrow(TypeError);
+    expect(() => { (entry as Record<string, unknown>).extra = 1; }).toThrow(TypeError);
+    const nested = evidence.log.flatMap((held) => Object.values(held)).filter((value) => value !== null && typeof value === 'object');
+    expect(nested.length).toBeGreaterThan(0);
+    expect(nested.every((value) => Object.isFrozen(value))).toBe(true);
+    expect(bytes(evidence.log)).toBe(kept);
+    expect(hashLog(evidence.log)).toBe(evidence.record.logHash);
+    expect(await client.decision(run, evidence, seq)).toEqual(first);
+
+    // The same change made in a copy: it is hashed as a log of its own, and refused before the worker is asked.
+    const copy = { ...evidence, log: structuredClone(evidence.log) };
+    (copy.log[seq] as { intent: string }).intent = 'altered';
+    const sent = threads[0].sent.length;
+    const error = await refusal(client.decision(run, copy, seq));
+    expect(error).toBeInstanceOf(Incompatible);
+    expect(error.message).toMatch(/the log has been altered/);
+    expect(await client.replay(run, copy)).toEqual({ ok: false, error: expect.stringContaining('the log has been altered') });
+    expect(threads[0].sent.length).toBe(sent);
+    client.dispose();
+  });
+});

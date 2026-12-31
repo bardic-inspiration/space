@@ -11,23 +11,15 @@ import { CORE_COMMIT, type GameEvent, type HostCall, type State } from '../core.
 import type { BatchRecord, MetricsDoc } from '../analyze/metrics.ts';
 import { HELD } from './cache.ts';
 import { Incompatible, incompatibility, notDecision, type MatchEvidence } from './evidence.ts';
-import type { Run } from './input.ts';
+import { InputErrors, type Run } from './input.ts';
 import type { CallsAt, IntentAnswer } from './inspect.ts';
 import type { BatchReply, BatchRequest, Issue, SessionReply, SessionRequest } from './protocol.ts';
 import type { DecisionInfo, ForkSteps } from './session.ts';
 
-/** Core refused the input: every reason, by path, with core's code for each. */
-export class InputErrors extends Error {
-  readonly issues: Issue[];
-  constructor(issues: Issue[]) {
-    super(issues.map((issue) => `${issue.path}: ${issue.message}`).join('\n'));
-    this.issues = issues;
-  }
-}
 /** The request was stopped: by `cancelPlay`, by a newer play, or by `dispose`. */
 export class Cancelled extends Error {}
 
-export { Incompatible };
+export { Incompatible, InputErrors };
 export type { MatchEvidence, Run };
 
 type Unsent<T> = T extends unknown ? Omit<T, 'id' | 'hash' | 'rules' | 'input'> : never;
@@ -42,14 +34,26 @@ interface Asked {
   reject(error: Error): void;
 }
 
+/**
+ * What a client needs of a worker. A browser's `Worker` is one, and so is a
+ * stand-in a test answers by hand. It is declared here so that the engine's
+ * declarations name nothing of the DOM.
+ */
+export interface EngineWorker {
+  onmessage: ((event: any) => void) | null;
+  onerror: ((event: any) => void) | null;
+  postMessage(message: unknown): void;
+  terminate(): void;
+}
+
 const failure = (event: { message?: string } | undefined, what: string): Error => new Error(event?.message || `the ${what} worker failed`);
 
-const sessionWorker = () => new Worker(new URL('./session.worker.ts', import.meta.url), { type: 'module' });
-const batchWorker = () => new Worker(new URL('./batch.worker.ts', import.meta.url), { type: 'module' });
+const sessionWorker = (): EngineWorker => new Worker(new URL('./session.worker.ts', import.meta.url), { type: 'module' });
+const batchWorker = (): EngineWorker => new Worker(new URL('./batch.worker.ts', import.meta.url), { type: 'module' });
 
 export class SessionClient {
-  private readonly make: () => Worker;
-  private worker: Worker | null = null;
+  private readonly make: () => EngineWorker;
+  private worker: EngineWorker | null = null;
   private next = 1;
   /** The request the worker has, and those waiting for it to answer. The worker is sent one at a time. */
   private active: Asked | null = null;
@@ -58,7 +62,7 @@ export class SessionClient {
   private holds: string[] = [];
   private disposed = false;
 
-  constructor(make: () => Worker = sessionWorker) {
+  constructor(make: () => EngineWorker = sessionWorker) {
     this.make = make;
   }
 
@@ -98,9 +102,9 @@ export class SessionClient {
     }
   }
 
-  private start(): Worker {
+  private start(): EngineWorker {
     const worker = this.make();
-    worker.onmessage = (event: MessageEvent<SessionReply>) => {
+    worker.onmessage = (event: { data: SessionReply }) => {
       const asked = this.active;
       if (worker !== this.worker || !asked || event.data.id !== asked.id) return;
       if (event.data.type === 'need-input') return this.send(asked, true);
@@ -108,7 +112,7 @@ export class SessionClient {
       asked.resolve(event.data);
       this.pump();
     };
-    worker.onerror = (event) => {
+    worker.onerror = (event: { message?: string }) => {
       if (worker !== this.worker) return;
       const asked = this.active;
       this.active = null;
@@ -221,7 +225,7 @@ export interface BatchHandle {
 export const poolSize = (cores: number = navigator.hardwareConcurrency || 2): number => Math.max(1, Math.min(8, cores - 1));
 
 interface Slot {
-  worker: Worker | null;
+  worker: EngineWorker | null;
   /** The hashes the worker was last sent an input for, as `SessionClient.holds`. */
   holds: string[];
 }
@@ -229,7 +233,7 @@ interface Slot {
 export class BatchPool {
   private readonly slots: Slot[] = [];
   private readonly size: number;
-  private readonly make: () => Worker;
+  private readonly make: () => EngineWorker;
   private next = 1;
   /** Ends the batch in hand as cancelled; null when there is none. */
   private current: (() => void) | null = null;
@@ -237,7 +241,7 @@ export class BatchPool {
   /** The rules of the last batch. A batch of other rules starts on new workers. */
   private rules: string | null = null;
 
-  constructor(size: number = poolSize(), make: () => Worker = batchWorker) {
+  constructor(size: number = poolSize(), make: () => EngineWorker = batchWorker) {
     this.size = Math.max(1, Math.floor(size));
     this.make = make;
   }
@@ -258,12 +262,16 @@ export class BatchPool {
 
   /**
    * Plays each seed once, a worker taking the next when it has answered its
-   * last. `onRecord` is called as each record comes in. Throws when the pool
-   * is disposed or busy, or a seed is asked twice.
+   * last. Seeds are compared and sent as strings, so a host without the types
+   * that asks `1` and `'1'` has asked one seed twice. `onRecord` is called as
+   * each record comes in; when it throws, the batch ends and `done` rejects
+   * with what it threw. Throws when the pool is disposed or busy, or a seed
+   * is asked twice.
    */
-  run(run: Run, seeds: string[], metrics: MetricsDoc | null, onRecord?: (record: BatchRecord, done: number, total: number) => void): BatchHandle {
+  run(run: Run, asked: string[], metrics: MetricsDoc | null, onRecord?: (record: BatchRecord, done: number, total: number) => void): BatchHandle {
     if (this.disposed) throw new Error('the pool is disposed');
     if (this.current) throw new Error('the pool is already running a batch');
+    const seeds = asked.map(String);
     const twice = seeds.find((seed, index) => seeds.indexOf(seed) !== index);
     if (twice !== undefined) throw new Error(`seed ${twice} is asked for twice`);
     if (seeds.length === 0) return { done: Promise.resolve({ records: [], cancelled: false }), cancel: () => {} };
@@ -304,17 +312,21 @@ export class BatchPool {
       try {
         const worker = slot.worker ??= this.make();
         // The handlers are this batch's: a worker kept from the last one answers to nothing of it.
-        worker.onmessage = (event: MessageEvent<BatchReply>) => {
+        worker.onmessage = (event: { data: BatchReply }) => {
           const reply = event.data;
           if (settled || worker !== slot.worker || playing.get(slot) !== job || reply.id !== job.id) return;
           if (reply.type === 'need-input') return send(slot, job, true);
           if (reply.type === 'errors') return finish(new InputErrors(reply.errors));
           playing.delete(slot);
           records.set(seed, reply.record);
-          onRecord?.(reply.record, records.size, seeds.length);
+          try {
+            onRecord?.(reply.record, records.size, seeds.length);
+          } catch (error) {
+            return finish(error instanceof Error ? error : new Error(String(error)));
+          }
           feed(slot);
         };
-        worker.onerror = (event) => {
+        worker.onerror = (event: { message?: string }) => {
           if (worker === slot.worker) finish(failure(event, 'batch'));
         };
         send(slot, job, !slot.holds.includes(run.hash));

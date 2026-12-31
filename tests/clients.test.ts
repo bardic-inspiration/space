@@ -222,6 +222,42 @@ describe('the batch pool', () => {
     expect(seedsOf((await next.done).records)).toEqual(['1', '2']);
   });
 
+  test('compares and sends seeds as strings: a number beside its own text is one seed asked twice', async () => {
+    const { made, make } = handWorkers();
+    const pool = new BatchPool(1, make);
+    expect(() => pool.run(run, [1, '1'] as string[], null)).toThrow('seed 1 is asked for twice');
+    expect(made).toHaveLength(0);
+
+    const batch = pool.run(run, [2, 3] as unknown as string[], null);
+    recorded(made[0]);
+    recorded(made[0]);
+    expect(dispatched(made[0])).toEqual(['2', '3']);
+    expect(seedsOf((await batch.done).records)).toEqual(['2', '3']);
+  });
+
+  test('a batch whose onRecord throws rejects once with what was thrown, stops its workers, and leaves the pool free', async () => {
+    const { made, make } = handWorkers();
+    const pool = new BatchPool(2, make);
+    let calls = 0;
+    const batch = pool.run(run, ['1', '2', '3'], null, () => {
+      calls += 1;
+      throw new Error('the host\'s own mistake');
+    });
+    const settled = batch.done.then(() => 'resolved', (error: Error) => error.message);
+    // The error stays in the batch: it does not escape the worker's handler.
+    expect(() => recorded(made[0])).not.toThrow();
+    expect(await settled).toBe('the host\'s own mistake');
+    expect(made.map((worker) => worker.terminated)).toEqual([0, 1]);
+    // What the other worker says late is no record of anything, and no seed is given out.
+    made[1].answer({ type: 'record', record: record('2') });
+    expect(calls).toBe(1);
+    expect(made.flatMap(dispatched)).toEqual(['1', '2']);
+
+    const next = pool.run(run, ['4'], null);
+    recorded(made.find((worker) => worker.last.seed === '4')!);
+    expect(seedsOf((await next.done).records)).toEqual(['4']);
+  });
+
   test('with one worker plays one seed at a time, and counts each seed once', async () => {
     const { made, make } = handWorkers();
     const pool = new BatchPool(1, make);

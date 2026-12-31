@@ -6,7 +6,8 @@ import { CORE_COMMIT, compile, CompileError } from '../src/core.ts';
 import { listBatches, metricsHash, staleness, writeBatch } from '../src/analyze/batches.ts';
 import { runJob } from '../src/analyze/metrics.ts';
 import { InputErrors, SessionClient } from '../src/engine/client.ts';
-import { canonical, compileInput, makeRun, rulesHash, variantHash, type RunInput } from '../src/engine/input.ts';
+import { BatchPool } from '../src/engine/client.ts';
+import { canonical, compileInput, makeRun, rulesHash, variantHash, written, type RunInput } from '../src/engine/input.ts';
 import { StateCache } from '../src/log/cursor.ts';
 import { Project } from '../src/project/project.ts';
 import { exampleProject } from './helpers.ts';
@@ -51,22 +52,44 @@ describe('a run', () => {
     expect(after.hash).not.toBe(before.hash);
   });
 
-  test('keeps both names when only the keys of a map change places: in a document, among the maps, or among the bindings', async () => {
-    const before = await makeRun({ ...dnd, bind: { red: 'random', blue: 'random' } });
+  test('keeps both names when only the keys of a map change places in the scenario, in a map document, among the maps, or among the bindings', async () => {
+    const [map] = Object.keys(dnd.maps);
+    const turned = (doc: unknown): Doc => Object.fromEntries(Object.entries(doc as Doc).reverse());
+    const before = await makeRun({ ...dnd, maps: { ...dnd.maps, spare: { map: { id: 'spare' } } }, bind: { red: 'random', blue: 'random' } });
+    const after = await makeRun({
+      ...dnd,
+      scenario: turned(dnd.scenario),
+      maps: turned({ ...dnd.maps, [map]: turned(dnd.maps[map]), spare: { map: { id: 'spare' } } }),
+      bind: { blue: 'random', red: 'random' },
+    });
+    expect(canonical(after.input.scenario)).toBe(canonical(dnd.scenario));
+    expect(written(after.input.scenario)).not.toBe(written(dnd.scenario));
+    expect([after.rules, after.hash]).toEqual([before.rules, before.hash]);
+  });
+
+  test('takes new rules and variant names when the keys of a map change places in any document the rules are compiled from', async () => {
+    const before = await makeRun(dnd);
     const { at, doc } = sharedPair();
     const first = Object.keys(doc.entries as Doc)[0];
     const entry = (doc.entries as Record<string, Doc>)[first];
-    const inner = { ...doc, entries: { ...(doc.entries as Doc), [first]: Object.fromEntries(Object.entries(entry).reverse()) } };
-    const after = await makeRun({
-      ...withContent(at, Object.fromEntries(Object.entries(inner).reverse())),
-      ruleset: reversed(dnd.ruleset as Doc, 'ruleset'),
-      scenario: Object.fromEntries(Object.entries(dnd.scenario as Doc).reverse()),
-      maps: Object.fromEntries(Object.entries({ ...dnd.maps, spare: { map: { id: 'spare' } } }).reverse()),
-      bind: { blue: 'random', red: 'random' },
-    });
-    const spare = await makeRun({ ...dnd, maps: { ...dnd.maps, spare: { map: { id: 'spare' } } }, bind: { red: 'random', blue: 'random' } });
-    expect(after.rules).toBe(before.rules);
-    expect(after.hash).toBe(spare.hash);
+    const behaviors = dnd.behaviors[0] as Doc;
+    const edits: [string, Partial<RunInput>][] = [
+      ['the kit', { kit: Object.fromEntries(Object.entries(dnd.kit as Doc).reverse()) }],
+      ['the ruleset', { ruleset: reversed(dnd.ruleset as Doc, 'ruleset') }],
+      ['a module', { modules: [Object.fromEntries(Object.entries(dnd.modules[0] as Doc).reverse()), ...dnd.modules.slice(1)] }],
+      ['a behavior set', { behaviors: [Object.fromEntries(Object.entries(behaviors).reverse()), ...dnd.behaviors.slice(1)] }],
+      ['a content document', { content: withContent(at, Object.fromEntries(Object.entries(doc).reverse())).content }],
+      ['a content entry', { content: withContent(at, { ...doc, entries: { ...(doc.entries as Doc), [first]: Object.fromEntries(Object.entries(entry).reverse()) } }).content }],
+    ];
+    for (const [what, edit] of edits) {
+      const input = { ...dnd, ...edit };
+      const part = Object.keys(edit)[0] as keyof RunInput;
+      // The same data by every key: only an order differs.
+      expect(canonical(input[part]), what).toBe(canonical(dnd[part]));
+      const after = await makeRun(input);
+      expect(after.rules, what).not.toBe(before.rules);
+      expect(after.hash, what).not.toBe(before.hash);
+    }
   });
 
   test('has the same names worked out warm, from documents hashed before, as cold, from a copy that never was', async () => {
@@ -83,12 +106,13 @@ describe('a run', () => {
     const module = { ...(dnd.modules[0] as Doc), note: 'edited' };
     const edited = { ...dnd, scenario, modules: [module, ...dnd.modules.slice(1)] };
     const documents = [edited.kit, edited.ruleset, ...edited.modules, ...edited.extensions, ...edited.behaviors, ...edited.content, edited.scenario, ...Object.values(edited.maps)];
-    const texts = new Set(documents.map((doc) => canonical(doc)));
+    const texts = new Set(documents.flatMap((doc) => [canonical(doc), written(doc)]));
     const digest = vi.spyOn(crypto.subtle, 'digest');
     await makeRun(edited);
     const hashed = digest.mock.calls.map(([, data]) => new TextDecoder().decode(data as Uint8Array)).filter((text) => texts.has(text));
     digest.mockRestore();
-    expect(hashed.sort()).toEqual([canonical(module), canonical(scenario)].sort());
+    // A rule document is named with its keys as written, and the scenario with its keys sorted.
+    expect(hashed.sort()).toEqual([written(module), canonical(scenario)].sort());
   });
 
   test('takes new rules for an edit to any document the rules are compiled from', async () => {
@@ -127,6 +151,79 @@ describe('a run', () => {
     const before = await makeRun(yard);
     const after = await makeRun({ ...yard, seed: '7', look: 'default', presentation: { tokens: {} }, runId: 'r1', at: 12, metrics: { format: 1, metrics: {} } } as RunInput);
     expect([after.hash, after.rules]).toEqual([before.hash, before.rules]);
+  });
+});
+
+describe('two inputs that core plays differently', async () => {
+  const holdem = project.resolve('holdem', '@four-handed')!.input;
+  const spades = project.resolve('spades', '@partnership')!.input;
+  type Open = Record<string, any>;
+  const turned = (map: Open): Open => Object.fromEntries(Object.entries(map).reverse());
+  const logOf = (input: RunInput) => (runJob(compileInput(input), 'x', '1', null) as { logHash: string }).logHash;
+  const globals = holdem.ruleset as Open;
+  const other: RunInput = { ...holdem, ruleset: { ...globals, globals: turned(globals.globals) } };
+
+  test('have different names when a ruleset\'s globals stand in another order', async () => {
+    expect(logOf(other)).not.toBe(logOf(holdem));
+    const [a, b] = [await makeRun(holdem), await makeRun(other)];
+    expect(b.rules).not.toBe(a.rules);
+    expect(b.hash).not.toBe(a.hash);
+  });
+
+  test('have different rules when a function\'s params change places', async () => {
+    const ruleset = spades.ruleset as Open;
+    const power = { ...ruleset.functions.power, params: turned(ruleset.functions.power.params) };
+    const swapped: RunInput = { ...spades, ruleset: { ...ruleset, functions: { ...ruleset.functions, power } } };
+    expect(logOf(swapped)).not.toBe(logOf(spades));
+    expect((await makeRun(swapped)).rules).not.toBe((await makeRun(spades)).rules);
+  });
+
+  test('each get their own registry, in a session and in a pool, and neither\'s match is evidence of the other', async () => {
+    useThreads();
+    const [first, second] = [await makeRun(holdem), await makeRun(other)];
+    const session = new SessionClient();
+    const evidence = await session.play(first, 1);
+    const played = await session.play(second, 1);
+    expect(evidence.record.logHash).toBe(logOf(holdem));
+    expect(played.record.logHash).toBe(logOf(other));
+    expect(await session.replay(first, played)).toEqual({ ok: false, error: expect.stringContaining(`variant ${second.hash}`) });
+    session.dispose();
+    const pool = new BatchPool(1);
+    await pool.run(first, ['1'], null).done;
+    expect(((await pool.run(second, ['1'], null).done).records[0] as { logHash: string }).logHash).toBe(logOf(other));
+    pool.dispose();
+  });
+});
+
+describe('an input with a part missing', () => {
+  const parts = ['kit', 'ruleset', 'scenario', 'modules', 'extensions', 'behaviors', 'content', 'maps', 'bind'] as const;
+
+  test('is refused once by each constructor, as issues that name every part, with nothing left unhandled', async () => {
+    const unhandled: unknown[] = [];
+    const heard = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', heard);
+    for (const make of [makeRun, rulesHash, variantHash]) {
+      const refused = await make({} as RunInput).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(InputErrors);
+      expect((refused as InputErrors).issues.map((issue) => issue.path)).toEqual([...parts]);
+      for (const issue of (refused as InputErrors).issues) expect(issue.message).toContain(issue.path);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    process.off('unhandledRejection', heard);
+    expect(unhandled).toEqual([]);
+  });
+
+  test.each(parts)('names %s alone when only it is missing or of the wrong shape', async (part) => {
+    const wrong = part === 'maps' || part === 'bind' ? [] : part === 'kit' || part === 'ruleset' || part === 'scenario' ? undefined : {};
+    const refused = await makeRun({ ...yard, [part]: wrong } as RunInput).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(InputErrors);
+    expect((refused as InputErrors).issues).toEqual([{ path: part, message: expect.stringContaining(part) }]);
+  });
+
+  test('is still an input when every part is there with nothing in it, and core says what is wrong', async () => {
+    const empty: RunInput = { kit: {}, ruleset: {}, modules: [], extensions: [], behaviors: [], content: [], scenario: {}, maps: {}, bind: {} };
+    const run = await makeRun(empty);
+    expect(() => compileInput(run.input)).toThrow(CompileError);
   });
 });
 

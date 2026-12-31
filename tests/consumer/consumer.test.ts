@@ -66,7 +66,7 @@ let consumer: string;
 let server: Server;
 let origin: string;
 let browser: Browser;
-let nodeRun: { manifest: Playtest['manifest']; dom: string; records: Record<string, unknown>[] };
+let nodeRun: { manifest: Playtest['manifest']; core: string; dom: string; records: Record<string, unknown>[] };
 
 const run = (command: string, args: string[]) => execFileSync(command, args, { cwd: consumer, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -138,6 +138,8 @@ beforeAll(async () => {
   rmSync(`${consumer}/node_modules`, { recursive: true });
   run('npm', ['ci', '--no-audit', '--no-fund', '--prefer-offline']);
   run('npx', ['tsc', '--noEmit']);
+  // What a Node host takes, with no DOM library and the package's declarations checked too.
+  run('npx', ['tsc', '--noEmit', '-p', 'tsconfig.node.json']);
   run('npx', ['vite', 'build', '--logLevel', 'warn']);
   nodeRun = JSON.parse(run(process.execPath, ['node-check.mjs']));
 
@@ -201,6 +203,21 @@ describe('the packed engine', () => {
     expect(readdirSync(`${held}/licenses`).sort()).toEqual(['@bardic-inspiration__core.txt', '@marcbachmann__cel-js.txt', 'immer.txt']);
   });
 
+  test('has a manifest that imports nothing, and says the core commit and format the engine runs', () => {
+    const code = readFileSync(`${consumer}/node_modules/${release.name}/dist/manifest.js`, 'utf8');
+    expect(code).not.toMatch(/\bimport\b|\bfrom\s*["']/);
+    expect(code.length).toBeLessThan(2000);
+    expect(nodeRun.manifest.coreCommit).toBe(nodeRun.core);
+    expect(nodeRun.manifest.coreFormat).toBe(FORMAT_VERSION);
+  });
+
+  test('was typechecked, in `beforeAll`, for a host with no DOM library', () => {
+    const config = JSON.parse(readFileSync(`${consumer}/tsconfig.node.json`, 'utf8')) as { compilerOptions: { lib: string[]; types: string[]; skipLibCheck: boolean } };
+    expect(config.compilerOptions).toMatchObject({ lib: ['ES2023'], types: [], skipLibCheck: false });
+    // The script it checks takes the clients, whose declarations once named `Worker`.
+    expect(readFileSync(`${consumer}/node/play.ts`, 'utf8')).toMatch(/SessionClient[\s\S]*BatchPool/);
+  });
+
   test('is imported in Node with no DOM, and plays seed 1 of both fixtures to the bytes of core\'s records', () => {
     expect(nodeRun.dom).toBe('undefined');
     expect(nodeRun.manifest).toEqual({ version: release.version, spaceCommit: release.spaceCommit, coreCommit: CORE_COMMIT, coreFormat: FORMAT_VERSION });
@@ -224,7 +241,11 @@ describe('the second host, built for /library/playtest/', () => {
     expect(requests.every((url) => url.startsWith(`${origin}${BASE}`))).toBe(true);
     const scripts = requests.filter((url) => url.endsWith('.js'));
     expect(scripts).toHaveLength(1);
-    expect(statSync(join(consumer, 'dist', scripts[0].slice(`${origin}${BASE}`.length))).size).toBeLessThan(20000);
+    // That script is the page's own, with the manifest in it and nothing of core.
+    const first = readFileSync(join(consumer, 'dist', scripts[0].slice(`${origin}${BASE}`.length)), 'utf8');
+    expect(first.length).toBeLessThan(20000);
+    expect(first).toContain(release.spaceCommit);
+    expect(first).not.toContain(CORE_MARK);
     expect(requests.filter((url) => /worker|\/data\//.test(url))).toEqual([]);
     expect(errors).toEqual([]);
     await page.close();
@@ -288,6 +309,46 @@ describe('the second host, built for /library/playtest/', () => {
     await format.page.click('#start');
     expect(await format.says(/^Refused/)).toContain(`coreFormat is ${FORMAT_VERSION}, and this site is pinned to 5`);
     await format.page.close();
+  });
+
+  test('refuses data of another ruleset version than it pinned, and a data file that was changed, in sight, and plays nothing', async () => {
+    const version = await open('?ruleset=0.23.0');
+    await version.page.click('#start');
+    expect(await version.says(/^Refused/)).toBe(`Refused: worg-vs-scout.json holds ${RULESET} 0.22.0, and this site is pinned to ${RULESET} 0.23.0. Nothing was played.`);
+    expect(await version.page.isVisible('#status')).toBe(true);
+    expect(await version.page.isDisabled('#play')).toBe(true);
+    expect(version.requests.filter((url) => url.includes('worker'))).toEqual([]);
+    await version.page.close();
+
+    const changed = await open();
+    const held = readFileSync(`${consumer}/dist/data/gatehouse.json`, 'utf8');
+    const body = held.replace('"gatehouse"', '"gatehousf"');
+    expect(body).not.toBe(held);
+    await changed.page.route('**/data/gatehouse.json', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }));
+    await changed.page.click('#start');
+    expect(await changed.says(/^Refused/)).toBe(`Refused: gatehouse.json is not the file this site pinned (${createHash('sha256').update(body).digest('hex')}). Nothing was played.`);
+    expect(await changed.page.isVisible('#status')).toBe(true);
+    expect(await changed.page.isDisabled('#play')).toBe(true);
+    expect(changed.requests.filter((url) => url.includes('worker'))).toEqual([]);
+    expect(await changed.page.evaluate(() => 'playtest' in window)).toBe(false);
+    await changed.page.close();
+  });
+
+  test('asks a seed given as a number and as a string once, and settles a batch whose host throws', async () => {
+    const { page } = await played();
+    const got = await page.evaluate(async () => {
+      const { runs, pool } = playtest;
+      const run = runs['worg-vs-scout'];
+      const settle = (make: () => { done: Promise<unknown> }) => { try { return make().done.then(() => 'resolved', (error: Error) => `rejected: ${error.message}`); } catch (error) { return `refused: ${(error as Error).message}`; } };
+      return {
+        twice: await settle(() => pool.run(run, [1, '1'] as string[], null)),
+        numbers: (await pool.run(run, [1, 2] as unknown as string[], null).done).records.map((record) => record.seed),
+        thrown: await settle(() => pool.run(run, ['1', '2', '3'], null, () => { throw new Error('the host\'s own mistake'); })),
+        after: (await pool.run(run, ['1'], null).done).records.length,
+      };
+    });
+    expect(got).toEqual({ twice: 'refused: seed 1 is asked for twice', numbers: ['1', '2'], thrown: 'rejected: the host\'s own mistake', after: 1 });
+    await page.close();
   });
 
   test('plays Worg vs Scout and the Gatehouse to the pinned records, the same in a session, a batch and Node', async () => {

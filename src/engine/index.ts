@@ -9,7 +9,7 @@
 export { makeRun, rulesHash, variantHash, compileRules, loadInput, compileInput } from './input.ts';
 export type { RunInput, Run, Rules, Compiled } from './input.ts';
 export { SessionClient, BatchPool, InputErrors, Cancelled, Incompatible } from './client.ts';
-export type { BatchHandle, BatchResult } from './client.ts';
+export type { BatchHandle, BatchResult, EngineWorker } from './client.ts';
 export type { MatchEvidence } from './evidence.ts';
 export { choiceOf } from './session.ts';
 export type { Choice, DecisionInfo, ForkSteps } from './session.ts';

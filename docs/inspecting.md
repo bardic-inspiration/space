@@ -149,7 +149,19 @@ The pool goes further: a batch of other rules than the last one's ends the worke
 | `record.logHash` | Core's hash of the entries one match wrote. |
 | A batch's metrics hash | The definitions its records were measured with. |
 
-A document is hashed once for as long as it stands, over its data with every map's keys sorted. So a copy of an input has the names of the original, and the order of keys in a map changes neither: not in a document, not among the maps, not among the bindings. The order of a list does. So does the order of a content document's entries, which is named beside its hash: core loads shared entries in the order written, and a later one may refer only to an earlier. A content document with no map of entries is named by its hash alone, and reaches core to be refused there.
+A document is hashed once for as long as it stands. The order of a list always enters its hash. Whether the order of a map's keys does depends on what core does with the document:
+
+| Part | Its keys | Why |
+|---|---|---|
+| The kit, the ruleset, and each module, extension, behavior set and content document | In the order written | Core reads many of their maps in order: a ruleset's globals, the params of a function, an intent or a helper, the fields an effect sets, the entries of content. The same data in another order can play another match, or be refused. |
+| The scenario and each map document | Sorted | No map of theirs, turned round, changes a match of any scenario core recorded. |
+| The maps by id, and the seat bindings | Sorted | The same. |
+
+So a copy of an input has the names of the original, and two rule documents that differ only in the order of a map have different names, compile apart and share no registry. Reordering the keys of a scenario, of a map document, among the maps or among the bindings changes neither name.
+
+Which maps core reads in order is found by trying each: `tests/map-order.test.ts` turns every map of every document round, one at a time, for each of the 18 scenarios core recorded, and fails when core plays seed 1 otherwise, or refuses the input, under a name that stayed the same. It plays each match to its first decisions, and `npm run parity` to its end.
+
+`makeRun`, `rulesHash` and `variantHash` reject with `InputErrors` for an input with a part missing: a kit, ruleset or scenario that is not there, a list that is no list, or maps or bindings that are no map. What is in each part is core's to refuse, and a content document that is not sound still makes a run and reaches core.
 
 Editing a scenario, a map or a binding gives a new variant hash and the same rules. Editing anything the rules are compiled from gives both anew. A seed, a look, a view, a metric and a clock enter neither (INV-1).
 
