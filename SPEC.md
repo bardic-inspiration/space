@@ -4,7 +4,7 @@ What Spatial Test Studio will do and doesn't yet. Each section describes one pie
 
 ## Space for Library 5e
 
-[Release plan #89](https://github.com/bardic-inspiration/space/issues/89) builds a Studio release and a package a second site can use. A tester runs Worg vs Scout, inspects a choice, forks it, compares the same seeds after an edit and verifies a replay. A map author can pick above and below a bridge. A party can enter with a character built under Core's rules.
+One plan builds a Studio release and a package a second site can use. A tester runs Worg vs Scout, inspects a choice, forks it, compares the same seeds after an edit and verifies a replay. A map author can pick above and below a bridge. A party can enter with a character built under Core's rules.
 
 | What the tester or host needs | Design |
 |---|---|
@@ -17,6 +17,18 @@ What Spatial Test Studio will do and doesn't yet. Each section describes one pie
 | Decide whether the combined build can be handed over | [Release checks](spec/release.md) |
 
 [Library's playtest plan](https://github.com/bardic-inspiration/ttrpg-library/issues/1030) owns content translation, the 5e data bundle, drafts, profiles, UI, map painting and the interpretation of results. Core validates and plays the rules. Space owns the reusable workers, metrics, replay and rendering. Studio and Library use the same implementation.
+
+## The Studio
+
+The same plan builds what the Studio's open issues ask for.
+
+| What the tester or author needs | Design |
+|---|---|
+| Read cards in what agents are told, and trust what a view hides | [Cards and deals in a view](spec/views.md) |
+| See who is to decide, in every game | [Who is to decide](spec/turn.md) |
+| Fold a long log and keep the inspector steady while stepping | [Folding the log and the inspector](spec/log.md) |
+| Watch two matches that are not a fork and its parent | [Two matches side by side](spec/compare.md) |
+| Give a scenario images and models of the author's own | [Art in a look](spec/art.md) |
 
 **INV-1 applies throughout.** Changing a look or view control preserves the match record, variant hash and replay position. Each implementation PR moves its section into `docs/`. For parallel work, a finished file can point at its new home until the release check removes the index and pointers together.
 

@@ -6,7 +6,7 @@
 
 The candidate consists of the working Studio site and **one** packed version with both public entries. A release report identifies the Space SHA, package version and integrity, pinned Core SHA, document format, 5e ruleset version, fixture digests, consumer lockfile and commands. The owner can reproduce the build without publishing it. Attach measured results to the implementation PR. Do not commit build output.
 
-The reference pair is Core [d9de106](https://github.com/bardic-inspiration/core/tree/d9de106239b048b525c7217ceea5d114017ab8b7), format 4, with `dnd-5e-2024` version `0.22.0`. [Library #1031](https://github.com/bardic-inspiration/ttrpg-library/issues/1031) confirms the pair with its ordered 5e bundle. Resolve any disagreement before accepting a candidate. A pin change gets its own parity PR. An incompatible manifest stops the experiment and identifies the mismatched fields.
+The reference pair is Core [d9de106](https://github.com/bardic-inspiration/core/tree/d9de106239b048b525c7217ceea5d114017ab8b7), format 4, with `dnd-5e-2024` version `0.22.0`. [Library #1031](https://github.com/bardic-inspiration/ttrpg-library/issues/1031) confirms the pair with its ordered 5e bundle. Resolve any disagreement before accepting a candidate. The build doesn't wait for it: the package and its fixture use Core's own records at that commit, and the final PR tells the owner whether Library has confirmed. A pin change gets its own parity PR. An incompatible manifest stops the experiment and identifies the mismatched fields.
 
 | Seed 1 fixture | Events | Decisions | Core logHash |
 |---|---:|---:|---|
@@ -22,6 +22,7 @@ The [recorded matches at that commit](https://github.com/bardic-inspiration/core
 3. Run the two fixtures in fresh contexts. Compare recorded hashes, version and raw Core record bytes between session and batch. Fold the log at setup, an actual decision and the end. Seek back, inspect the decision and branch. Verify the parent remains unchanged. Reject a corrupted log, changed variant, missing worker and mismatched manifest visibly.
 4. Run the same seeds on two variants of the fight. Change one input, verify the expected setup difference, cancel midway, resume just the remaining seeds and reopen a row by hash. Repeat in Studio after reopening a saved project. Check repeated mixed batches, menu diagnostics and the one-cell notice. A failed seed remains distinguishable from a loss.
 5. In the same installed consumer, lazy-load the board, exercise the two bridge picks and full footprint, dispose and remount. Load a proven entrant, verify replay and reject a forgery. Exercise INV-1 and capture the affected Studio views at desktop and phone widths in both themes.
+6. In the Studio, read a card in **Told** and as one agent across a deal, find who is to decide in draughts, fold two groups of a long log, watch two matches side by side and find their first difference, and open both `illustrated` looks, with a broken asset falling back. See [views](views.md), [the turn](turn.md), [the log](log.md), [two matches](compare.md) and [art](art.md).
 
 ## Handoff
 
