@@ -5,10 +5,11 @@
 import { showType, type Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
 import { entriesOf } from '../log/cursor.ts';
 import { FORMS, PALETTE, isContainer, type Bound, type ContainerForm, type Form } from '../forms/index.ts';
+import { footprintOf, type BoundToken } from '../forms/token.ts';
 import { bindTracked } from './tracked.ts';
 import { bindEffects } from './effects.ts';
 import { parseTemplate, type Part } from './template.ts';
-import type { Frame, InlineNode, InstrumentDoc, Issue, ItemBase, PresentationDoc, Reader, SentenceGroup, Where } from './types.ts';
+import type { Footprint, Frame, InlineNode, InstrumentDoc, Issue, ItemBase, PresentationDoc, Reader, SentenceGroup, Where } from './types.ts';
 
 export interface Instrument {
   name: string;
@@ -57,6 +58,10 @@ export interface Presentation {
   stage(map: SpaceMap | undefined): SpaceMap | undefined;
   /** Every instrument's items for one state: the container first. */
   layout(state: State, map?: SpaceMap): { instrument: Instrument; items: ItemBase[] }[];
+  /** Whether the look gives the tokens of a kind a size. One that doesn't draws each over one cell. */
+  sizes(kind: string): boolean;
+  /** The square the board draws an entity over on a state: what Build checks before it puts one down. */
+  footprint(state: State, id: string): Footprint;
   /** An entity as its instrument draws it inline: a token as a chip in its color. */
   inlineEntity(id: string, state: State): InlineNode;
   /** A value written to a field or global that an instrument is bound to, as that instrument draws it. */
@@ -265,6 +270,12 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     layout(state, map) {
       const at = frame(state, map);
       return (container ? [container, ...components] : components).map((instrument) => ({ instrument, items: onBoards(instrument, instrument.form.layout(instrument.bound, at), state) }));
+    },
+    sizes: (kind) => (tokenOf(kind)?.bound as BoundToken | undefined)?.size !== undefined,
+    footprint(state, entity) {
+      const kind = state.entities[entity]?.kind;
+      const token = kind === undefined ? undefined : tokenOf(kind);
+      return token ? footprintOf(token.bound as BoundToken, state, entity) : { size: 1 };
     },
     inlineEntity(entity, state) {
       const kind = state.entities[entity]?.kind;

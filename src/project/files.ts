@@ -9,6 +9,8 @@ export interface ProjectFiles {
   /** Every file under the given folders, as a path from the project's root. */
   list(folders: string[]): Promise<string[]>;
   read(path: string): Promise<string | undefined>;
+  /** What a file's text parses to, where that is known without reading it, and the text it is the value of. */
+  parsed?(path: string): { text: string; value: unknown } | undefined;
   write(path: string, text: string): Promise<void>;
   /** Removes a file, or a folder and everything in it. */
   remove(path: string): Promise<void>;
@@ -30,10 +32,17 @@ export class MemoryFiles implements ProjectFiles {
   readonly files: Map<string, string>;
   /** Every path written or removed, in order. */
   readonly written: string[] = [];
+  private readonly values: Map<string, { text: string; value: unknown }>;
 
-  constructor(files: Record<string, string>, name = 'Examples') {
+  /** `values` holds what some of the files parse to: each stands for the text the file has now, and for no later one. */
+  constructor(files: Record<string, string>, name = 'Examples', values: Record<string, unknown> = {}) {
     this.files = new Map(Object.entries(files));
     this.name = name;
+    this.values = new Map(Object.entries(values).flatMap(([path, value]) => (path in files ? [[path, { text: files[path], value }]] : [])));
+  }
+
+  parsed(path: string): { text: string; value: unknown } | undefined {
+    return this.values.get(path);
   }
 
   async list(folders: string[]): Promise<string[]> {

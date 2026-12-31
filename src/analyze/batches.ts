@@ -3,7 +3,7 @@
 // order. A record holds no clock and no machine, so the same range run again
 // on the same core gives the same records (S12), in another folder.
 
-import { parse, stringify } from 'yaml';
+import { parse, stringify } from '../yaml.ts';
 import { CORE_COMMIT } from '../core.ts';
 import { canonical, digest } from '../engine/input.ts';
 import type { Project } from '../project/project.ts';

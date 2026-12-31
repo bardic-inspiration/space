@@ -3,7 +3,7 @@
 // opens; reads are then synchronous, and a write goes to memory and to the
 // folder. Nothing outside `studio/` is ever written (S6).
 
-import { LineCounter, isMap, isScalar, isSeq, parse, parseDocument, stringify, type Document, type Node } from 'yaml';
+import { LineCounter, isMap, isScalar, isSeq, parse, parseDocument, stringify, type Document, type Node } from '../yaml.ts';
 import { CORE_COMMIT, authorAt, expandPatterns, listedModules, mergeLayers, type LayerInput, type Ownership } from '../core.ts';
 import type { RunInput } from '../engine/input.ts';
 import type { Issue } from '../engine/protocol.ts';
@@ -17,6 +17,8 @@ export interface FileIssue {
   line?: number;
   path: string;
   message: string;
+  /** Where else it may have been written, when several places could have and `file` is only the first of them. */
+  candidates?: { file: string; line?: number }[];
 }
 
 export interface VariantDoc {
@@ -181,18 +183,31 @@ export class Project {
     if (refused) throw refused;
   }
 
-  /** A file parsed as YAML. A file that does not parse is `undefined`, and `parseIssue` says why. */
+  /** What the files hold for a path already parsed, when it is the value of the text that now stands. */
+  private given(path: string, text: string): { value: unknown } | undefined {
+    const known = this.files.parsed?.(path);
+    return known && known.text === text ? known : undefined;
+  }
+
+  /**
+   * A file parsed as YAML. A file that does not parse is `undefined`, and
+   * `parseIssue` says why. A text the files hold a value for is not read again.
+   */
   doc<T = unknown>(path: string): T | undefined {
     const text = this.texts.get(path);
     if (text === undefined) return undefined;
     let held = this.parsed.get(path);
     if (!held || held.text !== text) {
       held = { text, doc: undefined };
-      try {
-        held.doc = parse(text);
-      } catch (error) {
-        const found = error as { message: string; linePos?: { line: number }[] };
-        held.error = { file: path, line: found.linePos?.[0]?.line, path: '', message: found.message.split('\n')[0] };
+      const known = this.given(path, text);
+      if (known) held.doc = known.value;
+      else {
+        try {
+          held.doc = parse(text);
+        } catch (error) {
+          const found = error as { message: string; linePos?: { line: number }[] };
+          held.error = { file: path, line: found.linePos?.[0]?.line, path: '', message: found.message.split('\n')[0] };
+        }
       }
       this.parsed.set(path, held);
     }
@@ -338,7 +353,7 @@ export class Project {
   rulesRead(ruleset: string, id: string): boolean {
     const variant = this.variant(ruleset, id);
     if (!variant) return true;
-    const read = (path: string) => !this.has(path) || this.parsed.get(path)?.text === this.texts.get(path);
+    const read = (path: string) => !this.has(path) || this.parsed.get(path)?.text === this.texts.get(path) || this.given(path, this.texts.get(path)!) !== undefined;
     const at = (rel: string) => this.effective(ruleset, id, rel);
     if (!read('kit/patterns.yaml') || !read(at('ruleset.yaml'))) return false;
     const held = Object.fromEntries(this.ids(ruleset, id, 'modules').map((module) => [module, module]));
@@ -364,16 +379,29 @@ export class Project {
     const { sources, variant } = resolved;
     /** The last of some files to hold a path: the one that wrote what is there. */
     const writer = (files: string[], path: string[]) => [...files].reverse().find((file) => hasNode(this.texts.get(file) ?? '', path));
-    let merged: Ownership | null | undefined;
-    const ownership = () => (merged === undefined ? merged = ownershipOf(resolved) : merged);
+    let merged: Layered | null | undefined;
+    const layered = () => (merged === undefined ? merged = layeredOf(resolved) : merged);
+    const ownership = () => layered()?.ownership ?? null;
+    const fileOf = (said: Said) => (said.from === 'ruleset' ? sources.ruleset : sources[said.from][said.index]);
     return found.map((issue) => {
       const [head, ...rest] = issue.path.split('.');
       switch (head) {
         case 'kit': return this.place(sources.kit, rest, issue);
         case 'ruleset': {
+          // Core names a menu's bad entry by the menu, or by the prompt that offers the menu. The entry it quotes says who wrote it.
+          const entries = menuEntries(resolved, layered()?.doc, rest, issue.message);
+          if (entries.length === 1) return this.place(fileOf(entries[0]), entries[0].path, issue);
+          if (entries.length > 1) {
+            // Several wrote it, and which one core means is unknown: the menu of the first, and all of them by name.
+            const candidates = entries.map((entry) => {
+              const { file, line } = this.place(fileOf(entry), entry.path, issue);
+              return { file, ...(line === undefined ? {} : { line }) };
+            });
+            return { ...this.place(fileOf(entries[0]), entries[0].path.slice(0, 2), issue), candidates };
+          }
           // Core names what is wrong in the rules as merged. Any of the documents may have written it.
           const said = authorOf(resolved, ownership(), rest);
-          if (said) return this.place(said.from === 'ruleset' ? sources.ruleset : sources[said.from][said.index], said.path, issue);
+          if (said) return this.place(fileOf(said), said.path, issue);
           return this.place(hasNode(this.texts.get(sources.ruleset) ?? '', rest) ? sources.ruleset : writer(sources.extensions, rest) ?? sources.ruleset, rest, issue);
         }
         case 'modules': {
@@ -500,12 +528,14 @@ function laidOn(scenario: unknown, { map, limits }: VariantDoc): unknown {
 const idsOf = (resolved: Resolved): (string | undefined)[] =>
   resolved.input.modules.map((doc) => (doc as { module?: { id?: string } } | null | undefined)?.module?.id);
 
+type Layered = NonNullable<ReturnType<typeof mergeLayers>>;
+
 /**
- * Who wrote what, once the rules are merged; null when they do not merge. Core
- * records that only for a ruleset with modules, so one without is merged with a
- * module that says nothing.
+ * The rules as merged, and who wrote what in them; null when they do not
+ * merge. Core records who wrote what only for a ruleset with modules, so one
+ * without is merged with a module that says nothing.
  */
-function ownershipOf({ input }: Resolved): Ownership | null {
+function layeredOf({ input }: Resolved): Layered | null {
   let { ruleset: base, modules } = input;
   if (modules.length === 0 && base && typeof base === 'object') {
     const { format, ruleset } = base as { format?: unknown; ruleset?: { id?: unknown; version?: unknown } };
@@ -513,7 +543,7 @@ function ownershipOf({ input }: Resolved): Ownership | null {
     modules = [{ format, module: { id: 'none' }, ruleset: { id: ruleset?.id, version: ruleset?.version } }];
     base = { ...base, modules: ['none'] };
   }
-  return mergeLayers({ kit: input.kit, base, modules, extensions: input.extensions } as LayerInput, [])?.ownership ?? null;
+  return mergeLayers({ kit: input.kit, base, modules, extensions: input.extensions } as LayerInput, []) ?? null;
 }
 
 /** A document that wrote some of the rules, and a path in it. The ruleset document is alone of its kind, at `index` 0. */
@@ -591,6 +621,38 @@ function asWritten(written: unknown, expanded: unknown, path: string[]): string[
 function expanded(doc: unknown, kit: unknown): unknown {
   if (!isMapping(doc) || !doc.uses) return doc;
   return expandPatterns(doc as Parameters<typeof expandPatterns>[0], kit as Parameters<typeof expandPatterns>[1], '', []);
+}
+
+/**
+ * Where the entry of a menu that core calls an unknown intent is written: in
+ * each document whose list for that menu holds it, the place in the list, or
+ * the `uses` whose pattern added it. Core names the menu (`menus.turn`), or the
+ * prompt that offers it, and quotes the entry. Empty when it quotes none, when
+ * the prompt offers the name itself, or when no document's menu holds it.
+ */
+function menuEntries(resolved: Resolved, merged: unknown, path: string[], message: string): Said[] {
+  const intent = /^unknown intent "(.*)"$/.exec(message)?.[1];
+  if (intent === undefined) return [];
+  let menus: string[];
+  if (path[0] === 'menus' && path.length > 1) menus = [path.slice(1).join('.')];
+  else if (path.at(-1) === 'offer') {
+    const offered = at(merged, path);
+    const all = isMapping(merged) && isMapping(merged.menus) ? merged.menus : {};
+    if (!Array.isArray(offered) || offered.includes(intent)) return [];
+    menus = offered.filter((name): name is string => typeof name === 'string' && Object.hasOwn(all, name));
+  } else return [];
+  const { kit, ruleset, modules, extensions } = resolved.input;
+  const documents: { from: Said['from']; index: number; doc: unknown }[] = [
+    { from: 'ruleset', index: 0, doc: ruleset },
+    ...modules.map((doc, index) => ({ from: 'modules' as const, index, doc })),
+    ...extensions.map((doc, index) => ({ from: 'extensions' as const, index, doc })),
+  ];
+  return documents.flatMap(({ from, index, doc }) => menus.flatMap((menu): Said[] => {
+    const listed = (held: unknown) => (isMapping(held) && isMapping(held.menus) && Array.isArray(held.menus[menu]) ? held.menus[menu] as unknown[] : []);
+    const own = listed(doc).flatMap((entry, place) => (entry === intent ? [{ from, index, path: ['menus', menu, String(place)] }] : []));
+    // What the document doesn't write and holds once its patterns are expanded, a pattern added.
+    return own.length > 0 || !listed(expanded(doc, kit)).includes(intent) ? own : [{ from, index, path: ['uses'] }];
+  }));
 }
 
 /**
