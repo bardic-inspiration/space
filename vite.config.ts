@@ -47,11 +47,11 @@ export function bundledFiles(): { path: string; file: string }[] {
   return [...core.map((path) => ({ path, file: `${CORE}/${path}` })), ...yamlUnder(EXAMPLES, 'studio').map((path) => ({ path, file: `${EXAMPLES}/${path}` }))];
 }
 
-/** The files of the studio's examples that aren't text: the images its looks name. */
+/** The files of the studio's examples that aren't text: the images and models its looks name, and what a model reads beside it. */
 export function bundledAssets(): { path: string; file: string }[] {
   const under = (folder: string): string[] => readdirSync(`${EXAMPLES}/${folder}`, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((entry) => {
     const path = `${folder}/${entry.name}`;
-    return entry.isDirectory() ? under(path) : /\.(png|jpe?g|webp)$/i.test(entry.name) ? [path] : [];
+    return entry.isDirectory() ? under(path) : /\.(png|jpe?g|webp|glb|gltf|bin|obj|mtl)$/i.test(entry.name) ? [path] : [];
   });
   return under('studio').map((path) => ({ path, file: `${EXAMPLES}/${path}` }));
 }
@@ -69,9 +69,9 @@ const examples: Plugin = {
     const { texts, values } = bundle(Object.fromEntries(files.map(({ path, file }) => [path, readFileSync(file, 'utf8')])));
     // JSON in a string is read faster than the same value written as an object.
     const carried = (value: unknown) => `JSON.parse(${JSON.stringify(JSON.stringify(value))})`;
-    // An image stays a file of its own, which the page fetches when a look that names it is shown.
+    // An image or a model stays a file of its own, which the page fetches when a look that names it is shown.
     const assets = bundledAssets();
-    const imports = assets.map(({ file }, index) => `import asset${index} from ${JSON.stringify(`${file}?no-inline`)};\n`).join('');
+    const imports = assets.map(({ file }, index) => `import asset${index} from ${JSON.stringify(`${file}?url&no-inline`)};\n`).join('');
     const urls = `{${assets.map(({ path }, index) => `${JSON.stringify(path)}: asset${index}`).join(', ')}}`;
     return `${imports}export const texts = ${carried(texts)};\nexport const values = ${carried(values)};\nexport const assets = ${urls};\n`;
   },

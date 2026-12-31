@@ -1,0 +1,9 @@
+# Written by dev/art/models.mjs.
+newmtl crate
+Ka 1 1 1
+Kd 1 1 1
+Ks 0 0 0
+Ns 10
+d 1
+illum 1
+map_Kd wood.jpg

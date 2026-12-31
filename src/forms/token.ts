@@ -12,7 +12,7 @@ import type { State } from '../core.ts';
 import { checkCommon, colorOf, fieldScope, isDim, pointOf, subjects, type Common } from './component.ts';
 import type { BoardKit, Drawn, Form, Subject } from './form.ts';
 import { paintIcon } from './icons.ts';
-import { artMaterial, layArt } from './image.ts';
+import { artMaterial, discard, fadeArt, layArt, standArt } from './image.ts';
 import type { PlacedArt } from '../present/art.ts';
 import { GROUND_ORDER, reliefOf, standing } from './relief.ts';
 
@@ -35,7 +35,7 @@ export interface TokenItem extends ItemBase {
   covered?: true;
   /** How many pieces on its level it is drawn on top of, as a rider on a mount. */
   over?: number;
-  /** The image the look gives it, drawn in place of its face: `size` cells wide for each cell of its footprint. */
+  /** The image the look gives it, drawn in place of its face: `size` cells wide for each cell of its footprint. Or the model, stood on its counter. */
   art?: PlacedArt;
 }
 
@@ -191,7 +191,8 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
       }
     });
     // The look's image stands in for the face, once it is read. The rim keeps the piece's color.
-    const image = item.art ? kit.image(item.art) : null;
+    const image = item.art && !item.art.model ? kit.image(item.art) : null;
+    const figure = item.art?.model ? kit.model(item.art) : null;
     const pictured = (options: THREE.MeshBasicMaterialParameters = {}) => {
       const mesh = new THREE.Mesh(square, artMaterial(image!, options));
       layArt(mesh, image!, item.art!, { x: 0, y: 0.113, z: 0 });
@@ -216,6 +217,12 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
     const width = item.scale * (item.foot?.size ?? 1);
     disc.scale.set(width, item.dim ? item.scale * 0.3 : item.scale, width);
     group.add(disc);
+    if (figure) {
+      // The look's model stands on the counter, which keeps the piece's color and its footprint.
+      const stood = standArt(figure(), item.art!, { x: 0, y: 0.11 * disc.scale.y, z: 0 }, width);
+      if (item.dim) fadeArt(stood, 0.35);
+      group.add(stood);
+    }
     if (item.covered) {
       // Drawn whatever is in front of it: its face, faint, in a firm ring.
       const through = { depthTest: false, transparent: true };
@@ -255,7 +262,7 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
 
   const remove = (group: THREE.Group) => {
     kit.group.remove(group);
-    group.traverse((object) => ((object as THREE.Mesh).material as THREE.Material | undefined)?.dispose());
+    discard(group);
   };
 
   return {
@@ -266,7 +273,7 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
         if (!item.point) continue;
         seen.add(item.key);
         // An image is drawn once it is read: until then, and if it never is, the piece is as it is without.
-        const art = item.art && `${item.art.asset}|${item.art.size}|${item.art.anchor}|${kit.image(item.art) !== null}`;
+        const art = item.art && `${item.art.asset}|${item.art.size}|${item.art.anchor}|${item.art.model?.turn}|${(item.art.model ? kit.model(item.art) : kit.image(item.art)) !== null}`;
         const look = `${item.color}|${item.label}|${item.dim}|${item.scale}|${item.icon}|${item.foot?.size}|${item.up}|${item.covered}|${theme.face}|${theme.ink}|${art}`;
         let entry = held.get(item.key);
         const fresh = !entry;

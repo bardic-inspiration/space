@@ -167,8 +167,8 @@ only for the page.
 
 ## Art
 
-An author makes images in other tools and names them in a presentation file,
-under `art`. Space reads and draws them. Core still decides terrain,
+An author makes images and 3D models in other tools and names them in a
+presentation file, under `art`. Space reads and draws them. Core still decides terrain,
 occupancy and legal moves, and the forms still decide footprints and what a
 click picks. Art changes no record, variant hash or replay position (INV-1).
 
@@ -185,12 +185,15 @@ art:
       anchor: [0.5, 0.5]          # the point of the image that sits at the footprint's center
       by: self.role               # optional: an expression that picks from values
       values: { guard: { image: art/guard.png } }
-      entities: { haldo: { image: art/haldo.png, size: 1.4 } }
+      entities:
+        haldo: { image: art/haldo.png, size: 1.4 }
+        varn: { model: art/varn.glb, size: 0.6, turn: 90 }   # a model in place of an image
     hand:                         # a cards instrument
       faces: "art/cards/{face}.png"
       back: art/cards/back.png
   scenery:
     - { image: art/rug.png, at: [4, 6], size: 3 }
+    - { model: art/tower.gltf, at: [3, 4, 0], size: 2, turn: 90 }
 ```
 
 - **Opting in.** Art is drawn only in the scenarios `scenarios` lists, by
@@ -198,9 +201,9 @@ art:
   scenario gets the same look without its art. With no `scenarios` the art is
   drawn in none, and that is an issue.
 - **Which art a piece gets:** its entry in `entities`, else the entry of
-  `values` that `by` gives, else the instrument's own `image`, else the plain
-  counter. An entry takes the instrument's `size` and `anchor` unless it gives
-  its own.
+  `values` that `by` gives, else the instrument's own `image` or `model`, else
+  the plain counter. An entry takes the instrument's `size`, `anchor` and
+  `turn` unless it gives its own.
 - **Cards.** `faces` is one file for each face. `{face}` is the rank and the
   first letter of the suit, such as `QD` or `10S`, or the card's words where
   its face is text. `{card}` is what the list holds for the card, such as its
@@ -208,19 +211,58 @@ art:
   the viewer can't see is never read.
 - **Scenery** covers the square of `size` cells whose lowest corner is the
   cell `at`. On a map with levels, `at` may give a level as a third number,
-  and without one the image lies on top of its column.
+  and without one it lies or stands on top of its column.
+- **A model** is named by `model` where an image is named by `image`, on a
+  piece or as scenery: an entry has one or the other. `size` is how many cells
+  its base is fitted to, for each cell of a piece's footprint, and `turn` is
+  degrees clockwise as seen from above. A model has no `anchor`, an image no
+  `turn`, and a background and cards take no model. [Models](#models) says
+  what each format reads.
 - **Paths** are relative to the look file's folder,
   `studio/presentation/<ruleset>/`, and stay inside it: no `..`, no leading
   `/`, no URL. The extension gives the format: `.png`, `.jpg`, `.jpeg` or
-  `.webp`.
+  `.webp` for an image, and `.glb`, `.gltf` or `.obj` for a model.
 
 **What goes wrong** is an issue on the look file, at the key, that names the
-file: one that is missing, one that can't be read as an image, an extension
-the board doesn't draw, a path outside the folder, a `background` on a map
-with levels, or art for an instrument the look doesn't have or one that is
-neither a token nor cards. That one piece, pile, background or scenery item
-is drawn as it is without art, and the rest keep theirs. `art` is checked a
+file: one that is missing, one that can't be read as an image or as a model,
+an extension the board doesn't draw, a path outside the folder, a model whose
+companion file is missing, unreadable, named by URL or outside the folder, a
+`background` on a map with levels, or art for an instrument the look doesn't
+have or one that is neither a token nor cards. That one piece, pile,
+background or scenery item is drawn as it is without art, and the rest keep
+theirs: a piece falls back to its plain counter, and scenery is left out. `art` is checked a
 key at a time, so a mistake in it never costs the rest of the look.
 
-[The board](board.md#art) says how an image lies on the board, and
-[the project](project.md#art) when its file is read.
+[The board](board.md#art) says how an image lies on the board and how a model
+stands on it, and [the project](project.md#art) when a file is read.
+
+### Models
+
+Three formats, all static. A model stands as its file first has it: an
+animation it carries never plays, and its lights and cameras are left out.
+Up is +Y, which is what glTF fixes and what most tools write to an `.obj`.
+The model's own units don't matter, since its base is fitted to `size`.
+
+| Format | Export with | Reads beside it |
+|---|---|---|
+| `.glb` | glTF Binary, +Y up, no compression | Nothing: buffers and textures are inside it. |
+| `.gltf` | glTF Separate or glTF Embedded, +Y up, no compression | Each buffer (`.bin`) and each texture its `uri`s name, or none where they are written into the file as `data:` URIs. |
+| `.obj` | Wavefront OBJ with materials, triangles or quads, +Y up, normals and UVs written | The `.mtl` its `mtllib` line names, and each texture that names with `map_Kd` and the like. An `.obj` with no `mtllib` is drawn plain white. |
+
+- **Companion files** are found from the model's own folder and stay inside
+  the look's folder: `stone.png`, `textures/stone.png` and `../shared/stone.png`
+  are read, and a URL or a path that leaves the look's folder is refused, with
+  an issue that names it. A texture is any picture the browser reads; PNG,
+  JPEG and WebP are the ones the tests cover.
+- **Not read:** Draco and Meshopt compression and KTX2 textures, which need
+  decoders the site doesn't carry. A model that requires one is an issue, as
+  a corrupt file is. Export without them.
+- **In Blender,** for a `.glb` or `.gltf`: File, Export, glTF 2.0, with
+  Format set to glTF Binary or glTF Separate, "+Y Up" on, and Compression
+  off. For an `.obj`: File, Export, Wavefront, with Forward Axis -Z, Up
+  Axis Y, and Materials, UV Coordinates and Normals on. Keep the `.mtl` and
+  the textures beside the `.obj`, and check that the `.mtl` names each
+  texture by a relative path, since some tools write the path it had on the
+  author's disk.
+- **Light.** Models are lit by the board's own light, which is bright and
+  even, so a pale material reads paler than in the tool that made it.
