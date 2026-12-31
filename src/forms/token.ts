@@ -12,6 +12,8 @@ import type { State } from '../core.ts';
 import { checkCommon, colorOf, fieldScope, isDim, pointOf, subjects, type Common } from './component.ts';
 import type { BoardKit, Drawn, Form, Subject } from './form.ts';
 import { paintIcon } from './icons.ts';
+import { artMaterial, layArt } from './image.ts';
+import type { PlacedArt } from '../present/art.ts';
 import { GROUND_ORDER, reliefOf, standing } from './relief.ts';
 
 export interface BoundToken extends Common {
@@ -33,6 +35,8 @@ export interface TokenItem extends ItemBase {
   covered?: true;
   /** How many pieces on its level it is drawn on top of, as a rider on a mount. */
   over?: number;
+  /** The image the look gives it, drawn in place of its face: `size` cells wide for each cell of its footprint. */
+  art?: PlacedArt;
 }
 
 function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundToken | undefined {
@@ -157,6 +161,7 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
   const shadow = new THREE.PlaneGeometry(1.25, 1.25);
   const outline = new THREE.RingGeometry(RADIUS - 0.05, RADIUS + 0.03, 64);
   const pole = new THREE.CylinderGeometry(0.035, 0.035, 1, 8);
+  const square = new THREE.PlaneGeometry(1, 1);
   const held = new Map<string, { group: THREE.Group; look: string }>();
   let last: TokenItem[] = [];
 
@@ -185,9 +190,16 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
         paintIcon(ctx, glyph, 132, ink);
       }
     });
-    const top = new THREE.Mesh(face, new THREE.MeshBasicMaterial({ map: texture }));
+    // The look's image stands in for the face, once it is read. The rim keeps the piece's color.
+    const image = item.art ? kit.image(item.art) : null;
+    const pictured = (options: THREE.MeshBasicMaterialParameters = {}) => {
+      const mesh = new THREE.Mesh(square, artMaterial(image!, options));
+      layArt(mesh, image!, item.art!, { x: 0, y: 0.113, z: 0 });
+      return mesh;
+    };
+    const top = image ? pictured(item.dim ? { opacity: 0.45 } : {}) : new THREE.Mesh(face, new THREE.MeshBasicMaterial({ map: texture }));
     top.rotation.x = -Math.PI / 2;
-    top.position.y = 0.112;
+    if (!image) top.position.y = 0.112;
     const shade = new THREE.Mesh(shadow, new THREE.MeshBasicMaterial({
       map: kit.texture('counter-shadow', 128, 128, (ctx) => {
         const gradient = ctx.createRadialGradient(64, 64, 32, 64, 64, 64);
@@ -207,12 +219,15 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
     if (item.covered) {
       // Drawn whatever is in front of it: its face, faint, in a firm ring.
       const through = { depthTest: false, transparent: true };
-      const ghost = new THREE.Mesh(face, new THREE.MeshBasicMaterial({ map: texture, opacity: 0.4, ...through }));
+      const ghost = image ? pictured({ opacity: 0.4, ...through }) : new THREE.Mesh(face, new THREE.MeshBasicMaterial({ map: texture, opacity: 0.4, ...through }));
       const ring = new THREE.Mesh(outline, new THREE.MeshBasicMaterial({ color, ...through }));
       for (const [index, mesh] of [ghost, ring].entries()) {
         mesh.rotation.x = -Math.PI / 2;
+        if (mesh === ghost && image) {
+          mesh.position.multiplyScalar(width);
+          mesh.scale.multiplyScalar(width);
+        } else mesh.scale.setScalar(width);
         mesh.position.y = 0.113;
-        mesh.scale.setScalar(width);
         mesh.renderOrder = 6 + index;
         group.add(mesh);
       }
@@ -250,7 +265,9 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
       for (const item of items) {
         if (!item.point) continue;
         seen.add(item.key);
-        const look = `${item.color}|${item.label}|${item.dim}|${item.scale}|${item.icon}|${item.foot?.size}|${item.up}|${item.covered}|${theme.face}|${theme.ink}`;
+        // An image is drawn once it is read: until then, and if it never is, the piece is as it is without.
+        const art = item.art && `${item.art.asset}|${item.art.size}|${item.art.anchor}|${kit.image(item.art) !== null}`;
+        const look = `${item.color}|${item.label}|${item.dim}|${item.scale}|${item.icon}|${item.foot?.size}|${item.up}|${item.covered}|${theme.face}|${theme.ink}|${art}`;
         let entry = held.get(item.key);
         const fresh = !entry;
         if (!entry || entry.look !== look) {
@@ -296,6 +313,7 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
       shadow.dispose();
       outline.dispose();
       pole.dispose();
+      square.dispose();
     },
   };
 }

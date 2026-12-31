@@ -6,6 +6,7 @@ import { showType, type Registry, Scenario, SpaceMap, State, Value } from '../co
 import { entriesOf } from '../log/cursor.ts';
 import { FORMS, PALETTE, isContainer, type Bound, type ContainerForm, type Form } from '../forms/index.ts';
 import { footprintOf, type BoundToken } from '../forms/token.ts';
+import { bindArt, type Art } from './art.ts';
 import { bindTracked } from './tracked.ts';
 import { bindEffects } from './effects.ts';
 import { parseTemplate, type Part } from './template.ts';
@@ -43,6 +44,8 @@ export interface Presentation {
   sentences: Record<SentenceGroup, Map<string, Sentence>>;
   /** The names of the fields and globals the look shows as cards: what an instrument with faces reads, and what a sentence takes a face of. */
   drawn: ReadonlySet<string>;
+  /** The images the look draws in this scenario; absent when it has none for it. */
+  art?: Art;
   /** The boards the map is drawn on, side by side; absent when there is one. */
   boards?: { key: string; title: string }[];
   /** Refusals, by path into the file. Each refused part fell back to its default. */
@@ -95,7 +98,10 @@ export function defaultInstruments(registry: Registry): Record<string, Instrumen
 
 const GROUPS: SentenceGroup[] = ['intent', 'signal', 'set', 'global', 'create', 'destroy', 'link', 'unlink', 'ground', 'observe', 'withdraw', 'memory'];
 
-export function bindPresentation(doc: PresentationDoc | undefined, compiled: { registry: Registry; scenario: Scenario }, id = 'default'): Presentation {
+/**
+ * `assets` reads a file of the look's folder, for its art. Without it the art is bound, and none of it is found.
+ */
+export function bindPresentation(doc: PresentationDoc | undefined, compiled: { registry: Registry; scenario: Scenario }, id = 'default', assets?: Art['open']): Presentation {
   const { registry, scenario } = compiled;
   const issues: Issue[] = [];
   const issue = (path: string, message: string) => issues.push({ path, message });
@@ -238,6 +244,29 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     return instrument.bound.of === of && source === (of === undefined ? `game.${field}` : `self.${field}`);
   };
 
+  const art = bindArt(doc?.art, {
+    registry, scenario, issue, failed, open: assets,
+    instruments: new Map(instruments.map((instrument) => [instrument.name, { form: instrument.form.id, of: instrument.bound.of }])),
+    late: (path, message) => {
+      const found = { path, message };
+      issues.push(found);
+      presentation.onIssue?.(found);
+    },
+  });
+  /** The items with the art they are drawn with. */
+  const dressed = (instrument: Instrument, items: ItemBase[], state: State): ItemBase[] => {
+    if (!art) return items;
+    if (instrument.form.id === 'cards') {
+      const cards = art.cards(instrument.name);
+      return cards ? items.map((item) => ({ ...item, art: cards })) : items;
+    }
+    if (instrument.form.id !== 'token') return items;
+    return items.map((item) => {
+      const piece = item.entity === undefined ? undefined : art.piece(instrument.name, state, item.entity);
+      return piece ? { ...item, art: piece } : item;
+    });
+  };
+
   const unlisted = new Set<string>();
   /** The items with their boards: one whose key isn't listed is drawn nowhere, and reported once. */
   const onBoards = (instrument: Instrument, items: ItemBase[], state: State): ItemBase[] => {
@@ -266,10 +295,10 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     hasTracked: !!doc?.tracked,
     tracked: bindTracked({ registry, scenario, issue, failed }, doc?.tracked),
     effects: bindEffects({ registry, scenario, issue }, doc?.effects),
-    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, drawn, issues, notes, frame, stage,
+    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, drawn, art, issues, notes, frame, stage,
     layout(state, map) {
       const at = frame(state, map);
-      return (container ? [container, ...components] : components).map((instrument) => ({ instrument, items: onBoards(instrument, instrument.form.layout(instrument.bound, at), state) }));
+      return (container ? [container, ...components] : components).map((instrument) => ({ instrument, items: dressed(instrument, onBoards(instrument, instrument.form.layout(instrument.bound, at), state), state) }));
     },
     sizes: (kind) => (tokenOf(kind)?.bound as BoundToken | undefined)?.size !== undefined,
     footprint(state, entity) {

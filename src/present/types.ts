@@ -88,6 +88,8 @@ export interface PresentationDoc {
   outcome?: string;
   sections?: SectionDoc[];
   sentences?: Partial<Record<SentenceGroup, Record<string, SentenceDoc>>>;
+  /** Images for the board, in the scenarios it lists. Checked by `bindArt`, an item at a time. */
+  art?: unknown;
 }
 
 /** What an instrument is checked against: one compiled variant. */

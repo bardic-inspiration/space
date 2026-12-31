@@ -9,11 +9,15 @@ import type { CheckContext, Frame, InlineNode, InstrumentDoc, ItemBase, Reader }
 import { checkCommon, hiddenBinding, isDim, leaked, pointOf, subjects, type Common } from './component.ts';
 import type { BoardKit, Drawn, Form, Subject } from './form.ts';
 import { RED_SUITS, SUIT_SIGNS, paintSuit, rankText, suitName } from './icons.ts';
+import { artMaterial } from './image.ts';
+import { faceAsset, type ArtImage, type CardsArt } from '../present/art.ts';
 
 export interface Face {
   rank?: string;
   suit?: string;
   text?: string;
+  /** What the list holds for the card: `{card}` in the name of its image. */
+  card?: Value;
 }
 
 export interface BoundCards extends Common {
@@ -37,6 +41,8 @@ export interface CardsItem extends ItemBase {
   unknown?: true;
   /** Private, and hidden by nothing: shown to the agent, and marked. */
   leaked?: true;
+  /** The images the look gives its faces and its back. */
+  art?: CardsArt;
 }
 
 function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundCards | undefined {
@@ -64,6 +70,10 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundCards 
 }
 
 function faceOf(bound: BoundCards, frame: Frame, id: string | undefined, card: Value): Face {
+  return { ...shownOf(bound, frame, id, card), card };
+}
+
+function shownOf(bound: BoundCards, frame: Frame, id: string | undefined, card: Value): Face {
   if (!bound.text && !bound.rank && !bound.suit) return { text: String(card) };
   const part = (read: Reader | undefined, show: (value: Value) => string) => {
     if (!read) return undefined;
@@ -142,17 +152,30 @@ function paintFace(context: CanvasRenderingContext2D, w: number, h: number, face
       context.fillText(face.suit, w / 2, h * 0.7);
     }
   }
-  // Hidden from some seats: a mark in the corner. Private and hidden by nothing: one of another color.
-  if (hidden || leak) {
-    context.fillStyle = leak ? '#d9822b' : '#7a5bb0';
-    context.beginPath();
-    context.moveTo(w - 4, 4 + r);
-    context.lineTo(w - 4, h * 0.26);
-    context.lineTo(w - h * 0.26, 4);
-    context.lineTo(w - 4 - r, 4);
-    context.closePath();
-    context.fill();
-  }
+  if (hidden || leak) paintMark(context, w, h, leak);
+}
+
+/** Hidden from some seats: a mark in the corner. Private and hidden by nothing: one of another color. */
+function paintMark(context: CanvasRenderingContext2D, w: number, h: number, leak: boolean): void {
+  const r = w * 0.1;
+  context.fillStyle = leak ? '#d9822b' : '#7a5bb0';
+  context.beginPath();
+  context.moveTo(w - 4, 4 + r);
+  context.lineTo(w - 4, h * 0.26);
+  context.lineTo(w - h * 0.26, 4);
+  context.lineTo(w - 4 - r, 4);
+  context.closePath();
+  context.fill();
+}
+
+/** A face as the name of its image has it: rank and suit, such as `QD`, or its words. */
+const faceName = (face: Face) => face.text ?? `${face.rank ?? ''}${(face.suit ?? '').slice(0, 1).toUpperCase()}`;
+
+/** The image a card is drawn with, when the look gives one: its back when it is face down, and never the face then. */
+function imageOf(item: CardsItem, shown: Face | null): ArtImage | undefined {
+  if (!shown) return item.art?.back;
+  const faces = item.art?.faces;
+  return faces && { asset: faceAsset(faces.asset, faceName(shown), shown.card), key: faces.key };
 }
 
 function mount(bound: BoundCards, kit: BoardKit): Drawn<CardsItem> {
@@ -173,21 +196,40 @@ function mount(bound: BoundCards, kit: BoardKit): Drawn<CardsItem> {
           kit.group.add(entry.group);
         }
         entry.group.position.set(item.point.x, (item.point.h ?? 0) + 0.03, item.point.y);
-        const look = JSON.stringify([item.faces, item.dim, item.back, item.count, item.unknown, item.leaked]);
+        const faces = drawnOf(item);
+        // An image is drawn once it is read: until then, and if it never is, the card is as it is without.
+        const images = faces.map((face) => {
+          const image = imageOf(item, item.back ? null : face);
+          return image ? kit.image(image) : null;
+        });
+        const look = JSON.stringify([item.faces, item.dim, item.back, item.count, item.unknown, item.leaked, item.art, images.map((image) => image !== null)]);
         if (entry.look === look) continue;
         for (const child of [...entry.group.children]) {
           entry.group.remove(child);
-          ((child as THREE.Mesh).material as THREE.Material).dispose();
+          child.traverse((object) => ((object as THREE.Mesh).material as THREE.Material | undefined)?.dispose());
         }
-        const faces = drawnOf(item);
         const span = faces.length * WIDTH + (faces.length - 1) * GAP;
         faces.forEach((face, index) => {
           const shown = item.back ? null : face;
           const key = `card|${shown ? showFace(shown) : 'back'}|${item.hidden}|${item.dim}|${item.leaked}`;
-          const mesh = new THREE.Mesh(card, new THREE.MeshBasicMaterial({
+          const image = images[index];
+          const mesh = new THREE.Mesh(card, image ? artMaterial(image, item.dim ? { opacity: 0.5 } : {}) : new THREE.MeshBasicMaterial({
             map: kit.texture(key, 124, 172, (context, w, h) => paintFace(context, w, h, shown, item.hidden, item.dim, item.leaked === true)), transparent: true,
           }));
           mesh.rotation.x = -Math.PI / 2;
+          if (image && shown && (item.hidden || item.leaked)) {
+            // The mark of what is hidden from some seats stays on a card that is a picture.
+            const leak = item.leaked === true;
+            const mark = new THREE.Mesh(card, new THREE.MeshBasicMaterial({
+              map: kit.texture(`card-mark|${leak}`, 124, 172, (context, w, h) => {
+                context.clearRect(0, 0, w, h);
+                paintMark(context, w, h, leak);
+              }), transparent: true, depthWrite: false,
+            }));
+            mark.position.z = 0.001;
+            mark.renderOrder = 1;
+            mesh.add(mark);
+          }
           const to = { x: -span / 2 + WIDTH / 2 + index * (WIDTH + GAP), y: 0.002 * index, z: 0 };
           // A card that was not there before is dealt in.
           const dealt = animate && entry!.look !== '' && index >= entry!.count;

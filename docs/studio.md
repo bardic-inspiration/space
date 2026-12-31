@@ -89,3 +89,63 @@ Signal overrides name arguments. Use `kind: point` or `entity` with `to`,
 `line` or `projectile` with `from` and `to`, or `area` with `cells`. A line or
 projectile can also `flash` its destination. A color alone restyles stock
 geometry. Unknown signals and invalid references produce diagnostics.
+
+## Art
+
+An author makes images in other tools and names them in a presentation file,
+under `art`. Space reads and draws them. Core still decides terrain,
+occupancy and legal moves, and the forms still decide footprints and what a
+click picks. Art changes no record, variant hash or replay position (INV-1).
+
+```yaml
+art:
+  scenarios: [citadel]            # the scenarios this art is for
+  background:                     # a flat map only
+    image: art/citadel/floor.webp
+    cells: [0, 0, 26, 14]         # x, y, width, height in cells; the whole map by default
+  instruments:
+    creature:                     # the name of a token instrument of this look
+      image: art/hero.png
+      size: 1                     # how wide it is drawn, in cells for each cell of footprint; 1 by default
+      anchor: [0.5, 0.5]          # the point of the image that sits at the footprint's center
+      by: self.role               # optional: an expression that picks from values
+      values: { guard: { image: art/guard.png } }
+      entities: { haldo: { image: art/haldo.png, size: 1.4 } }
+    hand:                         # a cards instrument
+      faces: "art/cards/{face}.png"
+      back: art/cards/back.png
+  scenery:
+    - { image: art/rug.png, at: [4, 6], size: 3 }
+```
+
+- **Opting in.** Art is drawn only in the scenarios `scenarios` lists, by
+  their ids, so two scenarios of one ruleset choose separately. Every other
+  scenario gets the same look without its art. With no `scenarios` the art is
+  drawn in none, and that is an issue.
+- **Which art a piece gets:** its entry in `entities`, else the entry of
+  `values` that `by` gives, else the instrument's own `image`, else the plain
+  counter. An entry takes the instrument's `size` and `anchor` unless it gives
+  its own.
+- **Cards.** `faces` is one file for each face. `{face}` is the rank and the
+  first letter of the suit, such as `QD` or `10S`, or the card's words where
+  its face is text. `{card}` is what the list holds for the card, such as its
+  number. A card face down draws `back`, or the plain back. The face of a card
+  the viewer can't see is never read.
+- **Scenery** covers the square of `size` cells whose lowest corner is the
+  cell `at`. On a map with levels, `at` may give a level as a third number,
+  and without one the image lies on top of its column.
+- **Paths** are relative to the look file's folder,
+  `studio/presentation/<ruleset>/`, and stay inside it: no `..`, no leading
+  `/`, no URL. The extension gives the format: `.png`, `.jpg`, `.jpeg` or
+  `.webp`.
+
+**What goes wrong** is an issue on the look file, at the key, that names the
+file: one that is missing, one that can't be read as an image, an extension
+the board doesn't draw, a path outside the folder, a `background` on a map
+with levels, or art for an instrument the look doesn't have or one that is
+neither a token nor cards. That one piece, pile, background or scenery item
+is drawn as it is without art, and the rest keep theirs. `art` is checked a
+key at a time, so a mistake in it never costs the rest of the look.
+
+[The board](board.md#art) says how an image lies on the board, and
+[the project](project.md#art) when its file is read.

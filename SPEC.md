@@ -28,7 +28,7 @@ The same plan builds what the Studio's open issues ask for, and finishes plans [
 | See who is to decide, in every game | [Who is to decide](spec/turn.md) |
 | Fold a long log and keep the inspector steady while stepping | [Folding the log and the inspector](spec/log.md) |
 | Watch two matches that are not a fork and its parent | [Two matches side by side](spec/compare.md) |
-| Give a scenario images and models of the author's own | [Art in a look](spec/art.md) |
+| Give a scenario models of the author's own | [Art in a look](spec/art.md) |
 
 **INV-1 applies throughout.** Changing a look or view control preserves the match record, variant hash and replay position. Each implementation PR moves its section into `docs/`. For parallel work, a finished file can point at its new home until the release check removes the index and pointers together.
 

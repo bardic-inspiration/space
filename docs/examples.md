@@ -6,7 +6,7 @@ It opens on **The Citadel**, a variant of `pathfinder-2e-slice`: the roadside am
 
 | Ruleset | Variants | Looks | Metrics |
 |---|---|---|---|
-| `pathfinder-2e-slice` | `citadel` | `default` | yes |
+| `pathfinder-2e-slice` | `citadel` | `default`, `illustrated` | yes |
 | `dnd-5e-2024` | `pack-hunters`, `open-field` | `default` | yes |
 | `battleship` | | `default` | |
 | `holdem` | | `default`, `ledger` | yes |
@@ -15,7 +15,7 @@ It opens on **The Citadel**, a variant of `pathfinder-2e-slice`: the roadside am
 | `chess` | | `default` | |
 | `international-draughts` | | `default` | |
 | `spades` | | `default` | |
-| `gin-rummy` | | `default` | |
+| `gin-rummy` | | `default`, `illustrated` | |
 | `seven-card-stud` | | `default` | |
 
 A ruleset with no look gets the default instruments. Draughts' look marks no one to decide, since its state doesn't say who (#69). No two entries of one legend are closer than a distance of 8 in OKLab, times 100. An intent's sentence can name who acts as `{agent}`.
@@ -31,6 +31,15 @@ The log has a sentence for every intent chosen in seeds 1 to 3 of the two rulese
 
 **Metrics.** `rounds`, `standing`, `damage`, and `deaths`, which is where creatures fell, as a heatmap. `standing`, `damage` and hits are also split by side: `First` is the side of the first creature the scenario lists, which in core's scenarios is the party (red in the duel), and `Other` is the rest. In Pathfinder no signal says who dealt damage, so a side's damage and hits are what the other side lost, and the times it did. D&D also counts `bloodied` and `bigHits`.
 
+## The illustrated looks
+
+Two looks named `illustrated` show a look's [art](studio.md#art). Each is its ruleset's `default` look with pictures added, and `default` is still what opens.
+
+- **The Citadel** has a flagstone floor as its background, a rug as scenery, and a painted counter for the fighter, the cleric and the goblin warriors, picked by name. The roadside ambush is not listed, so it gets the same look with no art.
+- **Gin rummy** has a picture for each of the 52 faces and one for the back.
+
+Between them they use PNG, JPEG and WebP. [`dev/art/make.mjs`](../dev/art/make.mjs) draws every one of the files, and `tests/art.test.ts` holds the folders to its list.
+
 ## What a form can't do
 
 - An intent's `target` is a string, so a sentence shows the entity's id and not its chip.
@@ -40,3 +49,5 @@ The log has a sentence for every intent chosen in seeds 1 to 3 of the two rulese
 ## Notices
 
 D&D's material is under CC-BY-4.0 and the Pathfinder slice's under the ORC License, which asks for its notice wherever the material goes. The build copies core's `NOTICE.md` into the site, and the match menu links to it.
+
+The images of the `illustrated` looks are no third party's. They are drawn for this repository by a script in it, and are under its own [license](../LICENSE), as the rest of `examples/studio/` is.

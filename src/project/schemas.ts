@@ -69,6 +69,8 @@ const schemas = {
     effects: closed({ signal: record(effect) }, ['signal']),
     colors: record(record(color)),
     outcome: text,
+    // Checked an item at a time when the look is bound, so that a mistake in it costs only that item.
+    art: {},
     sections: {
       type: 'array',
       items: closed({ on: { anyOf: [closed({ global: text }, ['global']), closed({ signal: text }, ['signal'])] }, title: text }, ['on', 'title']),
