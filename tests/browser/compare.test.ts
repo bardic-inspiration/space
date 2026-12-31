@@ -122,6 +122,44 @@ const SUBJECTS: [name: string, ruleset: string, variant: string, at: 'last-terra
   ['cards', 'holdem', '@four-handed', 'middle'],
 ];
 
+test.each(['log', 'inspect'] as const)('at 390 px with the %s panel open, two matches keep boards a tester can read', async (panel) => {
+  const { page } = site;
+  await site.select('dnd-5e-2024', '@sunken-crypt');
+  await page.evaluate(async () => {
+    studio.set({ mode: 'run', panel: null, notice: null, together: true });
+    await studio.openBeside(2);
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate((open) => studio.set({ panel: open }), panel);
+  await page.evaluate(() => boards.forEach((held) => held.fit()));
+  await site.settle();
+  // One board alone has 169 px under an open panel; each of two is held to nearly that.
+  const boxOf = (which: string, inner = '') => page.evaluate((selector) => {
+    const { left, right, top, bottom, width, height } = document.querySelector(selector)!.getBoundingClientRect();
+    return { left, right, top, bottom, width, height };
+  }, `[data-board="${which}"]${inner}`);
+  for (const held of ['main', 'partner']) {
+    const box = await boxOf(held);
+    expect(box.height, held).toBeGreaterThanOrEqual(160);
+    expect(box.width, held).toBeGreaterThanOrEqual(160);
+    // The caption lies inside its board, and the map below it.
+    const [text, host] = [await boxOf(held, ' .board-caption'), await boxOf(held, ' .board-host')];
+    expect(text.left >= box.left && text.right <= box.right && text.top >= box.top && text.width > 0, held).toBe(true);
+    expect(host.top, held).toBeGreaterThanOrEqual(text.bottom - 1);
+    expect(host.height, held).toBeGreaterThanOrEqual(120);
+    expect(await site.inked(held)).toBeGreaterThan(20);
+  }
+  // The panel keeps room to read, and its close button lies on it.
+  const aside = await page.evaluate(() => document.querySelector('aside:not([hidden])')!.getBoundingClientRect().toJSON() as { top: number; height: number });
+  expect(aside.height).toBeGreaterThanOrEqual(240);
+  const close = await page.evaluate(() => document.querySelector('.close-panel')!.getBoundingClientRect().top);
+  expect(close).toBeGreaterThan(aside.top);
+  await page.screenshot({ path: `${shots}compare-panel-${panel}-390.png` });
+  await page.evaluate(() => { studio.set({ panel: null }); studio.closeBeside(); });
+  await page.setViewportSize({ width: 1500, height: 900 });
+  expect(site.errors).toEqual([]);
+}, 120000);
+
 test.each(SUBJECTS)('two seeds of a %s position show side by side at desktop width and at 390 px, in both themes, with each caption inside its board', async (name, ruleset, variant, at) => {
   const { page } = site;
   await site.select(ruleset, variant);

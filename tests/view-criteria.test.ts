@@ -152,8 +152,11 @@ function namesOnlySeen(ruleset: string, from = project, deck = KIT_DECK) {
     /** The card each roll dealt: the one its draw took from the deck. */
     const dealt = new Map(log.flatMap((entry) => {
       if (entry.t !== 'roll') return [];
-      const left = new Set(deck.cards(cache.at(entry.seq + 2)));
-      return [[entry.seq, deck.cards(cache.at(entry.seq + 1)).find((card) => !left.has(card))!] as const];
+      // The write may come after a signal the draw emits.
+      const write = log.slice(entry.seq + 1).find((next) => deck.holds(next) || next.t === 'roll' || next.t === 'intent');
+      if (!write || !deck.holds(write)) return [];
+      const left = new Set(deck.cards(cache.at(write.seq + 1)));
+      return [[entry.seq, deck.cards(cache.at(write.seq)).find((card) => !left.has(card))!] as const];
     }));
     for (const agent of Object.entries(cache.at(log.length).entities).filter(([, entity]) => entity.kind === 'player').map(([id]) => id)) {
       const seen = seenAt(compiled, log, stateAt, agent, cursors, stud, deck);

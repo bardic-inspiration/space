@@ -63,7 +63,7 @@ Every row that has rows under it, Setup included, has a chevron that folds it an
 
 Folding never moves the cursor. When the row at the cursor is folded away, the nearest row above it that still shows is marked and scrolled to. The log scrolls to the marked row when that row changes and when the panel opens, and otherwise stays where the tester scrolled it.
 
-The folds and the selection belong to one watched log, so a match and a fork beside it each keep their own. Stepping, another look and closing the panel keep them. They last until another match opens or the page closes, and are written to no file. Nothing here changes a record, a variant hash or a replay position (INV-1).
+The folds and the selection belong to one watched log, so a match and a fork or a second match beside it each keep their own. Stepping, another look and closing the panel keep them. They last while that log is open: playing a match again makes a new log, even with the same seed, so a Build edit, another seed or another variant starts with nothing folded, and a fork or second match that closes takes its folds with it. They are written to no file. Nothing here changes a record, a variant hash or a replay position (INV-1).
 
 ## The inspector's sections
 
@@ -111,14 +111,16 @@ The log lists what comes after the cursor too. There a card the agent doesn't kn
 
 **A deck made full.** A deck is a list of cards that the agent can't see and that a deal draws from. It may be a global or an entity's field, hidden by `visible: false` or by an expression that is false for that agent. The kit's `deck` pattern is one way to write one, and a ruleset may write another. A card the agent knows becomes unknown when it goes back in a deck, whether the cards go back in one write or one at a time. A hidden list that nothing is dealt from, such as a pile that takes each trick, is no deck, and a card in it stays known.
 
-Core's log doesn't say which lists are decks, so Space reads it from the whole log. A list is dealt from when a roll is followed, before the next roll, decision or signal, by a write that takes a card out of it or leaves the same cards in another order. Two things follow:
+Core's log doesn't say which lists are decks, so Space reads it from the whole log. A list is dealt from when a roll is followed, before the next roll, decision or signal, by a write that takes a card out of it or leaves the same cards in another order. A draw may also emit a signal before it writes: with signals and no roll or decision between, a write that takes exactly one card out and puts none in is a deal too. The roll of such a draw reads by where the card went, as any deal's does, and not by the signal. Four things follow:
 
 - A list a `visible` can hide that loses a card just after a roll for another reason is taken for a deck: a hand cleared straight after a deal, with no decision or signal between. A known card that enters it then reads as `?`. That hides more than the rules do, and never less.
+- A list a `visible` can hide that loses one card after a roll and a signal, with no decision between, is taken for a deck in the same way: a one-card hand cleared at a showdown that followed a deal. That too hides more than the rules do.
+- A draw the log can't tell from a hand being cleared is not taken for a deal: one that emits a signal after its roll and then takes two or more cards out in one write, or one whose roll and write have a decision between them. If no other draw marks the list, it is no deck, and a card that goes back in it stays known, which shows more than the rules do. No shipped ruleset draws so; one that does can write the draw one card to a write, or roll after its signal.
 - A list that no roll ever touches is no deck, however it is used: one dealt from the top in a fixed order, say. Nothing there is random, so a card put back is where the agent saw it go, and it stays known.
 
 **The deals still to come.** From the first entry after the cursor at which a deck takes cards back, a row names no card: every card is unknown there, by its face and by its number, and so is the roll that deals it. The agent can't know a deal that hasn't been shuffled. Rows before that entry read as the cursor leaves them.
 
-**The Told list** reads the same way: a card in a report the agent still holds or recalls, which has since gone back in a deck, reads `?`.
+**What it is told** reads the same way, in the log's **Told** row and in the inspector's **Told** list. A row past the cursor that tells the agent a card it doesn't know yet reads `?` for that card. In the list, a card in a report the agent still holds or recalls, which has since gone back in a deck, reads `?`.
 
 **Which numbers are cards.** In a list of numbers, any may be one. But in a report with a `cards` field another list is not, unless the look shows it as cards or [words it as cards](#what-agents-are-told): gin rummy's `left` is deadwood. A number alone is taken for a card only when its field or param is named `card`, or the look shows that field as cards: an instrument with a `face` draws it as `[self.<field>]` or `[game.<field>]`, or a sentence takes its `.face`. A report's field is one when a sentence for that report takes its face. So stud's bet of 40 stays a bet. A card kept in a field that none of these names reads as its number.
 

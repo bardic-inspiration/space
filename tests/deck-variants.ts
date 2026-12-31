@@ -81,6 +81,21 @@ ${DRAW}`)]),
 `),
     ]),
   },
+  {
+    // The signal comes between the roll and the write that takes the card out.
+    name: 'a draw that says so before it writes', deck: KIT_DECK, holder: 'game.deck',
+    files: (files) => change(files, [NO_PATTERN, global('false'), ['\nsignals:\n', '\nsignals:\n  card.drawn: { params: {} }\n'], procedures(`  shuffle:
+    do:
+      - set: { game.deck: "range(52)" }
+  draw:
+    returns: { card: int }
+    do:
+      - roll: { as: pick, d: "game.deck.size()" }
+      - let: { card: "game.deck[pick - 1]" }
+      - emit: card.drawn
+      - set: { game.deck: "game.deck.filter(c, c != card)" }
+`)]),
+  },
 ];
 
 /** Spades with a hidden global that takes each finished trick whole. Nothing is dealt from it. */
