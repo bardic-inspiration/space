@@ -120,23 +120,34 @@ function judge(compiled: Compiled, tree: LogTree, entry: GameEvent, stateAt: (co
 
 /**
  * What a roll led to: the first signal or write after it, before the next roll
- * or decision. A global no agent ever sees is passed over, and so is a deck:
- * what the roll led to is where the card went.
+ * or decision. A global no agent ever sees is passed over, and so is a deck,
+ * with any signal between the roll and the write that draws from it: what the
+ * roll led to is where the card went.
  */
 export function resultOf(registry: Registry, tree: LogTree, seq: number): GameEvent | undefined {
+  const { holders } = decksOf(registry, tree);
+  const draws = (entry: GameEvent) => (entry.t === 'global' || entry.t === 'set') && holders.has(holderOf(entry));
   let rolled = true;
+  let drew = false;
+  let said: GameEvent | undefined;
   for (let next = seq + 1; next < tree.bySeq.length; next++) {
     const entry = tree.bySeq[next]?.entry;
     if (!entry) continue;
     // Dice thrown together share what they lead to.
     if (entry.t === 'roll' && rolled) continue;
     rolled = false;
-    if (entry.t === 'roll' || entry.t === 'intent') return undefined;
+    if (entry.t === 'roll' || entry.t === 'intent') return said;
+    if (draws(entry)) {
+      drew = true;
+      said = undefined;
+      continue;
+    }
     if (entry.t === 'global' && registry.globals.get(entry.field)?.visible?.constant === false) continue;
-    if ((entry.t === 'global' || entry.t === 'set') && decksOf(registry, tree).holders.has(holderOf(entry))) continue;
-    if (entry.t === 'signal' || entry.t === 'set' || entry.t === 'global' || entry.t === 'create' || entry.t === 'destroy') return entry;
+    // A signal may come before the draw it announces: it is what the roll led to only if no draw follows.
+    if (entry.t === 'signal' && !drew) said ??= entry;
+    else if (entry.t === 'signal' || entry.t === 'set' || entry.t === 'global' || entry.t === 'create' || entry.t === 'destroy') return said ?? entry;
   }
-  return undefined;
+  return said;
 }
 
 /** The values the agent comes to see in what an entry caused. */
@@ -185,8 +196,9 @@ const decks = new WeakMap<LogTree, Decks>();
  * The decks of a match (`docs/inspecting.md`): the lists of numbers that a
  * `visible` can hide and that a deal draws from. A deal shows in the log as a
  * roll and then a write that takes a card out of the list, or puts the same
- * cards in another order, before the next roll, decision or signal. Read from
- * the whole log, so that a deck is one from the start of the match.
+ * cards in another order, before the next roll, decision or signal; or, with
+ * signals between, a write that takes one card out and puts none in. Read
+ * from the whole log, so that a deck is one from the start of the match.
  */
 export function decksOf(registry: Registry, tree: LogTree): Decks {
   let found = decks.get(tree);
@@ -195,13 +207,16 @@ export function decksOf(registry: Registry, tree: LogTree): Decks {
   const held = new Map<string, number[]>();
   const kinds = new Map<string, string>();
   const gains: Refill[] = [];
+  // Whether a roll came since the last roll, decision or signal, and whether one came since the last decision.
   let rolled = false;
+  let thrown = false;
   const numbers = (value: Value | undefined): number[] | undefined => (Array.isArray(value) && value.every((one) => typeof one === 'number') ? value as number[] : undefined);
   for (const node of tree.bySeq) {
     const entry = node?.entry;
     if (!entry) continue;
-    if (entry.t === 'roll') rolled = true;
-    else if (entry.t === 'intent' || entry.t === 'signal') rolled = false;
+    if (entry.t === 'roll') rolled = thrown = true;
+    else if (entry.t === 'intent') rolled = thrown = false;
+    else if (entry.t === 'signal') rolled = false;
     else if (entry.t === 'create') {
       kinds.set(entry.id, entry.kind);
       for (const [name, value] of Object.entries(entry.fields)) if (numbers(value)) held.set(`${entry.id}.${name}`, numbers(value)!);
@@ -219,7 +234,9 @@ export function decksOf(registry: Registry, tree: LogTree): Decks {
       const cards = now.filter((card) => !before.has(card));
       if (cards.length > 0) gains.push({ seq: entry.seq, entry, cards });
       const shuffled = cards.length === 0 && was.length === now.length && was.some((card, index) => card !== now[index]);
-      if (rolled && (was.some((card) => !after.has(card)) || shuffled)) holders.add(holder);
+      const taken = was.filter((card) => !after.has(card)).length;
+      // Past a signal, only a draw of one card: a hand cleared at a showdown loses its cards after signals too.
+      if (rolled ? taken > 0 || shuffled : thrown && taken === 1 && cards.length === 0) holders.add(holder);
     }
   }
   decks.set(tree, found = { holders, refills: gains.filter(({ entry }) => holders.has(holderOf(entry))) });
