@@ -3,7 +3,7 @@
 // opens; reads are then synchronous, and a write goes to memory and to the
 // folder. Nothing outside `studio/` is ever written (S6).
 
-import { LineCounter, isMap, isScalar, isSeq, parse, parseDocument, stringify, type Document, type Node } from 'yaml';
+import { LineCounter, isMap, isScalar, isSeq, parse, parseDocument, stringify, type Document, type Node } from '../yaml.ts';
 import { CORE_COMMIT, authorAt, expandPatterns, listedModules, mergeLayers, type LayerInput, type Ownership } from '../core.ts';
 import type { RunInput } from '../engine/input.ts';
 import type { Issue } from '../engine/protocol.ts';
@@ -152,18 +152,31 @@ export class Project {
     return this.pending;
   }
 
-  /** A file parsed as YAML. A file that does not parse is `undefined`, and `parseIssue` says why. */
+  /** What the files hold for a path already parsed, when it is the value of the text that now stands. */
+  private given(path: string, text: string): { value: unknown } | undefined {
+    const known = this.files.parsed?.(path);
+    return known && known.text === text ? known : undefined;
+  }
+
+  /**
+   * A file parsed as YAML. A file that does not parse is `undefined`, and
+   * `parseIssue` says why. A text the files hold a value for is not read again.
+   */
   doc<T = unknown>(path: string): T | undefined {
     const text = this.texts.get(path);
     if (text === undefined) return undefined;
     let held = this.parsed.get(path);
     if (!held || held.text !== text) {
       held = { text, doc: undefined };
-      try {
-        held.doc = parse(text);
-      } catch (error) {
-        const found = error as { message: string; linePos?: { line: number }[] };
-        held.error = { file: path, line: found.linePos?.[0]?.line, path: '', message: found.message.split('\n')[0] };
+      const known = this.given(path, text);
+      if (known) held.doc = known.value;
+      else {
+        try {
+          held.doc = parse(text);
+        } catch (error) {
+          const found = error as { message: string; linePos?: { line: number }[] };
+          held.error = { file: path, line: found.linePos?.[0]?.line, path: '', message: found.message.split('\n')[0] };
+        }
       }
       this.parsed.set(path, held);
     }
@@ -309,7 +322,7 @@ export class Project {
   rulesRead(ruleset: string, id: string): boolean {
     const variant = this.variant(ruleset, id);
     if (!variant) return true;
-    const read = (path: string) => !this.has(path) || this.parsed.get(path)?.text === this.texts.get(path);
+    const read = (path: string) => !this.has(path) || this.parsed.get(path)?.text === this.texts.get(path) || this.given(path, this.texts.get(path)!) !== undefined;
     const at = (rel: string) => this.effective(ruleset, id, rel);
     if (!read('kit/patterns.yaml') || !read(at('ruleset.yaml'))) return false;
     const held = Object.fromEntries(this.ids(ruleset, id, 'modules').map((module) => [module, module]));

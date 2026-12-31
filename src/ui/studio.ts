@@ -5,7 +5,7 @@
 
 import { isAbove } from '../board/level.ts';
 import { useSyncExternalStore } from 'react';
-import { parse } from 'yaml';
+import { parse } from '../yaml.ts';
 import {
   listBatches, metricsHash, metricsPath, missingSeeds, seedsOf, staleness, writeBatch, type Batch, type Stale,
 } from '../analyze/batches.ts';

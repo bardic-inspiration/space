@@ -4,7 +4,7 @@
 
 import type { Scenario } from '../core.ts';
 import { appendItem, removeItem, removeKey, setKey } from '../project/yamledit.ts';
-import { parse } from 'yaml';
+import { parse } from '../yaml.ts';
 
 /**
  * Where an entity is in a scenario's `entities` list, or -1 for one the list

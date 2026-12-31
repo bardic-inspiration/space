@@ -3,7 +3,7 @@
 // ground in play is not Build: that is a referee change in a fork.
 
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml } from '../yaml.ts';
 import { contentEntries, fieldsOf, findEntries, freeId, listed, mustGive, refusalsOf, sameValue, type Entry, type Listed } from '../build/content.ts';
 import { addEntity, addFrom, addLink, deleteEntity, entityIndex, linksOf, removeField, removeLink, setField } from '../build/entities.ts';
 import {
