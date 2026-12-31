@@ -1,8 +1,6 @@
 // A look's art (`docs/studio.md`): which image a piece gets, what a mistake
 // costs, when a file is read, and the two bundled `illustrated` looks.
 
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { FILES } from '../dev/art/make.mjs';
@@ -19,7 +17,7 @@ import { viewFor } from '../src/present/view.ts';
 import { MemoryFiles, assetReads } from '../src/project/files.ts';
 import { Project } from '../src/project/project.ts';
 import { checkDoc } from '../src/project/schemas.ts';
-import { compiledOf, exampleArt, exampleFiles, EXAMPLES_ROOT } from './helpers.ts';
+import { compiledOf, exampleArt, exampleFiles } from './helpers.ts';
 
 const PF = 'pathfinder-2e-slice';
 const art = exampleArt();
@@ -285,9 +283,12 @@ describe('the bundled looks', () => {
     for (const asset of named) expect(art[`studio/presentation/${ruleset}/${asset}`], asset).toBeDefined();
   });
 
-  test('their `default` looks are the bytes they were', () => {
-    const sha = (ruleset: string) => createHash('sha256').update(readFileSync(`${EXAMPLES_ROOT}${lookAt(ruleset, 'default')}`)).digest('hex');
-    expect([sha(PF), sha('gin-rummy')]).toEqual(['7340e585565368875ab13da27f2a01606cde1bae4871d200752e2252f83af736', '0b7de7a44df383413e59a5f19e0cba3d57ad4c71eea965bfd930ed35579ef07d']);
+  test.each([PF, 'gin-rummy'])('%s: `illustrated` is the `default` look with `art` and a title of its own, and nothing else', (ruleset) => {
+    const { art: added, presentation: titled, ...rest } = lookOf(ruleset, 'illustrated') as PresentationDoc & { art: unknown };
+    const { presentation, ...plain } = lookOf(ruleset, 'default');
+    expect(added).toBeDefined();
+    expect(rest).toEqual(plain);
+    expect({ ...titled, title: presentation.title }).toEqual(presentation);
   });
 
   test('every image is one the script in the repo writes, in each of the three formats', async () => {
