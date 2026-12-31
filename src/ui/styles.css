@@ -82,7 +82,7 @@ hr { margin: 18px 0; border: 0; border-top: 1px solid var(--line); }
 .middle { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto auto auto; min-height: 0; min-width: 0; container-type: inline-size; }
 .panel { padding: 18px; }
 .mode-run .inspector h2 { position: sticky; top: -18px; padding: 18px 0 12px; margin: -18px 0 0; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1; }
-.panel.log { display: grid; grid-template-rows: auto auto minmax(0, 1fr); height: 100%; padding-bottom: 0; }
+.panel.log { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); height: 100%; padding-bottom: 0; }
 .log h2 .hint { display: block; margin-top: 6px; }
 .close-panel { position: absolute; right: 11px; top: 13px; z-index: 2; }
 .presenting { grid-template-rows: 1fr; }
@@ -153,7 +153,15 @@ hr { margin: 18px 0; border: 0; border-top: 1px solid var(--line); }
 .log-row { display: flex; gap: 4px; align-items: center; white-space: nowrap; cursor: pointer; padding-right: 8px; border-left: 3px solid transparent; }
 .log-row:hover { background: var(--hover); }
 .log-row.at { background: var(--mark); border-left-color: var(--accent); }
-.log-row .fold { width: 10px; color: var(--muted); flex: none; }
+.log-row.selected { box-shadow: inset 0 0 0 1px var(--accent); }
+.log-row .fold { width: 16px; height: 20px; padding: 0; border: 0; background: none; color: var(--muted); flex: none; }
+/* A row with nothing under it keeps the room of both controls, so sentences line up. */
+.log-row span.fold { width: 33px; }
+.log-row .pick { width: 14px; height: 14px; padding: 0; margin-right: 3px; border-radius: 3px; flex: none; }
+.log-row .pick[aria-checked=true] { background: var(--accent); border-color: var(--accent); }
+.log-row :is(.fold, .pick):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.log-tools { margin: 0 0 8px; font-size: 12px; }
+.log-tools button:last-child { margin-left: auto; }
 .log-row .sentence { overflow: hidden; text-overflow: ellipsis; }
 .log-row .of, .log-row .by { margin-left: auto; color: var(--muted); font-size: 11px; flex: none; }
 .log-row.referee .by { color: var(--bad); }
@@ -386,3 +394,17 @@ button.told-rows { float: right; font-size: 11px; text-transform: none; letter-s
   .board-tools .actions:has(.view-as) { flex-wrap: wrap; justify-content: center; }
   .view-as { flex-basis: 100%; justify-content: center; min-width: 0; }
 }
+
+/* The inspector's sections, each folded by its heading. */
+.sec-head { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 6px; }
+.sec-head h3 { margin: 0; flex: none; }
+.sec-head h3 button { border: 0; padding: 2px 4px 2px 0; background: none; font-weight: inherit; text-align: left; }
+.sec-head .chevron { display: inline-block; width: 12px; color: var(--muted); }
+.sec-head .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-head.sticky { position: sticky; top: var(--inspector-head); z-index: 1; margin: 0; padding: 10px 0 6px; background: var(--panel); }
+.mode-run .inspector { --inspector-head: 43px; }
+.mode-run .inspector h2 { height: 61px; box-sizing: border-box; white-space: nowrap; }
+.decision { height: min(420px, 45vh); overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 0 8px 8px; }
+.decision.shut { height: auto; }
+.decision .options { max-height: none; overflow: visible; }
+.decision .sec-head h3 { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; }
