@@ -77,6 +77,8 @@ export class Project {
   private readonly texts = new Map<string, string>();
   private readonly parsed = new Map<string, { text: string; doc: unknown; error?: FileIssue }>();
   private pending: Promise<void> = Promise.resolve();
+  /** The first write the folder refused since `flushed` last looked. */
+  private refused: Error | null = null;
   /** Bumped on every write, so views know to look again. */
   revision = 0;
   /** The core commit the project was last used with, when it differs from this build's. */
@@ -131,7 +133,12 @@ export class Project {
     guard(path);
     this.texts.set(path, text);
     this.revision += 1;
-    this.pending = this.pending.then(() => this.files.write(path, text)).catch((error) => console.error(error));
+    this.pending = this.pending.then(() => this.files.write(path, text)).catch((error) => this.refuse(error));
+  }
+
+  private refuse(error: unknown): void {
+    console.error(error);
+    this.refused ??= error instanceof Error ? error : new Error(String(error));
   }
 
   write(path: string, text: string): void {
@@ -144,12 +151,34 @@ export class Project {
     guard(path);
     for (const held of [...this.texts.keys()]) if (held === path || held.startsWith(`${path}/`)) this.texts.delete(held);
     this.revision += 1;
-    this.pending = this.pending.then(() => this.files.remove(path)).catch((error) => console.error(error));
+    this.pending = this.pending.then(() => this.files.remove(path)).catch((error) => this.refuse(error));
+  }
+
+  /**
+   * Removes a file or a folder from the project's files first, and from what
+   * is held only once they have let it go. When they refuse it rejects, and
+   * the project holds what it held.
+   */
+  async delete(path: string): Promise<void> {
+    guard(path);
+    const gone = this.pending.then(() => this.files.remove(path));
+    this.pending = gone.catch(() => undefined);
+    await gone;
+    for (const held of [...this.texts.keys()]) if (held === path || held.startsWith(`${path}/`)) this.texts.delete(held);
+    this.revision += 1;
   }
 
   /** Resolves once every write so far has reached the folder. */
   saved(): Promise<void> {
     return this.pending;
+  }
+
+  /** As `saved`, and rejects with the first write since it was last called that the folder refused. */
+  async flushed(): Promise<void> {
+    await this.pending;
+    const refused = this.refused;
+    this.refused = null;
+    if (refused) throw refused;
   }
 
   /** A file parsed as YAML. A file that does not parse is `undefined`, and `parseIssue` says why. */

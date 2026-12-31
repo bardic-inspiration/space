@@ -12,7 +12,7 @@ declare const studio: Studio;
 declare const boards: Map<string, Board>;
 declare const FolderFiles: new (handle: FileSystemDirectoryHandle) => import('../../src/project/files.ts').ProjectFiles;
 
-const { page, errors, answer, select, settle, inked, cell } = await openSite();
+const { page, errors, answer, confirm, select, settle, inked, cell } = await openSite();
 
 describe('Board view', () => {
   test('opens the playable Citadel with just the board, then reveals the log or inspector without moving the cursor', async () => {
@@ -292,10 +292,10 @@ describe('M2: Analyze', () => {
       const after = await files.list(['kit', 'rulesets', 'studio']);
       const unchanged = (await Promise.all(base.map(async ([path, text]) => (await files.read(path)) === text))).every(Boolean);
       const records = (await files.read(after.find((path) => path.endsWith('records.jsonl'))!))!.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { seed: string; logHash: string });
-      return { opened, written: after.filter((path) => path.startsWith('studio/')).map((path) => path.replace(/\/[0-9a-f]{16}\//, '/<hash>/')), others: after.filter((path) => !path.startsWith('studio/')).length, baseCount: base.length, unchanged, records };
+      return { opened, written: after.filter((path) => path.startsWith('studio/')).map((path) => path.replace(/\/run-[0-9a-f-]{36}\//, '/<run>/')), others: after.filter((path) => !path.startsWith('studio/')).length, baseCount: base.length, unchanged, records };
     });
     expect(result.opened).toEqual({ rulesets: ['battleship', 'checkers', 'chess', 'dnd-5e-2024', 'gin-rummy', 'holdem', 'international-draughts', 'junkyard', 'pathfinder-2e-slice', 'seven-card-stud', 'spades'], saves: true, studioBefore: 0 });
-    expect(result.written.sort()).toEqual(['studio/batches/dnd-5e-2024/@worg-vs-scout/<hash>/batch.yaml', 'studio/batches/dnd-5e-2024/@worg-vs-scout/<hash>/records.jsonl', 'studio/project.yaml']);
+    expect(result.written.sort()).toEqual(['studio/batches/dnd-5e-2024/@worg-vs-scout/<run>/batch.yaml', 'studio/batches/dnd-5e-2024/@worg-vs-scout/<run>/records.jsonl', 'studio/project.yaml']);
     expect(result.others).toBe(result.baseCount);
     expect(result.unchanged).toBe(true);
     expect(result.records.map((record) => [record.seed, record.logHash])).toEqual(Array.from({ length: 40 }, (_, index) => [String(index + 1), hashOf('dnd-5e-2024', 'worg-vs-scout', index + 1)]));
@@ -327,12 +327,14 @@ describe('M2: Analyze', () => {
         });
       });
       studio.cancelBatch();
-      const partial = (await running)!.records.length;
-      const whole = (await studio.runBatch({ from: 1, to: 40 }))!;
-      return { partial, text: studio.state.project!.text(`${whole.path}/records.jsonl`)!, seeds: whole.records.map((record) => record.seed) };
+      const cancelled = (await running)!;
+      const partial = cancelled.records.length;
+      const whole = (await studio.resumeBatch(cancelled.path))!;
+      return { partial, same: whole.path === cancelled.path, runs: studio.state.batches.length, text: studio.state.project!.text(`${whole.path}/records.jsonl`)!, seeds: whole.records.map((record) => record.seed) };
     });
     expect(result.partial).toBeGreaterThanOrEqual(12);
     expect(result.partial).toBeLessThan(40);
+    expect([result.same, result.runs]).toEqual([true, 1]);
     expect(result.seeds).toEqual(Array.from({ length: 40 }, (_, index) => String(index + 1)));
     const hashes = result.text.split('\n').filter(Boolean).map((line) => (JSON.parse(line) as { logHash: string }).logHash);
     expect(hashes).toEqual(Array.from({ length: 40 }, (_, index) => hashOf('checkers', 'standard', index + 1)));
@@ -401,6 +403,90 @@ metrics:
     });
     await expect.poll(() => page.locator('.batch .stale').count()).toBe(3);
     expect(await page.locator('.batch .stale').first().innerText()).toContain('the metrics changed');
+  });
+
+  test('a failed seed shows as a failure, a stale run says why and is not resumed or drawn over the map as it is now, and a deletion waits to be confirmed', async () => {
+    const ruleset = 'pathfinder-2e-slice';
+    await select(ruleset, 'citadel');
+    // A run cancelled early, and one laid in the folder with a seed that failed.
+    const made = await page.evaluate(async (root) => {
+      studio.set({ mode: 'analyze', selectedBatches: [], heat: null });
+      const running = studio.runBatch({ from: 1, to: 40 });
+      await new Promise<void>((resolve) => {
+        const stop = studio.subscribe(() => {
+          if ((studio.state.progress?.done ?? 0) >= 3) { stop(); resolve(); }
+        });
+      });
+      studio.cancelBatch();
+      const partial = (await running)!;
+      const project = studio.state.project!;
+      const failed = `${root}/citadel/run-00000000-0000-4000-8000-000000000000`;
+      const [first] = partial.records;
+      project.write(`${failed}/batch.yaml`, project.text(`${partial.path}/batch.yaml`)!.replace('to: 40', 'to: 2'));
+      project.write(`${failed}/records.jsonl`, `${JSON.stringify(first)}\n${JSON.stringify({ ruleset: first.ruleset, version: first.version, scenario: first.scenario, seed: '2', variant: first.variant, error: 'the rules threw at decision 12' })}\n`);
+      await studio.refreshHashes();
+      studio.set({ selectedBatches: [failed] });
+      return { partial: partial.path, failed, recorded: partial.records.length };
+    }, `studio/batches/${ruleset}`);
+    const row = (path: string) => page.locator(`.batch[data-run="${path}"]`);
+    expect(made.recorded).toBeLessThan(40);
+    expect(await row(made.partial).innerText()).toMatch(new RegExp(`run [0-9a-f]{8} · \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC · seeds 1 to 40 · ${made.recorded} of 40 recorded · partial`));
+    expect(await row(made.partial).getByRole('button', { name: 'Resume' }).isEnabled()).toBe(true);
+    expect(await row(made.failed).innerText()).toContain('2 of 2 recorded · 1 failed · complete');
+    expect(await row(made.failed).getByRole('button', { name: 'Resume' }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    const failure = page.locator('[data-testid="batch-table"] tbody tr').nth(1);
+    expect(await failure.innerText()).toContain('failed');
+    await failure.click();
+    expect(await page.locator('[data-testid="batch-table"] tr.failure').innerText()).toBe('Seed 2 failed: the rules threw at decision 12');
+    expect(await page.evaluate(() => studio.state.mode)).toBe('analyze');
+
+    // The variant changes under the partial run.
+    await page.evaluate(async () => {
+      const rel = `scenarios/${studio.state.resolved!.variant.scenario}.yaml`;
+      const before = studio.state.hash;
+      const text = studio.document(rel).text!;
+      const next = text.replace(/title: [^,}\n]+/, 'title: Another fight');
+      if (next === text) throw new Error('the scenario has no title to change');
+      studio.writeDocument(rel, next);
+      await new Promise<void>((resolve) => {
+        const stop = studio.subscribe(() => {
+          if (studio.state.hash && studio.state.hash !== before && !studio.state.loading) { stop(); resolve(); }
+        });
+      });
+    });
+    await expect.poll(() => row(made.partial).locator('.stale').innerText()).toContain('the variant changed');
+    const resume = row(made.partial).getByRole('button', { name: 'Resume' });
+    expect(await resume.isDisabled()).toBe(true);
+    expect(await resume.getAttribute('title')).toContain('Can\'t resume: the variant changed');
+    // Its counts are not laid over the map the variant has now.
+    await page.evaluate((path) => studio.set({ selectedBatches: [path] }), made.partial);
+    await page.getByRole('button', { name: 'Heatmaps' }).click();
+    const plain = await inked('main');
+    await page.getByRole('button', { name: 'occupancy', exact: true }).click();
+    await settle();
+    expect(await page.locator('.analyze').innerText()).toContain('not drawn. Its variant has changed since it was played');
+    expect(await inked('main')).toBe(plain);
+    expect(await page.locator('[data-board="partner"]').count()).toBe(0);
+    await page.screenshot({ path: `${shots}runs.png` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle();
+    await page.screenshot({ path: `${shots}runs-phone.png` });
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await settle();
+
+    // Declined, the run stays. Confirmed, it goes with its selection and its heatmap, and no other run does.
+    const count = await page.locator('.batch').count();
+    confirm(false);
+    await row(made.partial).getByRole('button', { name: 'Delete' }).click();
+    await settle();
+    expect(await page.locator('.batch').count()).toBe(count);
+    expect(await page.evaluate(() => studio.state.selectedBatches.length)).toBe(1);
+    confirm(true);
+    await row(made.partial).getByRole('button', { name: 'Delete' }).click();
+    await expect.poll(() => page.locator('.batch').count()).toBe(count - 1);
+    expect(await row(made.failed).count()).toBe(1);
+    expect(await page.evaluate(() => [studio.state.selectedBatches, studio.state.heat, studio.state.error])).toEqual([[], null, null]);
   });
 });
 

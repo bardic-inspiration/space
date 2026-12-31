@@ -7,9 +7,10 @@ import { isAbove } from '../board/level.ts';
 import { useSyncExternalStore } from 'react';
 import { parse } from 'yaml';
 import {
-  listBatches, metricsHash, metricsPath, missingSeeds, seedsOf, staleness, writeBatch, type Batch, type Stale,
+  deleteRefusal, listBatches, metricsHash, metricsPath, missingSeeds, newRunPath, resumeBlocks, runId, seedsOf, staleness, tally, writeBatch,
+  type Batch, type BatchDoc, type Stale,
 } from '../analyze/batches.ts';
-import { compileMetrics, type BatchRecord, type CompiledMetrics, type MetricsDoc } from '../analyze/metrics.ts';
+import { compileMetrics, failed, type BatchRecord, type CompiledMetrics, type MetricsDoc } from '../analyze/metrics.ts';
 import type { BoardPointer, Mark } from '../board/board.ts';
 import { CORE_COMMIT, CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State } from '../core.ts';
 import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, type Run } from '../engine/client.ts';
@@ -55,6 +56,8 @@ export interface Watched {
 
 export interface BatchProgress {
   variant: string;
+  /** The folder of the run being played. */
+  path: string;
   done: number;
   total: number;
   startedAt: number;
@@ -814,11 +817,9 @@ export class Studio {
   }
 
   staleOf(batch: Batch): Stale[] {
-    const { project, ruleset, variant, hash, metricsHash: metrics } = this.state;
+    const { variant, hash, metricsHash: metrics } = this.state;
     // A batch of another variant is checked against what that variant resolves to now.
     if (batch.doc.variant.id === variant) return staleness(batch, { hash: hash ?? undefined, metrics });
-    void project;
-    void ruleset;
     return staleness(batch, { hash: this.hashes.get(batch.doc.variant.id), metrics });
   }
 
@@ -836,28 +837,81 @@ export class Studio {
     this.set({ batches: listBatches(project, ruleset) });
   }
 
-  /** Runs the variant in hand over a seed range across the pool. Seeds already recorded are not played again. */
-  async runBatch(range = this.seedRange(), options: { fresh?: boolean } = {}): Promise<Batch | null> {
+  /** Why a run can't be resumed, as far as the page knows without asking: `resumeBatch` looks again. */
+  resumeBlocksOf(batch: Batch): string[] {
+    const { project, ruleset, variant, hash, metricsHash: metrics } = this.state;
+    const id = batch.doc.variant.id;
+    return resumeBlocks(batch, { exists: Boolean(project?.variant(ruleset, id)), hash: id === variant ? hash ?? undefined : this.hashes.get(id), metrics });
+  }
+
+  /** What a variant resolves to now, hashed afresh: what a kept run is checked against before anything of it is played. */
+  private async runOf(variant: string): Promise<{ exists: boolean; run: Run | null }> {
+    const { project, ruleset } = this.state;
+    const exists = Boolean(project?.variant(ruleset, variant));
+    const resolved = exists ? project!.resolve(ruleset, variant) : undefined;
+    if (!resolved || resolved.issues.length > 0) return { exists, run: null };
+    const [hash, rules] = await Promise.all([variantHash(resolved.input), rulesHash(resolved.input)]);
+    return { exists, run: { hash, rules, input: resolved.input } };
+  }
+
+  /**
+   * Runs the variant in hand over a seed range across the pool, as a new run
+   * in a folder of its own. Every seed is played: nothing is taken from
+   * another run, and no other run is touched.
+   */
+  async runBatch(range = this.seedRange()): Promise<Batch | null> {
     const { project, ruleset, variant, metricsHash: digest } = this.state;
     const run = this.run;
     if (!project || !run || this.batch) return null;
-    const doc = { format: 1, variant: { id: variant, hash: run.hash }, ruleset, core: CORE_COMMIT, seeds: range, metrics: digest };
-    const existing = this.state.batches.find((batch) => batch.doc.variant.id === variant && batch.doc.variant.hash === run.hash);
-    const usable = existing && !options.fresh && existing.doc.metrics === digest && existing.doc.core === CORE_COMMIT;
-    const have: BatchRecord[] = usable ? existing.records.filter((record) => seedsOf(range).includes(record.seed)) : [];
-    const todo = missingSeeds(range, have);
-    const metrics = this.metricsDoc().doc ?? null;
-    this.set({ progress: { variant, done: have.length, total: have.length + todo.length, startedAt: performance.now() }, error: null });
-    this.batch = this.batchPool.run(run, todo, metrics, (_record, done) => {
+    const doc: BatchDoc = { format: 1, variant: { id: variant, hash: run.hash }, ruleset, core: CORE_COMMIT, seeds: range, metrics: digest, ran: new Date().toISOString() };
+    return this.dispatch(project, newRunPath(project, ruleset, variant), doc, [], seedsOf(range), run, this.metricsDoc().doc ?? null);
+  }
+
+  /**
+   * Plays the seeds one run has no record for, into that run. The variant,
+   * the core commit, the metrics and the records are checked again here, and
+   * a run that fails any of them is left as it is, with the reason.
+   */
+  async resumeBatch(path: string): Promise<Batch | null> {
+    const { project, ruleset } = this.state;
+    if (!project || this.batch || this.removing === path) return null;
+    const refuse = (why: string): null => {
+      this.set({ error: `Run ${runId(path)} was not resumed: ${why}.` });
+      return null;
+    };
+    const held = listBatches(project, ruleset).find((batch) => batch.path === path);
+    if (!held) return refuse('it is not in this project');
+    const [{ exists, run }, metricsDoc] = [await this.runOf(held.doc.variant.id), this.metricsDoc()];
+    const metrics = await metricsHash(metricsDoc.doc ?? null);
+    if (this.state.project !== project || this.state.ruleset !== ruleset || this.batch || this.removing === path) return null;
+    // Read again after the waits: what is resumed is what the folder holds now.
+    const batch = listBatches(project, ruleset).find((kept) => kept.path === path);
+    if (!batch) return refuse('it is not in this project');
+    const blocks = resumeBlocks(batch, { exists, hash: run?.hash, metrics });
+    if (blocks.length > 0) return refuse(blocks.join(', '));
+    if (!run) return refuse('its variant has errors');
+    return this.dispatch(project, path, batch.doc, batch.records, missingSeeds(batch.doc.seeds, batch.records), run, metricsDoc.doc ?? null);
+  }
+
+  /** Plays `todo` across the pool and writes the run's folder: what it held, and what came in, cancelled or not. */
+  private async dispatch(project: Project, path: string, doc: BatchDoc, have: BatchRecord[], todo: string[], run: Run, metrics: MetricsDoc | null): Promise<Batch | null> {
+    const { ruleset } = doc;
+    this.set({ progress: { variant: doc.variant.id, path, done: have.length, total: have.length + todo.length, startedAt: performance.now() }, error: null });
+    const batch = this.batch = this.batchPool.run(run, todo, metrics, (_record, done) => {
       this.set({ progress: { ...this.state.progress!, done: have.length + done } });
     });
     try {
-      const { records } = await this.batch.done;
-      const written = writeBatch(project, doc, [...have, ...records], new Date().toISOString());
-      // Running again replaces the variant's stale batches: the ones under a hash it no longer resolves to.
-      for (const old of this.state.batches) if (old.doc.variant.id === variant && old.path !== written.path) project.remove(old.path);
-      this.hashes.set(variant, run.hash);
-      this.set({ progress: null, batches: listBatches(project, ruleset), revision: project.revision, selectedBatches: [...new Set([...this.state.selectedBatches, written.path])] });
+      const { records } = await batch.done;
+      const written = writeBatch(project, path, doc, [...have, ...records]);
+      // The folder may refuse the write. The run is then held by the page alone, and says so.
+      const unsaved = await project.flushed().then(() => null, (error: Error) => error.message);
+      this.hashes.set(doc.variant.id, run.hash);
+      const here = this.state.project === project && this.state.ruleset === ruleset;
+      this.set({
+        progress: null,
+        error: unsaved === null ? this.state.error : `Run ${runId(path)} was not saved to the folder, and lasts only for this page: ${unsaved}`,
+        ...(here ? { batches: listBatches(project, ruleset), revision: project.revision, selectedBatches: [...new Set([...this.state.selectedBatches, path])] } : {}),
+      });
       return written;
     } catch (error) {
       this.set({ progress: null, error: (error as Error).message });
@@ -876,11 +930,61 @@ export class Studio {
     this.set({ selectedBatches: selected.includes(path) ? selected.filter((held) => held !== path) : [...selected, path] });
   }
 
-  /** Opens a record's match in Run: its variant and seed, regenerated and checked against its `logHash`. */
+  /** The run being deleted, which nothing may resume meanwhile. */
+  private removing: string | null = null;
+
+  /**
+   * Deletes one run's folder once the tester has confirmed it by name, with
+   * its selection and its heatmap. Nothing held changes unless the folder let
+   * it go. A run that is playing, and a path that isn't one run's own folder,
+   * are refused.
+   */
+  async deleteBatch(path: string, confirm: (message: string) => boolean = (message) => window.confirm(message)): Promise<boolean> {
+    const { project, ruleset } = this.state;
+    if (!project || this.removing) return false;
+    const refusal = this.state.progress?.path === path ? 'it is running' : deleteRefusal(project, path);
+    if (refusal) {
+      this.set({ error: `${path} was not deleted: ${refusal}.` });
+      return false;
+    }
+    const batch = listBatches(project, ruleset).find((held) => held.path === path)!;
+    const { recorded } = tally(batch);
+    const title = project.variant(ruleset, batch.doc.variant.id)?.title ?? batch.doc.variant.id;
+    if (!confirm(`Delete run ${runId(path)} of ${title}: ${recorded} recorded, seeds ${batch.doc.seeds.from} to ${batch.doc.seeds.to}?\n\n${path}\n\nNo other run is touched. This can't be undone.`)) return false;
+    if (this.state.progress?.path === path) return false;
+    this.removing = path;
+    try {
+      await project.delete(path);
+    } catch (error) {
+      this.set({ error: `Run ${runId(path)} was not deleted, and is still in the folder: ${(error as Error).message}` });
+      return false;
+    } finally {
+      this.removing = null;
+    }
+    if (this.state.project !== project) return true;
+    const selected = this.state.selectedBatches.filter((held) => held !== path);
+    this.set({
+      revision: project.revision, selectedBatches: selected, heat: selected.length > 0 ? this.state.heat : null, error: null,
+      ...(this.state.ruleset === ruleset ? { batches: listBatches(project, ruleset) } : {}),
+    });
+    return true;
+  }
+
+  /**
+   * Opens a record's match in Run: its variant and seed, regenerated and
+   * checked against its `logHash`. A record of a variant that has changed
+   * since is not opened: what would play is another match.
+   */
   async openRecord(batch: Batch, record: BatchRecord): Promise<void> {
+    if (failed(record)) return this.set({ error: `Seed ${record.seed} failed in run ${runId(batch.path)}: ${record.error}` });
+    const { exists, run } = await this.runOf(batch.doc.variant.id);
+    const why = !exists ? 'its variant is gone' : !run ? 'its variant has errors'
+      : batch.doc.core !== CORE_COMMIT ? 'it was played on another core'
+        : run.hash !== batch.doc.variant.hash || record.variant !== run.hash ? 'its variant has changed since it was played' : null;
+    if (why) return this.set({ error: `Seed ${record.seed} of run ${runId(batch.path)} was not opened: ${why}, so the match can't be regenerated.` });
     this.set({ mode: 'run' });
     if (batch.doc.variant.id !== this.state.variant) await this.select(this.state.ruleset, batch.doc.variant.id);
-    await this.play(record.seed, 'logHash' in record ? { logHash: record.logHash, variant: record.variant } : undefined);
+    await this.play(record.seed, { logHash: record.logHash, variant: record.variant });
   }
 
   // ── Build ───────────────────────────────────────────────────────────────
