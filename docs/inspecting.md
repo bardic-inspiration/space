@@ -59,7 +59,7 @@ A presentation file may word a row by report type, under `sentences.observe`, `s
 
 Every row that has rows under it, Setup included, has a chevron that folds it and, beside the chevron, a control that selects it. Clicking the row itself still seeks. **Fold** and **Unfold** in the log's header act on the selected rows, or on every row with rows under it when none is selected, whether or not it is in view. **Clear** drops the selection. A selected row stays selected after it is folded.
 
-Folding never moves the cursor. When the row at the cursor is folded away, the nearest row above it that still shows is marked and scrolled to.
+Folding never moves the cursor. When the row at the cursor is folded away, the nearest row above it that still shows is marked and scrolled to. The log scrolls to the marked row when that row changes and when the panel opens, and otherwise stays where the tester scrolled it.
 
 The folds and the selection belong to one watched log, so a match and a fork beside it each keep their own. Stepping, another look and closing the panel keep them. They last until another match opens or the page closes, and are written to no file. Nothing here changes a record, a variant hash or a replay position (INV-1).
 

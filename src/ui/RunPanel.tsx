@@ -187,13 +187,14 @@ export function LogPanel() {
   const rows = useMemo(() => (watched ? rowsOf(watched.tree, folds, hidden) : []), [watched?.tree, folds.closed, folds.opened, told, agent]);
   const groups = useMemo(() => (watched ? groupsOf(watched.tree, hidden) : []), [watched?.tree, told, agent]);
   const current = watched && cursor > 0 ? rowOf(watched.tree, rows, cursor - 1, hidden) : -1;
-  // The row that marks the cursor is kept in view: its own, or the nearest above it that shows when it is folded away.
+  // The row that marks the cursor is brought into view when it changes, and when the panel opens: its own row, or the nearest
+  // above it that shows when it is folded away. A panel that only changes height leaves the log where the tester scrolled it.
   useLayoutEffect(() => {
     const element = view.current;
     if (!element || current < 0) return;
     const top = current * ROW;
     if (top < element.scrollTop + ROW || top > element.scrollTop + element.clientHeight - ROW * 2) element.scrollTop = Math.max(0, top - element.clientHeight / 2);
-  }, [rows[current]?.node, watched, height]);
+  }, [rows[current]?.node, watched, height > 0]);
 
   if (!watched) return <div className="panel"><h2>Log</h2><p className="hint">No match is open.</p></div>;
   const selected = folds.selected.size;

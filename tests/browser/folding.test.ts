@@ -112,6 +112,24 @@ describe('a long replay’s log', () => {
     await expect.poll(() => page.locator('.log-row.at').getAttribute('data-seq')).toBe(String(seq));
   });
 
+  test('stays where the tester scrolled it when the panel changes height, and is at the cursor again when the panel reopens', async () => {
+    const top = () => page.evaluate(() => document.querySelector('.log-view')!.scrollTop);
+    const at = await top();
+    expect(at).toBeGreaterThan(1000);
+    await page.evaluate(() => { document.querySelector('.log-view')!.scrollTop = 0; });
+    await site.settle();
+    for (const height of [700, 880, 900]) {
+      await page.setViewportSize({ width: 1500, height });
+      await site.settle();
+      await site.settle();
+      expect(await top()).toBe(0);
+    }
+    await page.evaluate(() => studio.set({ panel: null }));
+    await page.evaluate(() => studio.set({ panel: 'log' }));
+    await expect.poll(top).toBe(at);
+    expect(await page.locator('.log-row.at').count()).toBe(1);
+  });
+
   test('the match and a fork beside it keep their own selection and folds, through stepping and closing the panel, until another match opens, and no file changes', async () => {
     const [first, second, third] = await someGroups(3);
     await page.evaluate(([a, b]) => {
