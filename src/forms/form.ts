@@ -33,6 +33,8 @@ export interface BoardKit {
   texture(key: string, width: number, height: number, paint: (context: CanvasRenderingContext2D, width: number, height: number) => void): THREE.Texture;
   /** An image of the look's art. Null until it is read, and for good when it can't be: the form then draws as it does without. */
   image(image: ArtImage): THREE.Texture | null;
+  /** What makes a copy of a model of the look's art, to stand in the scene. Null until the model is read, and for good when it can't be. */
+  model(model: ArtImage): (() => THREE.Object3D) | null;
   /** Moves an object to a position: sliding there while a match plays, at once when scrubbing. */
   glide(object: THREE.Object3D, to: { x: number; y: number; z: number }, animate: boolean): void;
   /** Whether a map layer is switched off in the layer panel. */

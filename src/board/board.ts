@@ -23,6 +23,7 @@ import { ramp } from '../forms/form.ts';
 import { cutOf, heightOf, reliefOf } from '../forms/relief.ts';
 import type { Instrument, Presentation } from '../present/presentation.ts';
 import type { BoardPoint, ItemBase, Pick } from '../present/types.ts';
+import { discard } from '../forms/image.ts';
 import { ArtStore, drawGroundArt } from './art.ts';
 import { cellUnder, isAbove, shownOn } from './level.ts';
 import { drawOverlay } from './overlay.ts';
@@ -293,7 +294,12 @@ export class Board {
     return this.renderer.info.memory.textures;
   }
 
-  /** How many of the look's images are read and held. */
+  /** How many geometries the renderer holds. */
+  get geometryCount(): number {
+    return this.renderer.info.memory.geometries;
+  }
+
+  /** How many of the look's images and models are read and held. */
   get artCount(): number {
     return this.art.count;
   }
@@ -315,12 +321,12 @@ export class Board {
     }
   }
 
-  /** Takes the ground's art off the board. The images stay with the look; the plane they share stays with the board. */
+  /** Takes the ground's art off the board. The images and models stay with the look; the plane the images share stays with the board. */
   private clearArt(): void {
     this.artDrawn = '';
     for (const group of [...this.layers.art.children]) {
       this.layers.art.remove(group);
-      group.traverse((object) => ((object as THREE.Mesh).material as THREE.Material | undefined)?.dispose());
+      discard(group);
     }
   }
 
@@ -626,6 +632,7 @@ export class Board {
       layerHidden: (layer) => this.hiddenLayers.has(layer),
       texture: (key, width, height, paint) => this.texture(key, width, height, paint),
       image: (image) => this.art.texture(image),
+      model: (model) => this.art.model(model),
       label: (text, options = {}) => {
         const size = options.size ?? 0.3;
         const color = options.color ?? this.theme.ink;

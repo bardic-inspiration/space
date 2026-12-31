@@ -180,7 +180,7 @@ describe('reading the files', () => {
     let ready = 0;
     const store = new ArtStore(() => { ready += 1; }, decode);
     store.use(presentation.art);
-    const images: ArtImage[] = [presentation.art!.background!, ...presentation.art!.scenery, { asset: 'art/fighter.png', key: 'k' }];
+    const images: ArtImage[] = [presentation.art!.background!, ...presentation.art!.scenery.filter((item) => !item.model), { asset: 'art/fighter.png', key: 'k' }];
     const before = assetReads.length;
     expect(images.map((image) => store.texture(image))).toEqual([null, null, null]);
     for (const image of images) store.texture(image);
@@ -240,6 +240,7 @@ describe('cards', () => {
       group: new THREE.Group(), theme: () => ({ background: '#fff', plane: '#fff', grid: '#ccc', ink: '#000', muted: '#888', face: '#eee', accent: '#36b', good: '#393', bad: '#b43', dim: '#aaa' }),
       label: () => new THREE.Sprite(), texture: () => new THREE.Texture(), glide: () => {}, layerHidden: () => false,
       image: (image) => (found.push(image.asset), null),
+      model: () => null,
     };
     for (const { instrument, items } of presentation.layout(state)) {
       if (instrument.form.id === 'cards') cardsForm.mount(instrument.bound as BoundCards, kit).update(items as CardsItem[], { animate: false });
@@ -293,9 +294,11 @@ describe('the bundled looks', () => {
 
   test('every image is one the script in the repo writes, in each of the three formats', async () => {
     const written = FILES.map((file: { path: string }) => `studio/presentation/${file.path}`).sort();
-    expect(Object.keys(art).sort()).toEqual(written);
+    // The models beside them are held to the script in `tests/model.test.ts`.
+    const images = Object.entries(art).filter(([path]) => /\.(png|jpe?g|webp)$/.test(path));
+    expect(images.map(([path]) => path).sort()).toEqual(written);
     const kinds = new Set<string>();
-    for (const [path, blob] of Object.entries(art)) {
+    for (const [path, blob] of images) {
       await expect(decode(blob), path).resolves.toBeDefined();
       kinds.add(path.slice(path.lastIndexOf('.') + 1));
     }

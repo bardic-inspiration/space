@@ -41,7 +41,7 @@ export function exampleArt(): Record<string, Blob> {
     for (const name of readdirSync(`${EXAMPLES_ROOT}${dir}`).sort()) {
       const path = `${dir}/${name}`;
       if (statSync(`${EXAMPLES_ROOT}${path}`).isDirectory()) walkArt(path);
-      else if (/\.(png|jpe?g|webp)$/.test(name)) found[path] = new Blob([readFileSync(`${EXAMPLES_ROOT}${path}`)]);
+      else if (/\.(png|jpe?g|webp|glb|gltf|bin|obj|mtl)$/.test(name)) found[path] = new Blob([readFileSync(`${EXAMPLES_ROOT}${path}`)]);
     }
   };
   walkArt('studio');
