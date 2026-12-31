@@ -2,8 +2,11 @@
 // footprint, and not in solid ground.
 
 import { describe, expect, test } from 'vitest';
-import type { Cell, SpaceMap } from '../src/core.ts';
-import { movedTo, refusedCell } from '../src/build/footing.ts';
+import { apply, emptyState, type Cell, type SpaceMap, type State } from '../src/core.ts';
+import { movedTo, placement, refusedCell } from '../src/build/footing.ts';
+import type { TokenItem } from '../src/forms/token.ts';
+import { bindPresentation } from '../src/present/presentation.ts';
+import type { PresentationDoc } from '../src/present/types.ts';
 import { Project } from '../src/project/project.ts';
 import { compiledOf, exampleProject } from './helpers.ts';
 
@@ -58,4 +61,73 @@ test('every shipped scenario stands its creatures where they could be put', () =
       if (pos) expect(refusedCell(pos, compiled.scenario.map), `${id} ${(event as { id: string }).id}`).toBeNull();
     }
   }
+});
+
+describe('the square a piece covers, as its look gives it', () => {
+  const lookOf = (ruleset: string, variant: string) => {
+    const compiled = compiledOf(project, ruleset, variant);
+    const look = bindPresentation(project.doc<PresentationDoc>(`studio/presentation/${ruleset}/default.yaml`), compiled);
+    const start = compiled.scenario.setup.reduce<State>((state, event) => apply(state, event), emptyState());
+    return { compiled, look, start };
+  };
+  /** A state with one more entity that has its cell and nothing else. */
+  const withBare = (start: State, kind: string, field: string): State => ({ ...start, entities: { ...start.entities, bare: { kind, fields: { [field]: { x: 1, y: 1 } } } } }) as State;
+
+  test.each([
+    ['international-draughts', '@standard', 'piece'],
+    ['pathfinder-2e-slice', '@roadside', 'creature'],
+  ])('%s %s: a look that gives no size covers one cell, for a %s that has only its cell too', (ruleset, variant, kind) => {
+    const { look, start } = lookOf(ruleset, variant);
+    expect(look.sizes(kind)).toBe(false);
+    const ids = Object.keys(start.entities).filter((id) => start.entities[id].kind === kind);
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) expect(look.footprint(start, id)).toEqual({ size: 1 });
+    expect(look.footprint(withBare(start, kind, 'pos'), 'bare')).toEqual({ size: 1 });
+    expect(look.notes).toEqual([]);
+  });
+
+  test('D&D: a Large creature covers two cells on a side, and one whose size can’t be worked out yet is told apart', () => {
+    const { look, start } = lookOf('dnd-5e-2024', '@worg-vs-scout');
+    expect(look.sizes('creature')).toBe(true);
+    expect(look.footprint(start, 'worg')).toEqual({ size: 2 });
+    expect(look.footprint(start, 'scout')).toEqual({ size: 1 });
+    // Its size is an expression over what it doesn't have yet.
+    expect(look.footprint(withBare(start, 'creature', 'pos'), 'bare')).toEqual({ size: 1, unresolved: true });
+    // The board draws it over the one cell.
+    const drawn = look.layout(withBare(start, 'creature', 'pos')).flatMap(({ items }) => items).find((item) => item.entity === 'bare') as TokenItem | undefined;
+    expect(drawn?.foot).toBeUndefined();
+  });
+});
+
+describe('the one answer Build and the board give to where a piece may be put', () => {
+  const map = mapOf('@ravine-bridge');
+  const solid = (cell: Cell) => map.blocksMove.some((held) => held.x === cell.x && held.y === cell.y && (held.z ?? 0) === (cell.z ?? 0));
+  // A square of four cells of which one alone is solid, and not the lowest corner.
+  const corner = (() => {
+    for (let z = 0; z < map.levels!; z++) for (let y = 0; y < map.height - 1; y++) for (let x = 0; x < map.width - 1; x++) {
+      const cells = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([dx, dy]): Cell => ({ x: x + dx, y: y + dy, z }));
+      if (!solid(cells[0]) && cells.filter(solid).length === 1) return cells[0];
+    }
+    throw new Error('the map has no such square');
+  })();
+
+  test('a known two-by-two footprint is refused for one blocked corner', () => {
+    expect(placement(corner, map, { size: 2 })).toEqual({ refusal: expect.stringContaining('partly solid'), warning: null });
+    expect(placement(corner, map, { size: 2 }).refusal).toBe(refusedCell(corner, map, 2));
+  });
+
+  test('a size that can’t be worked out checks the one cell, and warns that it did', () => {
+    const placed = placement(corner, map, { size: 1, unresolved: true });
+    expect(placed.refusal).toBeNull();
+    expect(placed.warning).toBe(`Its size can’t be worked out, so only the cell (${corner.x}, ${corner.y}, ${corner.z}) was checked for solid ground.`);
+    // The one cell is still checked, and a refusal is not also a warning.
+    const rock = map.blocksMove[0];
+    expect(placement(rock, map, { size: 1, unresolved: true })).toEqual({ refusal: refusedCell(rock, map, 1), warning: null });
+  });
+
+  test('a piece of one cell is checked on its cell, with nothing to warn of', () => {
+    expect(placement(corner, map, { size: 1 })).toEqual({ refusal: null, warning: null });
+    expect(placement(corner, map)).toEqual({ refusal: null, warning: null });
+    expect(placement(corner, undefined, { size: 2 })).toEqual({ refusal: null, warning: null });
+  });
 });

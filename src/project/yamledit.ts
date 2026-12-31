@@ -3,7 +3,7 @@
 // the spacing inside brackets. So a tool that changes one thing replaces the
 // text of that one node, and leaves every other byte of the file alone.
 
-import { isMap, isScalar, isSeq, parseDocument, stringify, type Node, type YAMLMap, type YAMLSeq } from 'yaml';
+import { isMap, isScalar, isSeq, parseDocument, stringify, type Node, type YAMLMap, type YAMLSeq } from '../yaml.ts';
 
 /** A value in flow style, as core's files write theirs: `{ a: 1, at: [2, 6] }`. */
 export function flow(value: unknown): string {

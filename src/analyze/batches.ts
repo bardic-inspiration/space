@@ -3,7 +3,7 @@
 // order. A record holds no clock and no machine, so a batch run again on the
 // same core gives the same file (S12).
 
-import { parse, stringify } from 'yaml';
+import { parse, stringify } from '../yaml.ts';
 import { CORE_COMMIT } from '../core.ts';
 import { canonical, digest } from '../engine/input.ts';
 import type { Project } from '../project/project.ts';
