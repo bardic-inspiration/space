@@ -23,7 +23,11 @@ The tab lists what the scenario writes, whether or not core accepts it. Choosing
 
 Every cell it covers must be on the map and not solid: one cell, or for a larger creature the square the board draws it over, from its lowest corner. A cell typed or clicked that fails this is refused with a reason. One put above the chosen Level sets it back to All.
 
-A creature being added is measured before the rest of it is filled in, such as its seat or side. Where its size still can't be worked out, it is added and a notice says that only the one cell was checked.
+A piece whose look gives its kind no `size` covers one cell. Build checks that cell and says nothing about size, as for a draughts piece or a Pathfinder creature added with only its position.
+
+Where the look gives a size, a creature being added is measured before the rest of it is filled in, such as its seat or side. A size that is known has its whole square checked from its lowest corner. One that still can't be worked out is different: Build checks the one cell, adds the entity if that cell is free, and a notice says that only the one cell was checked. A missing seat or side may still have core refuse the scenario, which is shown on the entity.
+
+`placement` in `src/build/footing.ts` gives that answer, a refusal or a warning, to the Build form, to a drop on the board and to any other host of the board. A look says what an entity covers with `footprint`.
 
 ## Moving
 
