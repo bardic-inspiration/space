@@ -46,7 +46,7 @@ describe.each(scenarios)('seed 1 of %s', (name) => {
       const text = textOf(nodes);
       expect(text, `entry ${entry.seq}`).not.toMatch(/^$|undefined|\[object/);
       // A look words the rest; these three are Space's own unless it does.
-      if (entry.t !== 'observe') continue;
+      if (entry.t !== 'observe' || context.presentation.sentences.observe.has(entry.report)) continue;
       const held = cache.at(entry.seq).experience[entry.agent]?.[entry.report]?.[entry.key]?.current?.fields;
       const now = cache.at(entry.seq + 1).experience[entry.agent][entry.report][entry.key].current!.fields;
       const differ = [...compiled.registry.reports.get(entry.report)!.fields.keys()].filter((field) => !held || JSON.stringify(held[field]) !== JSON.stringify(now[field]));
@@ -146,4 +146,47 @@ test('a D&D creature\'s fields worth reading are those away from their default a
     const fallback = kind.fields.get(name)!.default;
     expect(listed, name).toBe(name === 'hp' || fallback === undefined || JSON.stringify(fallback) !== JSON.stringify(value));
   }
+});
+
+// The reports of each card game that hold cards, and the field that does.
+const CARD_REPORTS: [string, Record<string, string>][] = [
+  ['holdem/four-handed', { hole: 'cards', board: 'cards', hands: 'cards' }],
+  ['seven-card-stud/six-handed', { down: 'cards', dead: 'cards', hands: 'cards' }],
+  ['spades/partnership', { hand: 'cards', trick: 'cards' }],
+  ['gin-rummy/to-100', { hand: 'cards', theirs: 'card', layout: 'cards' }],
+];
+const cardFace = (card: number) => `${['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'][Math.floor(card / 4)]}${'♣♦♥♠'[card % 4]}`;
+
+describe.each(CARD_REPORTS)('%s: a report that holds cards', (name, reports) => {
+  const told = (entry: GameEvent) => entry.t === 'observe' && entry.report in reports;
+
+  test('reads them by rank and suit in its Told row, and the look says which field the inspector draws as cards', () => {
+    const { log, cache, context } = watch(name);
+    expect(Object.fromEntries([...context.presentation.told].map(([report, fields]) => [report, [...fields].join()]))).toEqual(reports);
+    expect(context.presentation.issues).toEqual([]);
+    const seen = new Set<string>();
+    for (const entry of log.filter(told) as Extract<GameEvent, { t: 'observe' }>[]) {
+      const cards = [cache.at(entry.seq + 1).experience[entry.agent][entry.report][entry.key].current!.fields[reports[entry.report]]].flat() as number[];
+      const said = textOf(sentenceOf(entry, context));
+      expect(said, `entry ${entry.seq}`).toContain(cards.map(cardFace).join(' '));
+      // The gin hand's deadwood and what is left of it are numbers still.
+      expect(said.replace(/, deadwood \d+, left [\d, none]+$/, '').replace(/trick \d+/, ''), `entry ${entry.seq}`).not.toMatch(/\d(?![♣♦♥♠0])/);
+      seen.add(entry.report);
+      const drawn = context.presentation.inlineTold(entry.report, reports[entry.report], cards);
+      // A hand played out holds none, and is listed as any empty value.
+      expect(drawn && textOf([drawn]), `entry ${entry.seq}`).toBe(cards.length > 0 ? cards.map(cardFace).join('') : null);
+      expect(context.presentation.inlineTold(entry.report, 'deadwood', 12)).toBeNull();
+    }
+    // Seed 1 of gin rummy has no knock that offers a choice of layouts.
+    expect([...seen].sort()).toEqual(Object.keys(reports).filter((report) => report !== 'layout').sort());
+  });
+
+  test('keeps its number with no look', () => {
+    const { log, cache, context } = watch(name, { format: 1, presentation: { ruleset: name.split('/')[0] } });
+    expect(context.presentation.told.size).toBe(0);
+    const entry = log.find(told) as Extract<GameEvent, { t: 'observe' }>;
+    const cards = [cache.at(entry.seq + 1).experience[entry.agent][entry.report][entry.key].current!.fields[reports[entry.report]]].flat() as number[];
+    expect(textOf(sentenceOf(entry, context))).toContain(`${reports[entry.report]} ${cards.join(', ')}`);
+    expect(context.presentation.inlineTold(entry.report, reports[entry.report], cards)).toBeNull();
+  });
 });

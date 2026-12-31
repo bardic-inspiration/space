@@ -9,7 +9,7 @@ import { play } from '../src/engine/session.ts';
 import type { CardsItem } from '../src/forms/cards.ts';
 import { decisionsOf, StateCache } from '../src/log/cursor.ts';
 import { buildTree } from '../src/log/tree.ts';
-import { secretCards, unseenIn } from '../src/log/unseen.ts';
+import { decksOf, secretCards, secretFrom, unseenIn } from '../src/log/unseen.ts';
 import { bindPresentation, type Presentation } from '../src/present/presentation.ts';
 import { sentenceOf, textOf } from '../src/present/sentences.ts';
 import type { PresentationDoc } from '../src/present/types.ts';
@@ -18,6 +18,7 @@ import { MemoryFiles } from '../src/project/files.ts';
 import { Project } from '../src/project/project.ts';
 import { compiledOf, exampleFiles } from './helpers.ts';
 import { cursorsOf, seenAt } from './seen.ts';
+import { DECK_VARIANTS, KIT_DECK, trickPile } from './deck-variants.ts';
 import { hideCreatures } from './view-variant.ts';
 
 const project = await Project.open(new MemoryFiles(exampleFiles()));
@@ -64,12 +65,13 @@ function watch(ruleset: string, variant = scenarioOf(ruleset), from = project) {
     registry: compiled.registry, presentation, tree, stateAt: (count) => rows.at(count),
     ...(agent === undefined ? {} : {
       unseen: (one: GameEvent) => unseenIn(compiled, tree, one, (count) => rows.at(count), agent),
-      secret: entry.seq < cursor ? undefined : secretOf(agent, cursor),
+      secret: entry.seq < cursor ? undefined : secretFrom(presentation, compiled, tree, cursor, (count) => rows.at(count), agent, entry.seq),
     }),
   }));
   const unseen = (entry: GameEvent, agent: string) => unseenIn(compiled, tree, entry, (count) => rows.at(count), agent);
   const secretOf = (agent: string, cursor: number) => secretCards(presentation, compiled, tree, cursor, (count) => rows.at(count), agent);
-  return { compiled, log, cache, presentation, look, row, unseen, secretOf };
+  const sealedAt = (agent: string, cursor: number, seq: number) => secretFrom(presentation, compiled, tree, cursor, (count) => rows.at(count), agent, seq);
+  return { compiled, log, cache, presentation, look, row, unseen, secretOf, sealedAt, tree };
 }
 
 const items = (presentation: Presentation, state: Parameters<Presentation['layout']>[0], name: string) =>
@@ -141,6 +143,44 @@ const FACE = /(?:10|[2-9JQKA])[♣♦♥♠]/g;
 const isTold = (entry: GameEvent) => entry.t === 'observe' || entry.t === 'withdraw' || entry.t === 'memory';
 const roll = /^roll \d+d\d+: /;
 
+// Between two decisions a card can be in no list at all.
+function namesOnlySeen(ruleset: string, from = project, deck = KIT_DECK) {
+    const { log, cache, row, secretOf, compiled } = watch(ruleset, undefined, from);
+    const stud = ruleset === 'seven-card-stud';
+    const stateAt = (count: number) => cache.at(count);
+    const cursors = cursorsOf(log, stateAt, deck);
+    /** The card each roll dealt: the one its draw took from the deck. */
+    const dealt = new Map(log.flatMap((entry) => {
+      if (entry.t !== 'roll') return [];
+      const left = new Set(deck.cards(cache.at(entry.seq + 2)));
+      return [[entry.seq, deck.cards(cache.at(entry.seq + 1)).find((card) => !left.has(card))!] as const];
+    }));
+    for (const agent of Object.entries(cache.at(log.length).entities).filter(([, entity]) => entity.kind === 'player').map(([id]) => id)) {
+      const seen = seenAt(compiled, log, stateAt, agent, cursors, stud, deck);
+      for (const cursor of cursors) {
+        const known = seen.get(cursor)!;
+        // Worked out from the views alone, so that the rows are judged apart from what the code takes for secret.
+        const secret = new Set([...Array(52).keys()].filter((card) => !known.has(card)));
+        const faces = new Set([...secret].map(faceOf));
+        const leaked: string[] = [];
+        for (const entry of log.slice(cursor)) {
+          if (isTold(entry) && (entry as { agent: string }).agent !== agent) continue;
+          if (entry.t === 'roll') {
+            if (secret.has(dealt.get(entry.seq)!) && !row(entry, agent, cursor).endsWith('?')) leaked.push(`${entry.seq} rolls ${faceOf(dealt.get(entry.seq)!)}`);
+            continue;
+          }
+          if (entry.t === 'seed' || entry.t === 'end') continue;
+          const said = row(entry, agent, cursor);
+          if (stud && IN_GAME.test(said)) continue;
+          const named = [...said.matchAll(NUMBERED)].flatMap((found) => found[1].split(', ').map(Number)).filter((card) => secret.has(card));
+          if (named.length > 0 || said.match(FACE)?.some((face) => faces.has(face))) leaked.push(`${entry.seq} ${said}`);
+        }
+        expect(leaked.slice(0, 3), `${agent} at ${cursor}`).toEqual([]);
+        expect([...secretOf(agent, cursor)].sort((a, b) => a - b), `${agent} at ${cursor}`).toEqual([...secret]);
+      }
+    }
+  }
+
 describe.each([
   // A field each ruleset's cards are dealt into, and those that hold them.
   { ruleset: 'holdem', fields: ['hole', 'board'] },
@@ -170,44 +210,7 @@ describe.each([
     expect(hidden).toBeGreaterThan(0);
   });
 
-  // Between two decisions a card can be in no list at all.
-  test('names no card it hasn’t seen at any cursor, and every one it has', () => {
-    const { log, cache, row, secretOf, compiled } = watch(ruleset);
-    const stud = ruleset === 'seven-card-stud';
-    const stateAt = (count: number) => cache.at(count);
-    const cursors = cursorsOf(log, stateAt);
-    /** The card each roll dealt: the one its draw took from the deck. */
-    const dealt = new Map(log.flatMap((entry) => {
-      if (entry.t !== 'roll') return [];
-      const next = log[entry.seq + 1] as Extract<GameEvent, { t: 'global' }>;
-      const left = new Set(next.value as number[]);
-      return [[entry.seq, (cache.at(next.seq).game[next.field] as number[]).find((card) => !left.has(card))!] as const];
-    }));
-    for (const agent of playersOf(cache, log.length)) {
-      const seen = seenAt(compiled, log, stateAt, agent, cursors, stud);
-      for (const cursor of cursors) {
-        const known = seen.get(cursor)!;
-        // Worked out from the views alone, so that the rows are judged apart from what the code takes for secret.
-        const secret = new Set([...Array(52).keys()].filter((card) => !known.has(card)));
-        const faces = new Set([...secret].map(faceOf));
-        const leaked: string[] = [];
-        for (const entry of log.slice(cursor)) {
-          if (isTold(entry) && (entry as { agent: string }).agent !== agent) continue;
-          if (entry.t === 'roll') {
-            if (secret.has(dealt.get(entry.seq)!) && !row(entry, agent, cursor).endsWith('?')) leaked.push(`${entry.seq} rolls ${faceOf(dealt.get(entry.seq)!)}`);
-            continue;
-          }
-          if (entry.t === 'seed' || entry.t === 'end') continue;
-          const said = row(entry, agent, cursor);
-          if (stud && IN_GAME.test(said)) continue;
-          const named = [...said.matchAll(NUMBERED)].flatMap((found) => found[1].split(', ').map(Number)).filter((card) => secret.has(card));
-          if (named.length > 0 || said.match(FACE)?.some((face) => faces.has(face))) leaked.push(`${entry.seq} ${said}`);
-        }
-        expect(leaked.slice(0, 3), `${agent} at ${cursor}`).toEqual([]);
-        expect([...secretOf(agent, cursor)].sort((a, b) => a - b), `${agent} at ${cursor}`).toEqual([...secret]);
-      }
-    }
-  });
+  test('names no card it hasn’t seen at any cursor, and every one it has', () => namesOnlySeen(ruleset));
 
   test('gives no roll that dealt a card it can’t see, and every roll that dealt one it can', () => {
     const { log, cache, row, unseen, compiled } = watch(ruleset);
@@ -354,4 +357,58 @@ test('a creature out of sight in a D&D match is absent from the view, and the lo
   const rolled = log.find((entry) => entry.t === 'set' && entry.id === other && entry.field === 'initiative')!;
   const thrown = log.slice(0, rolled.seq).findLast((entry) => entry.t === 'roll')!;
   expect(row(thrown, agent)).toMatch(/^roll 1d20: \?$/);
+});
+
+describe.each(DECK_VARIANTS)('spades with $name', async ({ files, deck, holder }) => {
+  const variant = await Project.open(new MemoryFiles(files(exampleFiles())));
+
+  test('names no card it hasn’t seen at any cursor, and every one it has', () => namesOnlySeen('spades', variant, deck));
+
+  test('takes it for a deck, and a card the agent knew is unknown once it is back there', () => {
+    const { compiled, log, cache, tree, secretOf } = watch('spades', undefined, variant);
+    expect([...decksOf(compiled.registry, tree).holders]).toEqual([holder]);
+    const size = (count: number) => deck.cards(cache.at(count)).length;
+    const full = log.filter((entry) => deck.holds(entry) && size(entry.seq + 1) === 52 && size(entry.seq) < 52).map((entry) => entry.seq);
+    expect(full.length).toBeGreaterThan(1);
+    // By the end of a hand every card has been played face up, and the next refill takes them all back.
+    expect(secretOf('p-north', log.findLast((entry) => entry.seq < full[1] && entry.t === 'intent')!.seq + 1).size).toBeLessThan(52);
+    expect(secretOf('p-north', full[1] + 1).size).toBe(52);
+  });
+});
+
+test('a hidden global that takes a whole trick at once isn’t taken for a deck, and its cards stay known', async () => {
+  const piled = await Project.open(new MemoryFiles(trickPile(exampleFiles())));
+  const { compiled, log, tree, secretOf } = watch('spades', undefined, piled);
+  expect([...decksOf(compiled.registry, tree).holders]).toEqual(['game.deck']);
+  const takes = log.filter((entry) => entry.t === 'global' && entry.field === 'pile' && (entry.value as number[]).length > 0) as Extract<GameEvent, { t: 'global' }>[];
+  expect(takes.length).toBeGreaterThan(12);
+  for (const take of takes.slice(0, 13)) {
+    const trick = (take.value as number[]).slice(-4);
+    expect(trick).toHaveLength(4);
+    const secret = secretOf('p-north', take.seq + 1);
+    expect(trick.filter((card) => secret.has(card)), `after entry ${take.seq}`).toEqual([]);
+  }
+});
+
+test('spades, seed 1, as p-north: no row after the next refill names a card, from any cursor of the hand', () => {
+  const { log, cache, row, sealedAt } = watch('spades');
+  const refills = log.filter((entry) => KIT_DECK.holds(entry) && KIT_DECK.cards(cache.at(entry.seq + 1)).length === 52).map((entry) => entry.seq);
+  expect(refills.length).toBeGreaterThan(2);
+  const [first, second, third] = refills;
+  const last = log.findLast((entry) => entry.seq < second && entry.t === 'intent')!.seq;
+  // It has seen every card of hand 1 by then: without the rule, hand 2 would read in full.
+  expect(sealedAt('p-north', last, last).size).toBe(0);
+  const named = (cursor: number, entries: GameEvent[]) => entries.filter((entry) => !(isTold(entry) && (entry as { agent: string }).agent !== 'p-north'))
+    .map((entry) => row(entry, 'p-north', cursor)).filter((said) => said.match(NUMBERED) !== null || said.match(FACE) !== null || (roll.test(said) && !said.endsWith('?')));
+  const hand2 = log.slice(second, third);
+  expect(hand2.some((entry) => /[♣♦♥♠]/.test(row(entry)))).toBe(true);
+  expect(named(last, hand2)).toEqual([]);
+  // What a row past the cursor may name is the same set for every row from the refill on: every card.
+  for (let cursor = first + 1; cursor <= second; cursor++) {
+    expect(sealedAt('p-north', cursor, second).size, `at ${cursor}`).toBe(52);
+    expect(sealedAt('p-north', cursor, log.length - 1).size, `at ${cursor}`).toBe(52);
+    // Up to the refill, the rows read as the cursor leaves them.
+    if (cursor < second) expect(sealedAt('p-north', cursor, second - 1)).toBe(sealedAt('p-north', cursor, cursor));
+  }
+  for (const cursor of [first + 1, Math.floor((first + second) / 2), second]) expect(named(cursor, log.slice(second)).slice(0, 3), `at ${cursor}`).toEqual([]);
 });

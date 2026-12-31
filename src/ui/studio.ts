@@ -21,7 +21,7 @@ import { StateCache, decisionsOf } from '../log/cursor.ts';
 import { buildTree, type LogTree } from '../log/tree.ts';
 import { bindPresentation, type Presentation } from '../present/presentation.ts';
 import { isAgent, isLive, viewFor } from '../present/view.ts';
-import { secretCards, unseenIn } from '../log/unseen.ts';
+import { secretCards, secretFrom, unseenIn } from '../log/unseen.ts';
 import { sentenceOf, textOf, titleOf } from '../present/sentences.ts';
 import type { InlineNode, PresentationDoc } from '../present/types.ts';
 import { exampleFiles } from '../project/examples.ts';
@@ -424,7 +424,7 @@ export class Studio {
   /** A row's sentence, made once: as it is, or as `agent` may read it. */
   sentence(watched: Watched, entry: GameEvent, agent?: string): InlineNode[] {
     // Past the cursor, what reads as unknown goes by the cursor, so it isn't kept.
-    const secret = agent === undefined || entry.seq < this.state.cursor ? undefined : this.secretOf(watched, agent);
+    const secret = agent === undefined || entry.seq < this.state.cursor ? undefined : this.secretOf(watched, agent, entry.seq);
     const key = agent === undefined ? entry.seq : `${agent}:${entry.seq}${secret?.size ? `@${this.state.cursor}` : ''}`;
     let nodes = watched.sentences.get(key);
     if (!nodes) {
@@ -441,9 +441,13 @@ export class Studio {
     return nodes;
   }
 
-  private secretOf(watched: Watched, agent: string): ReadonlySet<number> {
+  /** The cards `agent` doesn't know at the cursor, or those a row at `seq`, past it, may not name. */
+  secretOf(watched: Watched, agent: string, seq?: number): ReadonlySet<number> {
     const truth = watched.cache.at(this.state.cursor);
-    return isLive(watched.compiled.registry, truth, agent) ? secretCards(watched.presentation, watched.compiled, watched.tree, this.state.cursor, (count) => watched.rows.at(count), agent) : new Set();
+    if (!isLive(watched.compiled.registry, truth, agent)) return new Set();
+    const stateAt = (count: number) => watched.rows.at(count);
+    return seq === undefined ? secretCards(watched.presentation, watched.compiled, watched.tree, this.state.cursor, stateAt, agent)
+      : secretFrom(watched.presentation, watched.compiled, watched.tree, this.state.cursor, stateAt, agent, seq);
   }
 
   /** What of an entry `agent` doesn't know. */

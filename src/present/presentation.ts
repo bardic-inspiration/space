@@ -7,7 +7,7 @@ import { entriesOf } from '../log/cursor.ts';
 import { FORMS, PALETTE, isContainer, type Bound, type ContainerForm, type Form } from '../forms/index.ts';
 import { bindTracked } from './tracked.ts';
 import { bindEffects } from './effects.ts';
-import { parseTemplate, type Part } from './template.ts';
+import { cardsInline, parseTemplate, type Part } from './template.ts';
 import type { Frame, InlineNode, InstrumentDoc, Issue, ItemBase, PresentationDoc, Reader, SentenceGroup, Where } from './types.ts';
 
 export interface Instrument {
@@ -42,6 +42,8 @@ export interface Presentation {
   sentences: Record<SentenceGroup, Map<string, Sentence>>;
   /** The names of the fields and globals the look shows as cards: what an instrument with faces reads, and what a sentence takes a face of. */
   drawn: ReadonlySet<string>;
+  /** The report fields the look words as cards, by report type: those a sentence for the report takes a face of. */
+  told: ReadonlyMap<string, ReadonlySet<string>>;
   /** The boards the map is drawn on, side by side; absent when there is one. */
   boards?: { key: string; title: string }[];
   /** Refusals, by path into the file. Each refused part fell back to its default. */
@@ -61,6 +63,8 @@ export interface Presentation {
   inlineEntity(id: string, state: State): InlineNode;
   /** A value written to a field or global that an instrument is bound to, as that instrument draws it. */
   inlineValue(at: { kind: string; field: string; entity: string } | { global: string }, value: Value, state: State): InlineNode | null;
+  /** A report's field that the look words as cards, drawn as cards; null for any other, or a value that holds none. */
+  inlineTold(report: string, field: string, value: Value): InlineNode | null;
 }
 
 /** The instruments a ruleset gets with no file: a map when it has a space, and a token for every kind with exactly one cell field. */
@@ -210,11 +214,14 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     if (face === undefined || typeof cards !== 'string') continue;
     for (const [, name] of cards.matchAll(/\[\s*(?:self|game)\.(\w+)\s*\]/g)) drawn.add(name);
   }
+  const told = new Map<string, Set<string>>();
   for (const [group, found] of Object.entries(sentences)) {
     for (const [key, { text }] of found) {
       for (const part of text) {
-        if (!('path' in part) || part.path.at(-1) !== 'face' || !['value', 'was'].includes(part.path[0])) continue;
-        drawn.add(group === 'set' ? key.split('.')[1] : key);
+        if (!('path' in part) || part.path.at(-1) !== 'face') continue;
+        if (['observe', 'withdraw', 'memory'].includes(group)) {
+          if (part.path[0] === 'fields' && part.path.length === 3) told.set(key, (told.get(key) ?? new Set()).add(part.path[1]));
+        } else if (['value', 'was'].includes(part.path[0])) drawn.add(group === 'set' ? key.split('.')[1] : key);
       }
     }
   }
@@ -261,7 +268,7 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     hasTracked: !!doc?.tracked,
     tracked: bindTracked({ registry, scenario, issue, failed }, doc?.tracked),
     effects: bindEffects({ registry, scenario, issue }, doc?.effects),
-    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, drawn, issues, notes, frame, stage,
+    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, drawn, told, issues, notes, frame, stage,
     layout(state, map) {
       const at = frame(state, map);
       return (container ? [container, ...components] : components).map((instrument) => ({ instrument, items: onBoards(instrument, instrument.form.layout(instrument.bound, at), state) }));
@@ -275,6 +282,7 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
       const instrument = components.find((candidate) => ('global' in at ? reads(candidate, at.global, undefined) : reads(candidate, at.field, at.kind)));
       return instrument?.form.inline(instrument.bound, frame(state), { value, entity: 'entity' in at ? at.entity : undefined }) ?? null;
     },
+    inlineTold: (report, field, value) => (told.get(report)?.has(field) ? cardsInline(value) : null),
   };
   return presentation;
 }
