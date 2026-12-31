@@ -10,7 +10,7 @@ What Spatial Test Studio will do and doesn't yet. Each section describes one pie
 |---|---|
 | Open the examples, locate bad inputs and place a piece | [Bundled inputs and diagnostics](spec/inputs.md) and [placement](spec/placement.md) |
 | Keep, compare, resume and delete individual runs | [Studio batch history](spec/history.md) |
-| Change rulesets and cancel work without contaminating the next run | [Batch workers](spec/batch-workers.md) and [worker clients](spec/clients.md) |
+| Change rulesets and cancel work without contaminating the next run | [Worker clients](spec/clients.md) |
 | Identify what played and inspect the evidence | [Run identity](spec/identity.md) and [sessions and replay](spec/replay.md) |
 | Install the engine without the Studio | [Distribution and the first consumer](spec/package.md) |
 | Edit a multilevel map or import a proven build | [Board](spec/board.md) and [character entrants](spec/entrants.md) |

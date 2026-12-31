@@ -234,6 +234,8 @@ export class BatchPool {
   /** Ends the batch in hand as cancelled; null when there is none. */
   private current: (() => void) | null = null;
   private disposed = false;
+  /** The rules of the last batch. A batch of other rules starts on new workers. */
+  private rules: string | null = null;
 
   constructor(size: number = poolSize(), make: () => Worker = batchWorker) {
     this.size = Math.max(1, Math.floor(size));
@@ -321,6 +323,9 @@ export class BatchPool {
       }
     };
 
+    // A worker that has played other rules is slower at these, even with those rules released.
+    if (this.rules !== run.rules) for (const slot of this.slots) this.stop(slot);
+    this.rules = run.rules;
     this.current = () => finish({ cancelled: true });
     while (this.slots.length < Math.min(this.size, seeds.length)) this.slots.push({ worker: null, holds: [] });
     for (const slot of this.slots.slice(0, Math.min(this.size, seeds.length))) feed(slot);
