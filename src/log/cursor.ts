@@ -54,3 +54,12 @@ export class StateCache {
 /** The `seq` of every decision a seat made: an `intent` entry with `of`. */
 export const decisionsOf = (log: readonly GameEvent[]): number[] =>
   log.flatMap((entry) => (entry.t === 'intent' && entry.of !== undefined ? [entry.seq] : []));
+
+/**
+ * Who is to decide at a cursor: the decision at it or the next after it, read
+ * from the log. Null past the last decision.
+ */
+export function decidingAt(log: readonly GameEvent[], decisions: readonly number[], cursor: number): { seq: number; agent: string } | null {
+  const seq = decisions.find((held) => held >= cursor);
+  return seq === undefined ? null : { seq, agent: (log[seq] as Extract<GameEvent, { t: 'intent' }>).agent };
+}

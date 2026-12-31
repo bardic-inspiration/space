@@ -1,6 +1,6 @@
 // The workspace: three modes around one persistent board.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Board } from '../board/board.ts';
 import { aboveOf } from '../board/level.ts';
 import { legendOf, surfaceColor, type BoundMap } from '../forms/map.ts';
@@ -10,7 +10,7 @@ import { AnalyzePanel, useHeat } from './AnalyzePanel.tsx';
 import { BoardView, boardNamed, type Scene } from './BoardView.tsx';
 import { BuildPanel } from './BuildPanel.tsx';
 import { Inspector, LogPanel, Transport } from './RunPanel.tsx';
-import { studio, useStudio, type Mode } from './studio.ts';
+import { studio, useStudio, type Mode, type Watched } from './studio.ts';
 import { isLive } from '../present/view.ts';
 
 const MODES: Mode[] = ['run', 'build', 'analyze'];
@@ -269,6 +269,23 @@ function Issues() {
   );
 }
 
+/** A Run board's caption: which match it is, with a fork open, and who is to decide there. Each board reads its own log. */
+function ToDecide({ watched, cursor, label }: { watched: Watched; cursor: number; label?: string }) {
+  const found = studio.toDecide(watched, cursor);
+  return (
+    <>
+      {label && <span className="which">{label}</span>}
+      {'ended' in found ? <span className="to-decide" data-ended>{found.ended}</span> : (
+        <span className="to-decide" data-deciding={'agent' in found ? found.agent : '?'}>
+          To decide:{' '}
+          {'agent' in found ? <b>{found.color && <span className="i-dot" style={{ background: found.color }} />}{found.name}</b>
+            : <b title="Out of this agent's sight">?</b>}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** What each board shows in each mode. */
 function Boards() {
   const mode = useStudio((state) => state.mode);
@@ -286,7 +303,7 @@ function Boards() {
   const start: State | null = useMemo(() => (compiled ? studio.startState(compiled) : null), [compiled]);
   let main: Scene | null = null;
   let partner: Scene | null = null;
-  let captions: [string?, string?] = [];
+  let captions: [ReactNode?, ReactNode?] = [];
   if (mode === 'run' && match) {
     const watched = focus === 'branch' && branch ? branch : match;
     main = { presentation: watched.presentation, state: studio.seen(watched, cursor), replay: { cache: watched.cache, cursor }, animate };
@@ -294,8 +311,9 @@ function Boards() {
       const other = watched === branch ? match : branch;
       const at = studio.partnerCursor();
       partner = { presentation: other.presentation, state: studio.seen(other, at), replay: { cache: other.cache, cursor: at } };
-      captions = watched === branch ? ['Fork', 'Parent'] : ['Parent', 'Fork'];
-    }
+      const names = watched === branch ? ['Fork', 'Parent'] : ['Parent', 'Fork'];
+      captions = [<ToDecide watched={watched} cursor={cursor} label={names[0]} />, <ToDecide watched={other} cursor={at} label={names[1]} />];
+    } else captions = [<ToDecide watched={watched} cursor={cursor} />];
   } else if (mode === 'analyze' && heat.scenes[0]) {
     main = heat.scenes[0];
     partner = heat.scenes[1] ?? null;

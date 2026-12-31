@@ -11,17 +11,19 @@ import {
 } from '../analyze/batches.ts';
 import { compileMetrics, type BatchRecord, type CompiledMetrics, type MetricsDoc } from '../analyze/metrics.ts';
 import type { BoardPointer, Mark } from '../board/board.ts';
-import { CORE_COMMIT, CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State } from '../core.ts';
+import { CORE_COMMIT, CompileError, apply, emptyState, type Cell, type GameEvent, type HostCall, type MatchRecord, type SpaceMap, type State, type Value } from '../core.ts';
 import { BatchPool, Cancelled, InputErrors, SessionClient, type BatchHandle, type Run } from '../engine/client.ts';
 import { CompiledCache, HELD } from '../engine/cache.ts';
 import { rulesHash, variantHash, type Compiled } from '../engine/input.ts';
 import type { DecisionInfo, ForkSteps } from '../engine/session.ts';
 import type { CallsAt, IntentAnswer } from '../engine/inspect.ts';
-import { StateCache, decisionsOf } from '../log/cursor.ts';
+import { StateCache, decidingAt, decisionsOf } from '../log/cursor.ts';
 import { buildTree, type LogTree } from '../log/tree.ts';
 import { bindPresentation, type Presentation } from '../present/presentation.ts';
-import { isAgent, isLive, viewFor } from '../present/view.ts';
+import { isAgent, isLive, seenBy, viewFor } from '../present/view.ts';
+import { plain } from '../present/template.ts';
 import { secretCards, secretFrom, unseenIn } from '../log/unseen.ts';
+import { toldHoldsCard } from '../log/cards.ts';
 import { sentenceOf, textOf, titleOf } from '../present/sentences.ts';
 import type { InlineNode, PresentationDoc } from '../present/types.ts';
 import { exampleFiles } from '../project/examples.ts';
@@ -450,6 +452,19 @@ export class Studio {
       : secretFrom(watched.presentation, watched.compiled, watched.tree, this.state.cursor, stateAt, agent, seq);
   }
 
+  /**
+   * A report's field as the inspector's **Told** list draws it: as cards where the
+   * look words it as cards, `?` where `viewer` doesn't know a card in it, and null
+   * for a value to list as it is.
+   */
+  toldField(watched: Watched, type: string, name: string, value: Value, viewer?: string): InlineNode | null {
+    if (viewer !== undefined && toldHoldsCard(type, watched.compiled.registry.reports.get(type)?.fields, name, watched.presentation)) {
+      const secret = this.secretOf(watched, viewer);
+      if ([value].flat().some((card) => typeof card === 'number' && secret.has(card))) return '?';
+    }
+    return watched.presentation.inlineTold(type, name, value);
+  }
+
   /** What of an entry `agent` doesn't know. */
   unseen(watched: Watched, entry: GameEvent, agent: string) {
     return unseenIn(watched.compiled, watched.tree, entry, (count) => watched.rows.at(count), agent);
@@ -468,9 +483,10 @@ export class Studio {
     let wanted = viewAs;
     if (viewAs === 'decider') {
       // The one whose decision is at the cursor or next after it; past the last, whoever made that.
-      const seq = watched.decisions.find((held) => held >= cursor) ?? watched.decisions.at(-1);
-      if (seq === undefined) return {};
-      wanted = (watched.log[seq] as Extract<GameEvent, { t: 'intent' }>).agent;
+      const last = watched.decisions.at(-1);
+      const deciding = decidingAt(watched.log, watched.decisions, cursor) ?? (last === undefined ? null : decidingAt(watched.log, watched.decisions, last));
+      if (!deciding) return {};
+      wanted = deciding.agent;
     }
     return isLive(watched.compiled.registry, watched.cache.at(cursor), wanted) ? { agent: wanted } : { gone: wanted };
   }
@@ -480,6 +496,25 @@ export class Studio {
     const truth = watched.cache.at(cursor);
     const { agent } = this.viewer();
     return agent !== undefined && isLive(watched.compiled.registry, truth, agent) ? viewFor(watched.compiled, truth, agent) : truth;
+  }
+
+  /**
+   * What a board's caption says of who is to decide (`docs/studio.md`): the agent
+   * of the decision at the cursor or next after it, or how the match ended. Read
+   * from the log, it changes nothing (INV-1). `unknown` when the view's agent
+   * can't see who it is.
+   */
+  toDecide(watched: Watched, cursor: number): { agent: string; name: string; color?: string } | { unknown: true } | { ended: string } {
+    const deciding = decidingAt(watched.log, watched.decisions, cursor);
+    if (!deciding) {
+      const end = watched.log.findLast((entry) => entry.t === 'end');
+      const outcome = end?.t === 'end' ? Object.entries(end.outcome).map(([name, value]) => `${name} ${plain(value)}`).join(', ') : '';
+      return { ended: outcome ? `Ended: ${outcome}` : 'No decision left' };
+    }
+    const seen = this.seen(watched, cursor);
+    // One that isn't there yet is as unknown to a view as one out of sight.
+    if (seenBy(seen) && !seen.entities[deciding.agent]) return { unknown: true };
+    return { agent: deciding.agent, name: this.agentName(watched, deciding.agent, cursor), color: watched.presentation.seatColor(deciding.agent, watched.cache.at(cursor)) };
   }
 
   /** An agent's label as its token has it, and its seat; its id too where another agent has both the same. */

@@ -24,6 +24,14 @@ continuous walls follow the footprint of raised cells. Neutral walls use the
 theme’s ink for contrast. Patterns distinguish terrain. Fit and the zoom
 buttons act on both boards in a comparison.
 
+## Who is to decide
+
+Each board in Run names who is to decide, in its caption: **To decide:** and the agent's label and seat, after a dot in the seat's color where the look or the default colors by seat. It is the agent of the decision at that board's cursor or the next after it, read from the log (`decidingAt` in `src/log/cursor.ts`). So it shows in every game and with no look, draughts included, whose state doesn't say whose turn it is. Past the last decision the caption reads how the match ended, *Ended: result win, winner white*, and names no agent. With a fork open each board reads its own log at its own cursor, after **Fork** or **Parent**.
+
+A look's own turn instruments stay as they are, beside it. In [a view](inspecting.md#seeing-as-one-agent), the caption names the agent only when the viewer sees it, and reads `?` otherwise. **The one deciding** in View as follows the same agent, and keeps its own rule past the last decision.
+
+The caption changes no record, variant hash or replay position (INV-1).
+
 ## Token symbols
 
 A token instrument may supply an `icons` dictionary keyed by the rendered

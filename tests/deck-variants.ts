@@ -88,3 +88,8 @@ export const trickPile = (files: Record<string, string>): Record<string, string>
   ['\nglobals:\n', '\nglobals:\n  pile: { type: list<int>, default: [], visible: false }\n'],
   ['          - emit: trick.won\n', '          - set: { game.pile: "game.pile + cards" }\n          - emit: trick.won\n'],
 ]);
+
+/** Spades whose players keep what they were told of a hand's tricks into the next hand. */
+export const keepTricks = (files: Record<string, string>): Record<string, string> => change(files, [
+  ['          - withdraw: { to: player, report: trick }\n          - forget: { to: player, report: trick }\n', ''],
+]);

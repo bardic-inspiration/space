@@ -53,11 +53,11 @@ test.each(project.rulesets())('%s: the state drawn for the deciding agent equals
 });
 
 /** A match to look at: a shipped one, or one of another project's. */
-function watch(ruleset: string, variant = scenarioOf(ruleset), from = project) {
+function watch(ruleset: string, variant = scenarioOf(ruleset), from = project, withLook = true) {
   const { compiled, log } = from === project ? step(ruleset, variant) : ((held: Compiled) => ({ compiled: held, log: play(held, 1).log }))(compiledOf(from, ruleset, variant));
   const cache = new StateCache(log);
   const rows = new StateCache(log);
-  const look = () => bindPresentation(from.doc<PresentationDoc>(`studio/presentation/${ruleset}/default.yaml`), compiled);
+  const look = () => bindPresentation(withLook ? from.doc<PresentationDoc>(`studio/presentation/${ruleset}/default.yaml`) : undefined, compiled);
   const presentation = look();
   const tree = buildTree(log, 1 + compiled.scenario.setup.length);
   /** A row's text as `agent` may read it, or as it is. */
@@ -190,24 +190,33 @@ describe.each([
 ])('$ruleset’s log as one player', ({ ruleset, fields }) => {
   const playersOf = (cache: StateCache, at: number) => Object.entries(cache.at(at).entities).filter(([, entity]) => entity.kind === 'player').map(([id]) => id);
 
-  test('gives the number of no card that reads as `?`', () => {
-    const { log, cache, row, secretOf } = watch(ruleset);
+  // With the look, whose sentences give a report's cards by their faces, and with none, where they are numbers.
+  test.each([['its look', true], ['no look', false]])('gives the number of no card that reads as `?`, in a report as anywhere, with %s', (_, look) => {
+    const { log, cache, row, secretOf } = watch(ruleset, undefined, project, look);
     const [me] = playersOf(cache, log.length);
     let hidden = 0;
+    let reports = 0;
     for (const seq of decisionsOf(log).filter((_, index) => [2, 9, 30, 70].includes(index))) {
       const secret = secretOf(me, seq);
       expect(secret.size).toBeGreaterThan(0);
+      const faces = new Set([...secret].map(faceOf));
       for (const entry of log.slice(seq)) {
         if (isTold(entry) && (entry as { agent: string }).agent !== me) continue;
+        // With no look a count reads as a card's number would, `set game.hand 2`: there only the reports are read.
+        if (!look && !isTold(entry)) continue;
         const said = row(entry, me, seq);
         const named = [...said.matchAll(NUMBERED)].flatMap((found) => found[1].split(', ').map(Number))
           // A bet is no card: stud's `game.top 40`.
           .filter(() => !(ruleset === 'seven-card-stud' && IN_GAME.test(said)));
         expect(named.filter((card) => secret.has(card)), `after entry ${seq}: ${entry.seq} ${said}`).toEqual([]);
+        expect((said.match(FACE) ?? []).filter((face) => faces.has(face)), `after entry ${seq}: ${entry.seq} ${said}`).toEqual([]);
         if (said.includes('?')) hidden += 1;
+        // A report of its own that comes later holds cards it doesn't know yet.
+        if (entry.t === 'observe' && said.includes('?')) reports += 1;
       }
     }
     expect(hidden).toBeGreaterThan(0);
+    expect(reports).toBeGreaterThan(0);
   });
 
   test('names no card it hasn’t seen at any cursor, and every one it has', () => namesOnlySeen(ruleset));

@@ -257,14 +257,20 @@ function Derived({ watched, id, kind, state }: { watched: Watched; id: string; k
   );
 }
 
-function Reports({ title, reports }: { title: string; reports: ToldReport[] }) {
+/** A report's field in the list: cards where the look words it as cards, and `?` for a card the view's agent doesn't know. */
+function toldValue(watched: Watched, type: string, name: string, value: Value, viewer: string | undefined): ReactNode {
+  const drawn = studio.toldField(watched, type, name, value, viewer);
+  return drawn === null ? show(value) : <Inline nodes={[drawn]} />;
+}
+
+function Reports({ title, reports, watched, viewer }: { title: string; reports: ToldReport[]; watched: Watched; viewer?: string }) {
   return (
     <section data-told={title}>
       <h5>{title} <span className="hint">{reports.length}</span></h5>
       {reports.map(({ type, key, fields, changed }) => (
         <details key={`${type}/${key}`} className={changed ? 'report changed' : 'report'}>
           <summary>{key === type ? type : `${type} ${key}`}</summary>
-          <Fields rows={Object.entries(fields).map(([name, value]) => [name, show(value)])} />
+          <Fields rows={Object.entries(fields).map(([name, value]) => [name, toldValue(watched, type, name, value, viewer)])} />
         </details>
       ))}
     </section>
@@ -273,12 +279,13 @@ function Reports({ title, reports }: { title: string; reports: ToldReport[] }) {
 
 /** What an agent holds and recalls at the cursor, with what the last entry changed marked. */
 function Told({ watched, id, state, before }: { watched: Watched; id: string; state: State; before: State }) {
+  const viewer = seenBy(state)?.agent;
   const told = useMemo(() => toldOf(watched.compiled.registry, state, before, id), [watched, state, before, id]);
   return (
     <div className="told">
       <h4>Told</h4>
-      <Reports title="Holds" reports={told.reports} />
-      <Reports title="Recalls" reports={told.recall} />
+      <Reports title="Holds" reports={told.reports} watched={watched} viewer={viewer} />
+      <Reports title="Recalls" reports={told.recall} watched={watched} viewer={viewer} />
     </div>
   );
 }

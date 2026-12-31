@@ -49,7 +49,9 @@ Core logs what each agent is told and forgets, and these are about a third of a 
 
 An `observe` row names the fields that differ from what the agent held under that report type and key, and all of them when it held nothing. One that changes none ends *as before*. The difference is read from the states before and after the entry. A key that repeats the report's name is left out.
 
-A presentation file may word a row by report type, under `sentences.observe`, `sentences.withdraw` and `sentences.memory`. A template reads `{agent}`, `{report}`, `{key}`, `{fields.<name>}` and, for `memory`, `{op}`. A report type the ruleset doesn't declare is an issue.
+A presentation file may word a row by report type, under `sentences.observe`, `sentences.withdraw` and `sentences.memory`. A template reads `{agent}`, `{report}`, `{key}`, `{fields.<name>}` and, for `memory`, `{op}`. A report type the ruleset doesn't declare is an issue. A row the look words reads as its sentence says, whatever changed.
+
+**Cards in a report.** Nothing in a ruleset says that a report's field holds cards, so a look says it: a sentence for the report that takes the field's face, `{fields.cards.face}`, makes it one. The row then reads the cards by rank and suit, *north is told their hole cards: 5♦ J♠*, and the agent's **Told** list in the inspector draws the same field as cards. The looks of hold 'em, seven-card stud, spades and gin rummy word every report that holds cards. With no look, or in a report the look doesn't word, a card stays its number, 0 to 51: *p-east is told hole: cards 13, 39*.
 
 **Told** in the log's header shows these rows. They start hidden. A cursor on a hidden row marks the last row before it that is shown. Stepping and seeking count every entry, and the log on disk and batches hold every entry.
 
@@ -59,7 +61,7 @@ At a point of a match the inspector lists the fields that are worth reading: tho
 
 Derived values are folded, and worked out only while open.
 
-For an agent, **Told** lists the reports it holds and what it recalls, by type and key, as `match.experience` gives them at the cursor. Each opens to its fields. Those the last entry added or changed are marked. One that was withdrawn is no longer listed.
+For an agent, **Told** lists the reports it holds and what it recalls, by type and key, as `match.experience` gives them at the cursor. Each opens to its fields, with a field the look words as cards drawn as cards. Those the last entry added or changed are marked. One that was withdrawn is no longer listed.
 
 ## A cell
 
@@ -73,7 +75,7 @@ The Map tab shows a map with levels and doesn't edit it. The Files tab edits its
 
 **View as**, beside the board in Run, shows what one agent may know at the cursor, to check that the rules hide what they should. It lists **Everything**, which it starts on, **The one deciding**, and each live agent by its label and seat, with its id where two have both the same. It changes no record, variant hash or replay position (INV-1).
 
-**The one deciding** is the agent of the decision at the cursor or next after it, and past the last decision the agent that made that one. An agent that doesn't exist yet at the cursor, or has died, falls back to Everything, and the control says so. An agent has died when it is gone, or when its field `dead` is true, as a D&D creature's is. A kind with no `dead` says it with `defeated`, as a Pathfinder creature's does: there a hero who is down is dying, and not yet defeated. D&D has both, and its `defeated` alone isn't death.
+**The one deciding** is the agent of the decision at the cursor or next after it, the one each [board's caption](studio.md#who-is-to-decide) names, and past the last decision the agent that made that one. An agent that doesn't exist yet at the cursor, or has died, falls back to Everything, and the control says so. An agent has died when it is gone, or when its field `dead` is true, as a D&D creature's is. A kind with no `dead` says it with `defeated`, as a Pathfinder creature's does: there a hero who is down is dying, and not yet defeated. D&D has both, and its `defeated` alone isn't death.
 
 **The state** is what core's `match.agentView` gives: what a ruleset's `visible` hides is left out, with the catalogue entries the agent has not been told of. The board, the tray and the inspector draw it, and with a fork open both boards do. How an instrument draws what is left out is in [`board.md`](board.md#what-cant-be-worked-out).
 
@@ -87,9 +89,20 @@ The Map tab shows a map with levels and doesn't edit it. The Files tab edits its
 - a number, list or cell that another's decision names and that shows in nothing the agent then sees, such as a card passed face down;
 - a roll, when what it led to is hidden: the card it dealt, or the number it set. A roll that a signal the agent knows of announces is shown, as an attack roll is.
 
-The log lists what comes after the cursor too. There a card the agent doesn't know at the cursor reads as `?`, by its face or its number, and so does the roll that deals it. It knows a card it has seen face up, held or been told of since the deck was last made full. Any other is unknown, wherever it is at the cursor, between a deck and a hand included. A list with one unknown card reads wholly as `?`. An entry the agent doesn't know of plays no effect on the board.
+The log lists what comes after the cursor too. There a card the agent doesn't know at the cursor reads as `?`, by its face or its number, and so does the roll that deals it. It knows a card it has seen face up, held or been told of since the card last went back in a deck. Any other is unknown, wherever it is at the cursor, between a deck and a hand included. A list with one unknown card reads wholly as `?`. An entry the agent doesn't know of plays no effect on the board.
 
-**Which numbers are cards.** In a list of numbers, any may be one. But in a report with a `cards` field another list is not, unless the look shows it as cards: gin rummy's `left` is deadwood. A number alone is taken for a card only when its field or param is named `card`, or the look shows that field as cards: an instrument with a `face` draws it as `[self.<field>]` or `[game.<field>]`, or a sentence takes its `.face`. So stud's bet of 40 stays a bet. A card kept in a field that none of these names reads as its number.
+**A deck made full.** A deck is a list of cards that the agent can't see and that a deal draws from. It may be a global or an entity's field, hidden by `visible: false` or by an expression that is false for that agent. The kit's `deck` pattern is one way to write one, and a ruleset may write another. A card the agent knows becomes unknown when it goes back in a deck, whether the cards go back in one write or one at a time. A hidden list that nothing is dealt from, such as a pile that takes each trick, is no deck, and a card in it stays known.
+
+Core's log doesn't say which lists are decks, so Space reads it from the whole log. A list is dealt from when a roll is followed, before the next roll, decision or signal, by a write that takes a card out of it or leaves the same cards in another order. Two things follow:
+
+- A list a `visible` can hide that loses a card just after a roll for another reason is taken for a deck: a hand cleared straight after a deal, with no decision or signal between. A known card that enters it then reads as `?`. That hides more than the rules do, and never less.
+- A list that no roll ever touches is no deck, however it is used: one dealt from the top in a fixed order, say. Nothing there is random, so a card put back is where the agent saw it go, and it stays known.
+
+**The deals still to come.** From the first entry after the cursor at which a deck takes cards back, a row names no card: every card is unknown there, by its face and by its number, and so is the roll that deals it. The agent can't know a deal that hasn't been shuffled. Rows before that entry read as the cursor leaves them.
+
+**The Told list** reads the same way: a card in a report the agent still holds or recalls, which has since gone back in a deck, reads `?`.
+
+**Which numbers are cards.** In a list of numbers, any may be one. But in a report with a `cards` field another list is not, unless the look shows it as cards or [words it as cards](#what-agents-are-told): gin rummy's `left` is deadwood. A number alone is taken for a card only when its field or param is named `card`, or the look shows that field as cards: an instrument with a `face` draws it as `[self.<field>]` or `[game.<field>]`, or a sentence takes its `.face`. A report's field is one when a sentence for that report takes its face. So stud's bet of 40 stays a bet. A card kept in a field that none of these names reads as its number.
 
 **Not hidden.** A signal's numbers are shown, core having no `visible` for them. A card that comes later tells what follows from it in public globals, such as the suit led. A report's other numbers are shown, such as the deadwood and `left` of a gin rummy hand, or the strength of a stud hand, though they are worked out from cards that may read `?`. The roll of a face-up deal is shown, and says a little about the cards already gone.
 

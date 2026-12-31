@@ -63,6 +63,8 @@ export interface Presentation {
   inlineEntity(id: string, state: State): InlineNode;
   /** A value written to a field or global that an instrument is bound to, as that instrument draws it. */
   inlineValue(at: { kind: string; field: string; entity: string } | { global: string }, value: Value, state: State): InlineNode | null;
+  /** The color of an agent's seat, where an instrument colors by a seat: the look's, or the default's. */
+  seatColor(agent: string, state: State): string | undefined;
   /** A report's field that the look words as cards, drawn as cards; null for any other, or a value that holds none. */
   inlineTold(report: string, field: string, value: Value): InlineNode | null;
 }
@@ -281,6 +283,19 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     inlineValue(at, value, state) {
       const instrument = components.find((candidate) => ('global' in at ? reads(candidate, at.global, undefined) : reads(candidate, at.field, at.kind)));
       return instrument?.form.inline(instrument.bound, frame(state), { value, entity: 'entity' in at ? at.entity : undefined }) ?? null;
+    },
+    seatColor(agent, state) {
+      const entity = state.entities[agent];
+      const seat = entity && registry.kinds.get(entity.kind)?.agent?.seat;
+      if (!seat || entity.fields[seat] === undefined) return undefined;
+      // Its own kind's coloring first; else any that colors by a seat, as draughts colors its pieces by their owner.
+      const bySeat = (instrument: Instrument, own: boolean): string | undefined => {
+        const { of, color } = instrument.bound as Bound & { color?: { fixed: string } | { by: string } | null };
+        if (!of || !color || !('by' in color) || (of === entity.kind) !== own) return undefined;
+        return (own ? color.by === seat : registry.kinds.get(of)?.fields.get(color.by)?.type.k === 'seat') ? color.by : undefined;
+      };
+      const field = components.map((instrument) => bySeat(instrument, true)).find(Boolean) ?? components.map((instrument) => bySeat(instrument, false)).find(Boolean);
+      return field === undefined ? undefined : colorBy(field, entity.fields[seat]);
     },
     inlineTold: (report, field, value) => (told.get(report)?.has(field) ? cardsInline(value) : null),
   };
