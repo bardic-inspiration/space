@@ -4,7 +4,7 @@ What Spatial Test Studio will do and doesn't yet. Each section describes one pie
 
 ## Space for Library 5e
 
-One plan builds a Studio release and a package a second site can use. A tester runs Worg vs Scout, inspects a choice, forks it, compares the same seeds after an edit and verifies a replay. A map author can pick above and below a bridge. A party can enter with a character built under Core's rules.
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) builds a Studio release and a package a second site can use. A tester runs Worg vs Scout, inspects a choice, forks it, compares the same seeds after an edit and verifies a replay. A map author can pick above and below a bridge. A party can enter with a character built under Core's rules.
 
 | What the tester or host needs | Design |
 |---|---|
@@ -20,7 +20,7 @@ One plan builds a Studio release and a package a second site can use. A tester r
 
 ## The Studio
 
-The same plan builds what the Studio's open issues ask for.
+The same plan builds what the Studio's open issues ask for, and finishes plans [#24](https://github.com/bardic-inspiration/space/issues/24) and [#25](https://github.com/bardic-inspiration/space/issues/25).
 
 | What the tester or author needs | Design |
 |---|---|

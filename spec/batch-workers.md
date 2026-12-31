@@ -1,6 +1,6 @@
 # Switching games in a batch worker
 
-[Release plan #89](https://github.com/bardic-inspiration/space/issues/89) · [Space #51](https://github.com/bardic-inspiration/space/issues/51) · correct [Compiled once](../docs/inspecting.md#compiled-once).
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · [Space #51](https://github.com/bardic-inspiration/space/issues/51) · correct [Compiled once](../docs/inspecting.md#compiled-once).
 
 A batch worker retains compiled rules for **one** rules hash at a time. Switching hashes releases the previous registry and every variant that refers to it. A return to an evicted hash requests the input again. A map, scenario or binding edit reuses the active rules. The page and interactive session keep their own caches.
 

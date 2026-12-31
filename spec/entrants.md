@@ -1,6 +1,6 @@
 # Character entrants
 
-[Release plan #89](https://github.com/bardic-inspiration/space/issues/89) · [Space #88](https://github.com/bardic-inspiration/space/issues/88) · update [The project](../docs/project.md) and [Compiled once](../docs/inspecting.md#compiled-once).
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · [Space #88](https://github.com/bardic-inspiration/space/issues/88) · update [The project](../docs/project.md) and [Compiled once](../docs/inspecting.md#compiled-once).
 
 A character enters a scenario through a named Core slot. The engine entry exports Core's `ExportDoc` type. `RunInput` has one optional field, `entrants?: Record<string, ExportDoc>`. Each value is the complete result of [Core's exportEntities](https://github.com/bardic-inspiration/core/blob/d9de106239b048b525c7217ceea5d114017ab8b7/src/runtime/export.ts), including export metadata, entities, links and build steps. The host passes plain documents. Space never reconstructs a character from a sheet.
 

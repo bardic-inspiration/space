@@ -1,6 +1,6 @@
 # Release checks
 
-[Release plan #89](https://github.com/bardic-inspiration/space/issues/89) · record the repeatable procedure in [Testing](../docs/testing.md) and the consumer example in `docs/package.md`.
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · record the repeatable procedure in [Testing](../docs/testing.md) and the consumer example in `docs/package.md`.
 
 ## What qualifies
 

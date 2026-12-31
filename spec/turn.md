@@ -1,6 +1,6 @@
 # Who is to decide
 
-[Space #69](https://github.com/bardic-inspiration/space/issues/69) · `src/log/cursor.ts`, `src/ui/BoardView.tsx` · extend [Board view](../docs/studio.md#board-view) and [Seeing as one agent](../docs/inspecting.md#seeing-as-one-agent).
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · [Space #69](https://github.com/bardic-inspiration/space/issues/69) · `src/log/cursor.ts`, `src/ui/BoardView.tsx` · extend [Board view](../docs/studio.md#board-view) and [Seeing as one agent](../docs/inspecting.md#seeing-as-one-agent).
 
 Each board in Run names who is to decide, in its caption: **To decide:** and the agent's label and seat, in the seat's color where the look or the default gives one. It is the agent of the decision at that board's cursor or the next after it, read from the log. So it shows in every game, draughts included, and with no look. Past the last decision the caption reads how the match ended, and names no agent. With a fork or a second match open, each board reads its own log at its own cursor.
 

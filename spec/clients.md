@@ -1,6 +1,6 @@
 # Stopping worker requests
 
-[Release plan #89](https://github.com/bardic-inspiration/space/issues/89) · `src/engine/client.ts` · document in `docs/workers.md`.
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · `src/engine/client.ts` · document in `docs/workers.md`.
 
 A host can leave a page, switch profile or change its draft while Core is running. Each request belongs to one client and one generation of its worker. A late reply, error or request for an evicted input can affect only its own pending request. A transport failure rejects affected promises once, clears the worker's known hashes and lets the next request start cleanly.
 

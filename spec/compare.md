@@ -1,6 +1,6 @@
 # Two matches side by side
 
-[Plan #24, phases 2 and 3](https://github.com/bardic-inspiration/space/issues/24) · `src/ui/studio.ts`, `src/ui/App.tsx`, `src/ui/RunPanel.tsx`, `src/ui/AnalyzePanel.tsx` · extend [Board view](../docs/studio.md#board-view) and [Forks](../docs/inspecting.md#forks).
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · [Plan #24, phases 2 and 3](https://github.com/bardic-inspiration/space/issues/24) · `src/ui/studio.ts`, `src/ui/App.tsx`, `src/ui/RunPanel.tsx`, `src/ui/AnalyzePanel.tsx` · extend [Board view](../docs/studio.md#board-view) and [Forks](../docs/inspecting.md#forks).
 
 ## Choosing the two
 

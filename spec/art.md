@@ -1,6 +1,6 @@
 # Art in a look
 
-[Plan #25, phase 3](https://github.com/bardic-inspiration/space/issues/25) · `src/present/`, `src/forms/`, `src/board/board.ts`, `src/project/` · extend [The studio](../docs/studio.md), [The board](../docs/board.md), [The project](../docs/project.md) and [The bundled examples](../docs/examples.md).
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · [Plan #25, phase 3](https://github.com/bardic-inspiration/space/issues/25) · `src/present/`, `src/forms/`, `src/board/board.ts`, `src/project/` · extend [The studio](../docs/studio.md), [The board](../docs/board.md), [The project](../docs/project.md) and [The bundled examples](../docs/examples.md).
 
 ## Where art is written
 

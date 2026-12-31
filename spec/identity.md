@@ -1,6 +1,6 @@
 # Run identity
 
-[Release plan #89](https://github.com/bardic-inspiration/space/issues/89) · `src/engine/input.ts` · extend [Compiled once](../docs/inspecting.md#compiled-once).
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · `src/engine/input.ts` · extend [Compiled once](../docs/inspecting.md#compiled-once).
 
 `makeRun(input: RunInput): Promise<Run>` constructs the immutable run shared by the clients. `Run` carries `{ input, rules, hash }`. The host supplies plain data, keeps it unchanged for the lifetime of the run and replaces edited documents. Space computes both keys. Hosts do not supply trusted cache keys.
 

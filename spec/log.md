@@ -1,6 +1,6 @@
 # Folding the log and the inspector
 
-[Plan #25, phase 2](https://github.com/bardic-inspiration/space/issues/25) · `src/ui/RunPanel.tsx`, `src/ui/Decision.tsx`, `src/log/tree.ts`, `src/ui/studio.ts` · extend [Board view](../docs/studio.md#board-view) and [Inspecting a match](../docs/inspecting.md).
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · [Plan #25, phase 2](https://github.com/bardic-inspiration/space/issues/25) · `src/ui/RunPanel.tsx`, `src/ui/Decision.tsx`, `src/log/tree.ts`, `src/ui/studio.ts` · extend [Board view](../docs/studio.md#board-view) and [Inspecting a match](../docs/inspecting.md).
 
 ## The log
 

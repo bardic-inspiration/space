@@ -1,6 +1,6 @@
 # A board for the Library map editor
 
-[Release plan #89](https://github.com/bardic-inspiration/space/issues/89) · [Space #87](https://github.com/bardic-inspiration/space/issues/87) · extend [Board](../docs/board.md) and `docs/package.md`.
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · [Space #87](https://github.com/bardic-inspiration/space/issues/87) · extend [Board](../docs/board.md) and `docs/package.md`.
 
 ## A map before a match
 

@@ -1,6 +1,6 @@
 # Preparing and checking a session
 
-[Release plan #89](https://github.com/bardic-inspiration/space/issues/89) · `src/engine/` and `src/log/cursor.ts` · extend [Inspecting a match](../docs/inspecting.md) and `docs/workers.md`.
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · `src/engine/` and `src/log/cursor.ts` · extend [Inspecting a match](../docs/inspecting.md) and `docs/workers.md`.
 
 ## From input to a decision
 

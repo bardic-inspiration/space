@@ -1,6 +1,6 @@
 # The installable engine
 
-[Release plan #89](https://github.com/bardic-inspiration/space/issues/89) · [Space #86](https://github.com/bardic-inspiration/space/issues/86) · document in `docs/package.md` and [The project](../docs/project.md#core).
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · [Space #86](https://github.com/bardic-inspiration/space/issues/86) · document in `docs/package.md` and [The project](../docs/project.md#core).
 
 ## One implementation, two hosts
 

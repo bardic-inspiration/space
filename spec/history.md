@@ -1,6 +1,6 @@
 # Studio batch history
 
-[Release plan #89](https://github.com/bardic-inspiration/space/issues/89) · [plan #25, phase 1](https://github.com/bardic-inspiration/space/issues/25) · extend Analyze in [The studio](../docs/studio.md).
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98) · [plan #25, phase 1](https://github.com/bardic-inspiration/space/issues/25) · extend Analyze in [The studio](../docs/studio.md).
 
 **Run** always starts a new batch. Even two runs of the same range and variant remain independently selectable after reopening a folder. The list distinguishes them by variant, short run ID, UTC start time (`ran`), inclusive range, recorded count, failures and status. A partial run has fewer distinct recorded seeds than requested. Selecting runs compares their summaries and heatmaps by path. A successful row opens that seed only after checking its variant and regenerated log hash. A failed row exposes its error.
 

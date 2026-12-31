@@ -1,6 +1,6 @@
 # Bundled inputs and diagnostics
 
-[Release plan #89](https://github.com/bardic-inspiration/space/issues/89)
+[Plan #98](https://github.com/bardic-inspiration/space/issues/98)
 
 ## Opening the examples
 
