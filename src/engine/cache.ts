@@ -2,20 +2,14 @@
 // hash, and the last few variants loaded against them, by variant hash. A
 // variant goes when its rules do, so no more than two registries are kept here.
 
-import { compileRules, loadInput, type Compiled, type Rules, type RunInput } from './input.ts';
+import { compileRules, loadInput, type Compiled, type Rules, type Run, type RunInput } from './input.ts';
+
+export type { Run };
 
 /** How many loaded variants a thread keeps. */
 export const HELD = 4;
 /** How many compiled rules a thread keeps. */
 const RULES = 2;
-
-export interface Run {
-  /** The variant hash. */
-  hash: string;
-  /** The hash of the documents its rules are compiled from. */
-  rules: string;
-  input: RunInput;
-}
 
 export class CompiledCache {
   private readonly rules = new Map<string, Rules>();
