@@ -8,7 +8,7 @@ Vitest, with its projects declared in [`vite.config.ts`](../vite.config.ts):
 
 - **`unit`:** `tests/*.test.ts`, run in Node.
 - **`browser`:** `tests/browser/*.test.ts`, which drive the built site in headless Chromium through Playwright, so they need `npm run build` first (`npm run validate` does it). They leave screenshots in `tests/browser/shots/`, which is not committed. Each file opens a site and a page of its own with `openSite` from `tests/browser/site.ts`, and the files run one at a time, because some of them measure speed.
-- **`consumer`:** `tests/consumer/`, run by `npm run test:consumer` after `npm run pack:space`. It installs the packed engine in [a second host](package.md#the-second-host) outside the checkout, with npm, so it needs the registry or a warm npm cache.
+- **`consumer`:** `tests/consumer/`, run by `npm run test:consumer` after `npm run pack:space`. It installs the packed engine and board in [a second host](package.md#the-second-host) outside the checkout, with npm, so it needs the registry or a warm npm cache. Its board tests need WebGL, which headless Chromium draws in software.
 - **`parity-1`, `parity-2` and so on:** `tests/parity/`, run by `npm run parity` alone, once per core of the machine. Each run takes its share of the seeds.
 
 Shared helpers are in `tests/helpers.ts`. Fixtures are the bundled examples under `examples/studio/` and core's own rulesets and recorded matches, read from the pinned dependency. `tests/replay.test.ts` also reads the YAML example in [`studio.md`](studio.md).

@@ -1,6 +1,6 @@
 # The board
 
-How a map with levels is drawn, how pieces stand on it, how a map is drawn more than once, and how card tables and piece games are laid out. The rest of the board is in [`studio.md`](studio.md#board-view).
+How a map with levels is drawn, how pieces stand on it, how a map is drawn more than once, and how card tables and piece games are laid out. The rest of the board is in [`studio.md`](studio.md#board-view). A site that is not the Studio mounts the same board on a map and tokens of its own: [the board in a page of your own](package.md#the-board-in-a-page-of-your-own).
 
 ## Maps with levels
 
@@ -163,4 +163,4 @@ An image is as wide as `size` and as tall as its own proportions make it. `ancho
 
 Selection, map marks, replay effects, a heatmap and the debug overlay are drawn over art. Cells and pieces are picked as without it, at any zoom: a click goes by the token's footprint and the card's outline, whatever the shape of the image or of the model. A model is not itself picked: a click on a tall one picks what lies on the ground under the pointer, and scenery is never picked.
 
-Each board holds the images and models of the look it shows. Choosing another look or scenario, or closing the board, gives back every texture the look brought, every geometry and material its models brought, and what was painted for it. `Board.textureCount` and `Board.geometryCount` are the renderer's own counts, for a test of that.
+Each board holds the images and models of the look it shows. Choosing another look or scenario, or closing the board, gives back every texture the look brought, every geometry and material its models brought, and what was painted for it. Closing a board also gives back its listeners and its WebGL context, and closing it twice does no harm. `Board.textureCount` and `Board.geometryCount` are the renderer's own counts, for a test of that.

@@ -1,10 +1,10 @@
 // `npm run pack:space`: the engine as a package a second site installs
-// (`docs/package.md`). It builds `dist/package/space/` and packs it to a
+// (`docs/package.md`), with the board as an entry of its own. It builds `dist/package/space/` and packs it to a
 // tarball beside it, and writes what was built to `dist/package/release.json`.
 // Nothing is published, and the Studio's own package and site are untouched.
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
@@ -16,9 +16,7 @@ const pkg = `${out}/space`;
 
 export const NAME = '@bardic-inspiration/space';
 /** The entries a host imports, by the name after the package's. */
-const ENTRIES = { engine: 'src/engine/index.ts', manifest: 'src/engine/manifest.ts' };
-/** Names kept for entries that are not built here: `board` is the lazy board. Nothing else may take one. */
-const RESERVED = ['board'];
+const ENTRIES = { engine: 'src/engine/index.ts', manifest: 'src/engine/manifest.ts', board: 'src/board/index.ts' };
 /** The module workers, by the file each client's `new URL` names. */
 const WORKERS = { 'session.worker': 'src/engine/session.worker.ts', 'batch.worker': 'src/engine/batch.worker.ts' };
 
@@ -32,7 +30,6 @@ const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8'
 // A build with changes that no commit holds says so in its own name.
 const spaceCommit = git('rev-parse', 'HEAD') + (git('status', '--porcelain') ? '-dirty' : '');
 
-for (const name of RESERVED) if (name in ENTRIES || name in WORKERS) throw new Error(`"${name}" is a reserved entry`);
 rmSync(out, { recursive: true, force: true });
 mkdirSync(pkg, { recursive: true });
 
@@ -44,6 +41,12 @@ const placeholder = (name) => `__SPACE_WORKER_${name.replace(/\W/g, '_')}__`;
 const bundled = new Set();
 /** The Studio's own modules that went into it, as paths from the checkout. */
 const sources = new Set();
+/** What each entry and worker loads when it is imported: its own file and every file that one imports, and what went into them. */
+const reach = {};
+const packageOf = (id) => {
+  const at = id.lastIndexOf('/node_modules/');
+  return at < 0 ? null : id.slice(at + 14).split('/').slice(0, id[at + 14] === '@' ? 2 : 1).join('/');
+};
 const workers = {
   name: 'space-workers',
   enforce: 'pre',
@@ -62,14 +65,27 @@ const workers = {
     for (const chunk of Object.values(bundle)) {
       if (chunk.type !== 'chunk') continue;
       for (const id of Object.keys(chunk.modules)) {
-        const at = id.lastIndexOf('/node_modules/');
-        if (at < 0 && id.startsWith(root)) sources.add(id.slice(root.length));
-        if (at >= 0) bundled.add(id.slice(at + 14).split('/').slice(0, id[at + 14] === '@' ? 2 : 1).join('/'));
+        const from = packageOf(id);
+        if (from) bundled.add(from);
+        else if (id.startsWith(root)) sources.add(id.slice(root.length));
       }
+      // Vite wraps an `import()` in a helper of a fixed name, and a host built with Vite declares its own in the same file.
+      chunk.code = chunk.code.replaceAll('__vitePreload', '__spacePreload');
       for (const name of Object.keys(WORKERS)) {
         const to = posix.relative(posix.dirname(chunk.fileName), `${name}.js`);
         chunk.code = chunk.code.replaceAll(placeholder(name), JSON.stringify(to.startsWith('.') ? to : `./${to}`));
       }
+    }
+    for (const name of [...Object.keys(ENTRIES), ...Object.keys(WORKERS)]) {
+      const files = new Set([`${name}.js`]);
+      // What is imported with `import()` is not loaded with the entry, and is no part of what it reaches.
+      for (const file of files) for (const next of bundle[file].imports) files.add(next);
+      const ids = [...files].flatMap((file) => Object.keys(bundle[file].modules));
+      reach[name] = {
+        files: [...files].sort(),
+        sources: ids.filter((id) => !packageOf(id) && id.startsWith(root)).map((id) => id.slice(root.length)).sort(),
+        bundled: [...new Set(ids.map(packageOf).filter(Boolean))].sort(),
+      };
     }
   },
 };
@@ -122,7 +138,10 @@ const OPAQUE = { '@marcbachmann/cel-js': ['Environment'] };
 mkdirSync(`${types}/bundled`);
 for (const [name, names] of Object.entries(OPAQUE)) writeFileSync(`${types}/bundled/${name.replace('/', '__')}.d.ts`, names.map((type) => `export type ${type} = unknown;\n`).join(''));
 const declared = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? declared(join(dir, entry.name)) : [join(dir, entry.name)]));
+/** For each declaration file, the files it names and the packages it names that a consumer does not have. */
+const named = new Map();
 for (const file of declared(types)) {
+  const names = { files: [], missing: [] };
   const text = readFileSync(file, 'utf8').replace(/(\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)(['"])([^'"]+)\2/g, (whole, lead, quote, spec) => {
     let to = spec;
     if (to.startsWith('core/') || to in OPAQUE) {
@@ -130,13 +149,31 @@ for (const file of declared(types)) {
       if (!to.startsWith('.')) to = `./${to}`;
     }
     if (!to.startsWith('.')) {
-      if (lead.startsWith('from') && /^[@\w]/.test(to)) throw new Error(`${file} imports ${to}, which a consumer does not have`);
+      if (/^[@\w]/.test(to)) names.missing.push(to);
       return whole;
     }
+    names.files.push(join(dirname(file), to.replace(/\.ts$/, '.d.ts')));
     return `${lead}${quote}${to.replace(/\.ts$/, '.js')}${quote}`;
   });
   writeFileSync(file, text);
+  named.set(file, names);
 }
+// `tsc` writes a declaration for every file an entry reaches, the board's renderer among them. A consumer's
+// compiler reads only those an entry's own declarations name, so the others are left out, and with them
+// what they name of Three.js and of the Studio.
+const kept = new Set(Object.values(ENTRIES).map((source) => join(types, source.replace(/\.ts$/, '.d.ts'))));
+for (const file of kept) {
+  const names = named.get(file);
+  if (!names) throw new Error(`a declaration names ${file}, which was not written`);
+  if (names.missing.length > 0) throw new Error(`${file} imports ${names.missing.join(', ')}, which a consumer does not have`);
+  for (const next of names.files) kept.add(next);
+}
+for (const file of named.keys()) if (!kept.has(file)) rmSync(file);
+const prune = (dir) => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) if (entry.isDirectory()) prune(join(dir, entry.name));
+  if (readdirSync(dir).length === 0) rmdirSync(dir);
+};
+prune(types);
 for (const [name, source] of Object.entries(ENTRIES)) {
   if (!existsSync(`${types}/${source.replace(/\.ts$/, '.d.ts')}`)) throw new Error(`no declarations were written for ${source}`);
   writeFileSync(`${pkg}/dist/${name}.d.ts`, `export * from './types/${source.replace(/\.ts$/, '.js')}';\n`);
@@ -164,7 +201,7 @@ writeFileSync(`${pkg}/package.json`, `${JSON.stringify({
   name: NAME,
   version: studio.version,
   private: true,
-  description: 'The engine of Spatial Test Studio: play, inspect and measure core rulesets in a page of your own.',
+  description: 'The engine and the board of Spatial Test Studio: play, inspect and measure core rulesets, and draw their maps, in a page of your own.',
   type: 'module',
   license: studio.license,
   engines: { node: '>=22' },
@@ -174,14 +211,13 @@ writeFileSync(`${pkg}/package.json`, `${JSON.stringify({
 }, null, 2)}\n`);
 writeFileSync(`${pkg}/README.md`, [
   `# ${NAME}`, '',
-  `The engine of Spatial Test Studio ${studio.version}, built from Space \`${spaceCommit}\` with core \`${coreCommit}\` bundled.`, '',
-  '```ts', `import { manifest } from '${NAME}/manifest';`, `import { makeRun, SessionClient } from '${NAME}/engine';`, '```', '',
-  `\`${NAME}/board\` is kept for the lazy board, which this build does not hold.`, '',
+  `The engine and the board of Spatial Test Studio ${studio.version}, built from Space \`${spaceCommit}\` with core \`${coreCommit}\` bundled.`, '',
+  '```ts', `import { manifest } from '${NAME}/manifest';`, `import { makeRun, SessionClient } from '${NAME}/engine';`, `const { mountBoard } = await import('${NAME}/board');`, '```', '',
   'How to install, serve and use it: https://github.com/bardic-inspiration/space/blob/main/docs/package.md', '',
   '## Bundled', '', ...notices.map(({ name, version, license }) => `- ${name} ${version} (${license}): \`licenses/${name.replace('/', '__')}.txt\``), '',
 ].join('\n'));
 
 const [packed] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', out], { cwd: pkg, encoding: 'utf8' }));
-const release = { name: NAME, version: studio.version, spaceCommit, coreCommit, coreFormat, tarball: packed.filename, integrity: packed.integrity, shasum: packed.shasum, files: packed.entryCount, bytes: packed.size, entries: Object.keys(ENTRIES), reserved: RESERVED, sources: [...sources].sort(), bundled: notices };
+const release = { name: NAME, version: studio.version, spaceCommit, coreCommit, coreFormat, tarball: packed.filename, integrity: packed.integrity, shasum: packed.shasum, files: packed.entryCount, bytes: packed.size, entries: Object.keys(ENTRIES), sources: [...sources].sort(), reach, bundled: notices };
 writeFileSync(`${out}/release.json`, `${JSON.stringify(release, null, 2)}\n`);
 console.log(JSON.stringify(release, null, 2));
