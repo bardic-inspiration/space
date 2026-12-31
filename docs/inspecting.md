@@ -55,6 +55,22 @@ A presentation file may word a row by report type, under `sentences.observe`, `s
 
 **Told** in the log's header shows these rows. They start hidden. A cursor on a hidden row marks the last row before it that is shown. Stepping and seeking count every entry, and the log on disk and batches hold every entry.
 
+## Folding the log
+
+Every row that has rows under it, Setup included, has a chevron that folds it and, beside the chevron, a control that selects it. Clicking the row itself still seeks. **Fold** and **Unfold** in the log's header act on the selected rows, or on every row with rows under it when none is selected, whether or not it is in view. **Clear** drops the selection. A selected row stays selected after it is folded.
+
+Folding never moves the cursor. When the row at the cursor is folded away, the nearest row above it that still shows is marked and scrolled to. The log scrolls to the marked row when that row changes and when the panel opens, and otherwise stays where the tester scrolled it.
+
+The folds and the selection belong to one watched log, so a match and a fork beside it each keep their own. Stepping, another look and closing the panel keep them. They last until another match opens or the page closes, and are written to no file. Nothing here changes a record, a variant hash or a replay position (INV-1).
+
+## The inspector's sections
+
+Decision, Fork here, the debug overlay, the selected entity, the cell and Match each fold by their heading. A folded section stays folded while stepping and when the selection changes, and keeps what was typed and opened in it. Folding Fork here puts down a referee's paint.
+
+The Decision heading stays in view while the inspector scrolls, and names the seat, the agent and how many options there were. The count waits with the options where a view folds them away. Under it, the decision's details, Fork here and the debug overlay scroll inside one box of a fixed height, `min(420px, 45vh)`, so what is below keeps its place while the options load and from one decision to the next. With all three folded the box is as tall as its two headings.
+
+Each of these controls is a button in the Tab order, worked with Space or Enter. A chevron and a heading say whether they are open (`aria-expanded`), and a select control whether it is selected (`aria-checked`).
+
 ## An entity
 
 At a point of a match the inspector lists the fields that are worth reading: those away from their default, those with none, and those the last entry changed, which are marked. A D&D creature has some 460 fields, of which this lists a few dozen. The filter looks over the names of every field, and **All fields** lists every one. A field that the presentation file shows as cards shows its cards. Build's inspector lists an entity as the scenario starts it in the same way, with nothing marked and each value as written.

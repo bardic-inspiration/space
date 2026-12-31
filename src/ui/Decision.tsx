@@ -173,7 +173,6 @@ export function Overlay({ info, intents }: { info: DecisionInfo; intents: Readon
   const listed = [...new Set([...info.intents.map((held) => held.intent), ...Object.keys(answers)])];
   return (
     <div className="overlay-list">
-      <h4>Debug overlay <button onClick={() => { setPicked(null); studio.clearOverlay(); }}>Clear</button></h4>
       <form className="row ask" onSubmit={(event) => {
         event.preventDefault();
         const intent = name.trim();
@@ -186,6 +185,7 @@ export function Overlay({ info, intents }: { info: DecisionInfo; intents: Readon
         <input aria-label="Ask about an intent" list="intents" placeholder="Any intent" value={name} onChange={(event) => setName(event.target.value)} />
         <datalist id="intents">{[...intents].map((intent) => <option key={intent} value={intent} />)}</datalist>
         <button type="submit" disabled={!name.trim()}>Ask</button>
+        <button type="button" onClick={() => { setPicked(null); studio.clearOverlay(); }} title="Clear what the overlay draws">Clear</button>
       </form>
       {note && <p className="refusal" role="alert">{note}</p>}
       {listed.map((intent) => {

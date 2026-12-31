@@ -18,6 +18,7 @@ import {
   type BatchHandle, type BatchRecord, type CallsAt, type Compiled, type CompiledMetrics, type DecisionInfo, type ForkSteps, type IntentAnswer, type MatchEvidence, type MetricsDoc, type Run,
 } from '../engine/index.ts';
 import { decidingAt } from '../log/cursor.ts';
+import { NO_FOLDS, type Folds } from '../log/folds.ts';
 import { buildTree, type LogTree } from '../log/tree.ts';
 import { bindPresentation, type Presentation } from '../present/presentation.ts';
 import { isAgent, isLive, seenBy, viewFor } from '../present/view.ts';
@@ -54,6 +55,9 @@ export interface Watched {
   compiled: Compiled;
   presentation: Presentation;
 }
+
+/** The parts of Run's inspector that fold on their own. */
+export type InspectorSection = 'decision' | 'fork' | 'overlay' | 'entity' | 'cell' | 'match';
 
 export interface BatchProgress {
   variant: string;
@@ -115,6 +119,10 @@ export interface StudioState {
   /** The decision whose options the tester asked to be shown in a view: `<logHash>:<seq>:<agent>`. */
   optionsShown: string;
   refereeTool: { layer: string; value: unknown } | null;
+  /** What is folded and selected in each watched log, by its log. It lasts for the page and is written to no file. */
+  folds: ReadonlyMap<readonly GameEvent[], Folds>;
+  /** The inspector's sections that are folded. */
+  foldedSections: ReadonlySet<InspectorSection>;
   tilt: boolean;
   /** The level the boards are cut at, on a map with levels; null for all of them. */
   level: number | null;
@@ -180,6 +188,8 @@ const initial: StudioState = {
   draft: {},
   optionsShown: '',
   refereeTool: null,
+  folds: new Map(),
+  foldedSections: new Set(),
   tilt: false,
   level: null,
   preview: null,
@@ -822,6 +832,25 @@ export class Studio {
   closeBranch(): void {
     this.set({ branch: null, focus: 'match' });
     this.atCursor();
+  }
+
+  /** What is folded and selected in a watched log. Presentation only: no record, variant hash or replay position reads it (INV-1). */
+  foldsOf(watched: Watched): Folds {
+    return this.state.folds.get(watched.log) ?? NO_FOLDS;
+  }
+
+  /** Keeps a watched log's folds, and drops those of logs no longer open. */
+  setFolds(watched: Watched, folds: Folds): void {
+    const open = [this.state.match, this.state.branch].flatMap((held) => (held ? [held.log] : []));
+    const kept = new Map(open.flatMap((log) => (this.state.folds.has(log) ? [[log, this.state.folds.get(log)!] as const] : [])));
+    this.set({ folds: kept.set(watched.log, folds) });
+  }
+
+  toggleSection(id: InspectorSection): void {
+    const folded = new Set(this.state.foldedSections);
+    if (!folded.delete(id)) folded.add(id);
+    // A referee tool nobody can see must not take the board's next click.
+    this.set({ foldedSections: folded, ...(id === 'fork' ? { refereeTool: null } : {}) });
   }
 
   private readonly starts = new WeakMap<Compiled, State>();

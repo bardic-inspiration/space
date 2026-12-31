@@ -10,9 +10,10 @@ compares batches of matches.
 
 The bundled examples open on The Citadel, a Pathfinder fight on its own map
 ([examples](examples.md)). A folder uses its own rulesets and variants. Run gives the board the
-full width until the viewer opens the log or inspector. Selecting a piece or
+full width of the work area until the viewer opens the log or inspector. Selecting a piece or
 cell opens inspection. Stepping to a decision also opens inspection. The timeline
-stays available with either panel open. Build and Analyze keep their tools
+stays available with either panel open. The log folds by selection, and the inspector's sections
+fold on their own ([inspecting](inspecting.md#folding-the-log)). Build and Analyze keep their tools
 beside the board or above it on a narrow screen.
 
 Present board hides the interface except for the exit control. Playback

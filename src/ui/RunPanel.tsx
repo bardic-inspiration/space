@@ -5,13 +5,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { RuleError, cellOf, compileExpression, sameCell, showCell, type Cell, type GameEvent, type State, type Value } from '../core.ts';
 import { type DecisionInfo } from '../engine/index.ts';
 import { isTold, toldOf, type ToldReport } from '../log/told.ts';
-import { flatten, rowOf, type Row } from '../log/tree.ts';
+import { NO_FOLDS, groupsOf, isFolded, picked, rowsOf, setFolded, targetsOf, toggled } from '../log/folds.ts';
+import { rowOf, type Row } from '../log/tree.ts';
 import { hiddenField, leaks, seenBy } from '../present/view.ts';
 import { Amounts, OptionList, Overlay, draftedIndex, optionText, refusalsOf } from './Decision.tsx';
 import { EntityFields, Fields } from './EntityFields.tsx';
 import { Icon } from './Icon.tsx';
 import { Inline, show } from './Inline.tsx';
-import { studio, useStudio, type Watched } from './studio.ts';
+import { studio, useStudio, type InspectorSection, type Watched } from './studio.ts';
 
 const ROW = 28;
 
@@ -116,17 +117,19 @@ export function Transport() {
 
 // ── The log tree ────────────────────────────────────────────────────────────
 
-function LogRow({ row, watched, at, open, agent, optionsShown }: { row: Row; watched: Watched; at: boolean; open: boolean; agent?: string; optionsShown: string }) {
+function LogRow({ row, watched, at, open, selected, agent, optionsShown }: { row: Row; watched: Watched; at: boolean; open: boolean; selected: boolean; agent?: string; optionsShown: string }) {
   const { node, depth } = row;
   const entry = node.entry;
   const fold = row.children > 0;
   const beyond = agent !== undefined && !!entry && studio.unseen(watched, entry, agent).beyond;
   // How many options another had says what it holds, so it waits with them.
   const counted = entry?.t === 'intent' && entry.of !== undefined && (agent === undefined || entry.agent === agent || optionsShown === shownKey(watched, entry.seq, agent));
-  const onToggle = (event: React.MouseEvent) => {
+  // The row's own controls fold and select it. Only the row itself seeks.
+  const own = (change: typeof toggled) => (event: React.MouseEvent) => {
     event.stopPropagation();
-    window.dispatchEvent(new CustomEvent('studio:fold', { detail: node.id }));
+    studio.setFolds(watched, change(studio.foldsOf(watched), node.id));
   };
+  const name = entry ? `entry ${entry.seq}` : node.title;
   const onClick = () => {
     studio.pause();
     // Clicking a row moves the cursor to just after it; a decision, to just before it, where the seat chose.
@@ -139,8 +142,13 @@ function LogRow({ row, watched, at, open, agent, optionsShown }: { row: Row; wat
     else if (named) studio.selectEntity(named);
   };
   return (
-    <div className={`log-row t-${entry?.t ?? node.kind}${at ? ' at' : ''}${entry?.by ? ' referee' : ''}${beyond ? ' beyond' : ''}`} style={{ paddingLeft: 6 + depth * 14, height: ROW }} onClick={onClick} data-seq={entry?.seq}>
-      <span className="fold" onClick={fold ? onToggle : undefined}>{fold ? (open ? '▾' : '▸') : ''}</span>
+    <div className={`log-row t-${entry?.t ?? node.kind}${at ? ' at' : ''}${selected ? ' selected' : ''}${entry?.by ? ' referee' : ''}${beyond ? ' beyond' : ''}`} style={{ paddingLeft: 6 + depth * 14, height: ROW }} onClick={onClick} data-seq={entry?.seq} data-row={node.id}>
+      {fold ? (
+        <>
+          <button className="fold" aria-expanded={open} aria-label={`${open ? 'Fold' : 'Unfold'} ${name}`} title={open ? 'Fold' : 'Unfold'} onClick={own(toggled)}>{open ? '▾' : '▸'}</button>
+          <button className="pick" role="checkbox" aria-checked={selected} aria-label={`Select ${name}`} title="Select, to fold or unfold with others" onClick={own(picked)} />
+        </>
+      ) : <span className="fold" />}
       {entry
         ? <><span className="sentence"><Inline nodes={studio.sentence(watched, entry, agent)} /></span>{beyond && <span className="unseen" title={`About something ${agent} can’t see`}>unseen</span>}{counted && <span className="of" title="Legal options it chose among">1 of {entry.of}</span>}{entry.by && <span className="by" title="A referee's">referee</span>}</>
         : <span className="section-title">{node.title}{node.kind === 'setup' ? ` · ${row.children} entries` : ''}</span>}
@@ -155,7 +163,7 @@ export function LogPanel() {
   useStudio((state) => state.match);
   useStudio((state) => state.branch);
   useStudio((state) => state.focus);
-  // Keep fold state mounted, but don't index and scroll hidden rows on every replay effect.
+  // A closed panel doesn't index and scroll its rows on every replay effect.
   const cursor = useStudio((state) => state.panel === 'log' ? state.cursor : 0);
   const told = useStudio((state) => state.told);
   const agent = useStudio(() => studio.viewer().agent);
@@ -163,46 +171,36 @@ export function LogPanel() {
   // What other agents are told is theirs alone.
   const hidden = told && agent === undefined ? undefined : (entry: GameEvent) => isTold(entry) && (!told || (entry as { agent: string }).agent !== agent);
   const watched = studio.watched;
-  const [closed, setClosed] = useState<Set<string>>(new Set());
-  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const folds = useStudio(() => (studio.watched ? studio.foldsOf(studio.watched) : NO_FOLDS));
   const [scroll, setScroll] = useState(0);
   const [height, setHeight] = useState(600);
   const view = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const toggle = (event: Event) => {
-      const id = (event as CustomEvent<string>).detail;
-      const flip = (held: Set<string>) => {
-        const next = new Set(held);
-        if (!next.delete(id)) next.add(id);
-        return next;
-      };
-      if (id === 'setup') setOpened(flip);
-      else setClosed(flip);
-    };
-    window.addEventListener('studio:fold', toggle);
-    return () => window.removeEventListener('studio:fold', toggle);
-  }, []);
-  useEffect(() => { setClosed(new Set()); setOpened(new Set()); }, [watched?.tree]);
   useLayoutEffect(() => {
     const element = view.current;
     if (!element) return undefined;
-    const observer = new ResizeObserver(() => setHeight(element.clientHeight));
+    // A closed panel has no height. It keeps the last one it had, so its rows are drawn as soon as it opens.
+    const observer = new ResizeObserver(() => element.clientHeight > 0 && setHeight(element.clientHeight));
     observer.observe(element);
     return () => observer.disconnect();
   }, [watched === null]);
 
-  const rows = useMemo(() => (watched ? flatten(watched.tree, closed, opened, hidden) : []), [watched?.tree, closed, opened, told, agent]);
+  const rows = useMemo(() => (watched ? rowsOf(watched.tree, folds, hidden) : []), [watched?.tree, folds.closed, folds.opened, told, agent]);
+  const groups = useMemo(() => (watched ? groupsOf(watched.tree, hidden) : []), [watched?.tree, told, agent]);
   const current = watched && cursor > 0 ? rowOf(watched.tree, rows, cursor - 1, hidden) : -1;
-  // The row at the cursor is kept in view.
+  // The row that marks the cursor is brought into view when it changes: its own row, or the nearest above it that shows when
+  // it is folded away. A closed panel marks none, so opening it does the same. The view's measured height is no cause: it
+  // lags a frame or more behind, and would pull back a log the tester has since scrolled.
   useLayoutEffect(() => {
     const element = view.current;
     if (!element || current < 0) return;
     const top = current * ROW;
     if (top < element.scrollTop + ROW || top > element.scrollTop + element.clientHeight - ROW * 2) element.scrollTop = Math.max(0, top - element.clientHeight / 2);
-  }, [current, watched, height]);
+  }, [rows[current]?.node, watched]);
 
   if (!watched) return <div className="panel"><h2>Log</h2><p className="hint">No match is open.</p></div>;
+  const selected = folds.selected.size;
+  const fold = (shut: boolean) => studio.setFolds(watched, setFolded(folds, targetsOf(folds, groups), shut));
   const first = Math.max(0, Math.floor(scroll / ROW) - 8);
   const last = Math.min(rows.length, Math.ceil((scroll + height) / ROW) + 8);
   return (
@@ -215,10 +213,16 @@ export function LogPanel() {
           <button onClick={() => studio.closeBranch()}>Close the fork</button>
         </div>
       ) : <div />}
+      <div className="row log-tools" role="group" aria-label="Fold the log">
+        <button onClick={() => fold(true)} title={selected ? 'Fold the selected rows' : 'Fold every row that has rows under it'}>Fold</button>
+        <button onClick={() => fold(false)} title={selected ? 'Unfold the selected rows' : 'Unfold every row'}>Unfold</button>
+        <span className="hint" data-testid="log-selected">{selected ? `${selected} selected` : 'every group'}</span>
+        <button disabled={!selected} onClick={() => studio.setFolds(watched, { ...folds, selected: new Set() })} title="Drop the selection">Clear</button>
+      </div>
       <div className="log-view" ref={view} onScroll={(event) => setScroll(event.currentTarget.scrollTop)} data-rows={rows.length}>
         <div style={{ height: rows.length * ROW, position: 'relative' }}>
           <div style={{ position: 'absolute', top: first * ROW, left: 0, right: 0 }}>
-            {rows.slice(first, last).map((row, index) => <LogRow key={row.node.id} row={row} watched={watched} agent={agent} optionsShown={optionsShown} at={first + index === current} open={row.node.kind === 'setup' ? opened.has(row.node.id) : !closed.has(row.node.id)} />)}
+            {rows.slice(first, last).map((row, index) => <LogRow key={row.node.id} row={row} watched={watched} agent={agent} optionsShown={optionsShown} at={first + index === current} open={!isFolded(folds, row.node.id)} selected={folds.selected.has(row.node.id)} />)}
           </div>
         </div>
       </div>
@@ -227,6 +231,28 @@ export function LogPanel() {
 }
 
 // ── The inspector ───────────────────────────────────────────────────────────
+
+/** A section's heading: a button that folds it and says whether it is open. */
+function SectionHead({ id, title, note, sticky }: { id: InspectorSection; title: ReactNode; note?: ReactNode; sticky?: boolean }) {
+  const folded = useStudio((state) => state.foldedSections.has(id));
+  return (
+    <div className={`sec-head${sticky ? ' sticky' : ''}`} data-section={id}>
+      <h3><button aria-expanded={!folded} onClick={() => studio.toggleSection(id)}><span className="chevron">{folded ? '▸' : '▾'}</span> {title}</button></h3>
+      {note && <span className="hint note">{note}</span>}
+    </div>
+  );
+}
+
+/** A part of the inspector that folds on its own. Folded, it keeps what was typed and opened in it. */
+function Section({ id, title, children }: { id: InspectorSection; title: ReactNode; children: ReactNode }) {
+  const folded = useStudio((state) => state.foldedSections.has(id));
+  return (
+    <>
+      <SectionHead id={id} title={title} />
+      <div className="sec-body" hidden={folded}>{children}</div>
+    </>
+  );
+}
 
 /** A stored value of an entity: cards as their faces, where the presentation shows the field as cards. */
 function fieldValue(watched: Watched, entity: string, kind: string, field: string, value: Value, state: State): ReactNode {
@@ -302,15 +328,15 @@ function EntityInspector({ watched, id, state, before }: { watched: Watched; id:
   const view = seenBy(state);
   const truth = view?.truth.entities[id];
   const { registry } = watched.compiled;
-  if (view && truth && !state.entities[id]) return <p className="hint">Not known to {studio.agentName(watched, view.agent)}: <b>{id}</b>.</p>;
+  const section = (kind: string | undefined, body: ReactNode) => <Section id="entity" title={<>{id}{kind && <span className="hint"> {kind}</span>}</>}>{body}</Section>;
+  if (view && truth && !state.entities[id]) return section(undefined, <p className="hint">Not known to {studio.agentName(watched, view.agent)}: <b>{id}</b>.</p>);
   // What the agent can't see of it is listed, as unknown.
   const entity = state.entities[id] && withUnknown(state, id);
-  if (!entity) return <p className="hint"><b>{id}</b> does not exist at this point of the match.</p>;
+  if (!entity) return section(undefined, <p className="hint"><b>{id}</b> does not exist at this point of the match.</p>);
   const kind = registry.kinds.get(entity.kind)!;
   const links = Object.entries(state.links).flatMap(([rel, pairs]) => pairs.filter(([from, to]) => from === id || to === id).map(([from, to]) => `${rel}: ${from} → ${to}`));
-  return (
+  return section(entity.kind, (
     <div className="entity">
-      <h3>{id} <span className="hint">{entity.kind}</span></h3>
       <EntityFields kind={kind} entity={entity} before={before.entities[id] && withUnknown(before, id)} show={(name, value) => (view && leaks(registry, entity.kind, name)
         ? <>{fieldValue(watched, id, entity.kind, name, value, state)} <span className="leak">private, not hidden</span></>
         : fieldValue(watched, id, entity.kind, name, value, state))} />
@@ -319,7 +345,7 @@ function EntityInspector({ watched, id, state, before }: { watched: Watched; id:
       {kind.agent && (view && view.agent !== id ? <p className="hint">What {id} is told is not known to {studio.agentName(watched, view.agent)}.</p>
         : <Told watched={watched} id={id} state={state} before={before} />)}
     </div>
-  );
+  ));
 }
 
 function CellInspector({ watched, cell, state }: { watched: Watched; cell: Cell; state: State }) {
@@ -332,13 +358,12 @@ function CellInspector({ watched, cell, state }: { watched: Watched; cell: Cell;
   const [held, written] = [at(now), at(document)];
   const blocked = (list: Cell[]) => list.some((other) => sameCell(other, shown));
   return (
-    <>
-      <h3>Cell {showCell(shown)}</h3>
+    <Section id="cell" title={`Cell ${showCell(shown)}`}>
       <Fields rows={[
         ...Object.entries(held).map(([layer, value]): [string, string, boolean] => [layer, `${show(value)}${written[layer] !== value ? ` (the map has ${show(written[layer])})` : ''}`, written[layer] !== value]),
         ['blocks movement', String(blocked(now.blocksMove))], ['blocks sight', String(blocked(now.blocksSight))],
       ]} />
-    </>
+    </Section>
   );
 }
 
@@ -363,7 +388,6 @@ function ForkControls({ info, watched }: { info: DecisionInfo; watched: Watched 
   const refused = refusalsOf(info, draft.choose).length > 0;
   return (
     <div className="fork">
-      <h4>Fork here</h4>
       <div className="binds"><span className="hint">Bind for the rest of the match: </span>
         {seats.map((seat) => (
           <span key={seat} className="bind">{seat}
@@ -408,29 +432,44 @@ function DecisionInspector({ watched }: { watched: Watched }) {
   const decision = useStudio((state) => state.decision);
   const agent = useStudio(() => studio.viewer().agent);
   const shown = useStudio((state) => state.optionsShown);
+  const folded = useStudio((state) => state.foldedSections);
   if (!decision) return null;
   const entry = watched.log[decision.seq] as Extract<GameEvent, { t: 'intent' }>;
   const info = decision.info;
-  if (!info) return <div className="decision"><h3>Decision</h3><p className="hint">{decision.error ?? (agent !== undefined && agent !== entry.agent ? `${entry.seat} chose…` : `${entry.seat} chose among ${entry.of} options…`)}</p></div>;
   const grid = watched.compiled.scenario.map?.grid === 'square';
-  // Another's options name what it holds, so they are folded away until the tester asks.
-  const folded = agent !== undefined && agent !== info.agent && shown !== shownKey(watched, decision.seq, agent);
+  // Another's options name what it holds, and so does how many there were: they wait until the tester asks.
+  const others = agent !== undefined && agent !== entry.agent;
+  const kept = others && shown !== shownKey(watched, decision.seq, agent);
   // What the list and the overlay hold is this decision's, of this log.
   const at = `${watched.record.logHash}:${decision.seq}`;
+  const shut = (['decision', 'fork', 'overlay'] as const).every((id) => folded.has(id));
   return (
-    <div className="decision">
-      <h3>Decision <span className="hint">entry {decision.seq}</span></h3>
-      <Fields rows={[['seat', info.seat], ['agent', info.agent], ['driven by', info.driver], ...(folded ? [] : [['options', String(info.options.length)] as [string, string]])]} />
-      {folded ? (
-        <p className="hint">The options are not known to {studio.agentName(watched, agent!)}. <button onClick={() => studio.set({ optionsShown: shownKey(watched, decision.seq, agent!) })}>Show them, to fork</button></p>
-      ) : (
-        <>
-          <OptionList key={at} info={info} />
-          <ForkControls info={info} watched={watched} />
-        </>
-      )}
-      {grid ? <Overlay key={at} info={info} intents={new Set(watched.compiled.registry.intents.keys())} /> : <p className="hint">The debug overlay is unavailable: this map has no grid, so core asks no spatial question of it.</p>}
-    </div>
+    <>
+      <SectionHead id="decision" sticky title={<>Decision <span className="hint">entry {decision.seq}</span></>}
+        note={<>{entry.seat} · {studio.agentName(watched, entry.agent)}{!kept && entry.of !== undefined && ` · ${entry.of} ${entry.of === 1 ? 'option' : 'options'}`}</>} />
+      {/* One box of one height, whatever it holds: what is under it stays put while the options load and from one decision to the next. */}
+      <div className={`decision${shut ? ' shut' : ''}`} tabIndex={shut ? undefined : 0} role="group" aria-label="Decision details">
+        <div className="sec-body" hidden={folded.has('decision')}>
+          {!info ? <p className="hint">{decision.error ?? (others ? `${entry.seat} chose…` : `${entry.seat} chose among ${entry.of} options…`)}</p> : (
+            <>
+              <Fields rows={[['seat', info.seat], ['agent', info.agent], ['driven by', info.driver], ...(kept ? [] : [['options', String(info.options.length)] as [string, string]])]} />
+              {kept
+                ? <p className="hint">The options are not known to {studio.agentName(watched, agent!)}. <button onClick={() => studio.set({ optionsShown: shownKey(watched, decision.seq, agent!) })}>Show them, to fork</button></p>
+                : <OptionList key={at} info={info} />}
+            </>
+          )}
+        </div>
+        <SectionHead id="fork" title="Fork here" />
+        <div className="sec-body" hidden={folded.has('fork')}>
+          {info && !kept ? <ForkControls info={info} watched={watched} /> : <p className="hint">{info ? 'A fork picks among the options, once they are shown.' : 'Loading the options…'}</p>}
+        </div>
+        <SectionHead id="overlay" title="Debug overlay" />
+        <div className="sec-body" hidden={folded.has('overlay')}>
+          {!grid ? <p className="hint">The debug overlay is unavailable: this map has no grid, so core asks no spatial question of it.</p>
+            : info ? <Overlay key={at} info={info} intents={new Set(watched.compiled.registry.intents.keys())} /> : <p className="hint">Loading the options…</p>}
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -500,7 +539,7 @@ export function Inspector() {
       <DecisionInspector watched={watched} />
       {selection?.entity && <EntityInspector key={selection.entity} watched={watched} id={selection.entity} state={state} before={before} />}
       {selection?.cell && <CellInspector watched={watched} cell={selection.cell} state={state} />}
-      <h3>Match</h3>
+      <Section id="match" title="Match">
       <Fields rows={[
         ['ruleset', `${record.ruleset}@${record.version}`], ['scenario', record.scenario], ['map', watched.compiled.scenario.map?.id ?? (watched.compiled.scenario.map ? 'inline' : 'none')],
         ['variant', `${variant} · ${watched.hash}${hash && hash !== watched.hash ? ' (changed since)' : ''}`], ['seed', watched.seed],
@@ -508,6 +547,7 @@ export function Inspector() {
         ['events', String(record.events)], ['entities', `${record.entities.start} at the start, ${record.entities.end} at the end`], ['logHash', record.logHash],
         ...Object.entries(record.seats).map(([seat, held]): [string, string] => [`seat ${seat}`, `${held.driver} · ${held.decisions} decisions`]),
       ]} />
+      </Section>
     </div>
   );
 }
