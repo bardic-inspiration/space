@@ -134,7 +134,12 @@ test.each([
   ['international-draughts', '@standard', 'piece'],
   ['pathfinder-2e-slice', '@roadside', 'creature'],
 ])('%s %s: a %s added with only its cell is checked on that cell and gets no size warning', async (ruleset, variant, kind) => {
-  await select(ruleset, variant);
+  // A variant of its own from the start: making one as the entity is added would take the notice away with it.
+  await page.evaluate(async ([r, v, id]) => {
+    const project = studio.state.project!;
+    project.createVariant(r, id, project.variant(r, v)!);
+    await studio.select(r, id);
+  }, [ruleset, variant, `one-cell-${kind}`]);
   await page.evaluate(() => studio.set({ mode: 'build', error: null, notice: null }));
   await page.locator('.tabs button', { hasText: 'Entities' }).click();
   await settle();
@@ -152,7 +157,6 @@ test.each([
     }
     throw new Error('no cell is free');
   });
-  answer(`one-cell-${kind}`);
   await page.getByRole('combobox', { name: 'Kind' }).selectOption(kind);
   await page.locator('[aria-label="pos"]').fill(at.join(','));
   await page.getByRole('button', { name: `Add the ${kind}` }).click();
