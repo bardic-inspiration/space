@@ -13,7 +13,9 @@
     "test": "vitest run --project unit",
     "test:browser": "vitest run --project browser",
     "parity": "vitest run --project 'parity-*'",
-    "validate": "tsc --noEmit && vitest run --project unit && vite build && vitest run --project browser"
+    "pack:space": "node dev/pack-space.mjs",
+    "test:consumer": "vitest run --project consumer",
+    "validate": "tsc --noEmit && vitest run --project unit && vite build && vitest run --project browser && npm run pack:space && npm run test:consumer"
   },
   "dependencies": {
     "@bardic-inspiration/core": "https://codeload.github.com/bardic-inspiration/core/tar.gz/d9de106239b048b525c7217ceea5d114017ab8b7",
