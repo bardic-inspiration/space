@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import type { Cell } from '../core.ts';
 import { reader } from '../present/reader.ts';
 import { fill, parseTemplate, type Part } from '../present/template.ts';
-import type { CheckContext, Frame, InlineNode, InstrumentDoc, ItemBase, Reader } from '../present/types.ts';
+import type { CheckContext, Footprint, Frame, InlineNode, InstrumentDoc, ItemBase, Reader } from '../present/types.ts';
+import type { State } from '../core.ts';
 import { checkCommon, colorOf, fieldScope, isDim, pointOf, subjects, type Common } from './component.ts';
 import type { BoardKit, Drawn, Form, Subject } from './form.ts';
 import { paintIcon } from './icons.ts';
@@ -63,10 +64,17 @@ function describe(bound: BoundToken, frame: Frame, id: string, neutral: string):
   };
 }
 
+/** The square a token's entity covers on a state (`docs/building.md`). */
+export function footprintOf(bound: BoundToken, state: State, id: string): Footprint {
+  if (!bound.size) return { size: 1 };
+  const value = bound.size(state, id);
+  return typeof value === 'number' && Number.isFinite(value) ? { size: Math.max(1, Math.floor(value)) } : { size: 1, unresolved: true };
+}
+
 function layout(bound: BoundToken, frame: Frame): TokenItem[] {
   const items = subjects(bound, frame).map((id): TokenItem => {
     const item: TokenItem = { ...describe(bound, frame, id!, '#7d8590'), point: pointOf(bound, frame, id), scale: 1 };
-    const size = bound.size ? Math.max(1, Math.floor(Number(bound.size(frame.state, id)) || 1)) : 1;
+    const { size } = footprintOf(bound, frame.state, id!);
     if (!item.point || (size === 1 && item.point.h === undefined)) return item;
     const cell = bound.at && 'cell' in bound.at ? bound.at.cell(frame.state, id) as unknown as Cell : undefined;
     const middle = item.point;

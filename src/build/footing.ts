@@ -1,7 +1,8 @@
 // Where an entity may be put: every cell it covers, `size` on a side from its
 // lowest corner, is on the map and not solid (`docs/building.md`).
 
-import type { Cell, SpaceMap } from '../core.ts';
+import { showCell, type Cell, type SpaceMap } from '../core.ts';
+import type { Footprint } from '../present/types.ts';
 
 /** Why it can't stand with its lowest corner there, or null. With no map, core alone says. */
 export function refusedCell(at: Cell, map: SpaceMap | undefined, size = 1): string | null {
@@ -16,6 +17,26 @@ export function refusedCell(at: Cell, map: SpaceMap | undefined, size = 1): stri
   if (at.x + size > map.width || at.y + size > map.height) return `The space${covers} leaves the map.`;
   const solid = map.blocksMove.some((held) => (held.z ?? 0) === (at.z ?? 0) && held.x >= at.x && held.x < at.x + size && held.y >= at.y && held.y < at.y + size);
   return solid ? (size > 1 ? `The space${covers} is partly solid.` : `The cell ${where} is solid.`) : null;
+}
+
+/** Whether an entity may be put with its lowest corner at a cell, and what its author is to check. */
+export interface Placing {
+  /** Why it can't stand there, or null. */
+  refusal: string | null;
+  /** Said when it is put there on less than the whole answer, or null. */
+  warning: string | null;
+}
+
+/**
+ * The one answer to whether an entity may stand at a cell, for the Build form,
+ * a drop on the board and any other host of the board. One cell is checked for
+ * a footprint of one cell, and for one whose size is not known yet, which is
+ * warned of; a known size has its whole square checked.
+ */
+export function placement(at: Cell, map: SpaceMap | undefined, foot: Footprint = { size: 1 }): Placing {
+  const refusal = refusedCell(at, map, foot.unresolved ? 1 : foot.size);
+  const warning = !refusal && foot.unresolved ? `Its size can’t be worked out, so only the cell ${showCell(at)} was checked for solid ground.` : null;
+  return { refusal, warning };
 }
 
 /**

@@ -102,6 +102,17 @@ export interface CheckContext {
   failed?(path: string, message: string, state: State): void;
 }
 
+/**
+ * The square an entity covers on the board: `size` cells on a side, from its
+ * lowest corner. A look that gives its kind no size leaves it one cell. Where
+ * the look gives a size and it can't be worked out on a state, the size is not
+ * known: `size` is 1 and `unresolved` says that one cell only stands in.
+ */
+export interface Footprint {
+  size: number;
+  unresolved?: true;
+}
+
 /** Reads a value from a state: an instrument's `count`, `cards`, `at` or `dim`. `id` is the entity it is `of`. */
 export interface Reader {
   (state: State, id?: string, vars?: Record<string, unknown>): Value;
