@@ -1,12 +1,12 @@
-// The session worker: the one interactive match. It plays to the end,
-// explains a decision, branches, and replays. A newer `play` supersedes an
-// older one, and a cancelled request is answered as cancelled.
+// The session worker: the one interactive match. It makes a variant ready,
+// plays to the end, explains a decision, branches, and replays, one request
+// at a time: its client sends the next when this one is answered.
 
 import { CompileError, type Explanation, type Snapshot } from '../core.ts';
 import { CompiledCache, HELD } from './cache.ts';
 import { answerOf, callsAt } from './inspect.ts';
 import type { SessionReply, SessionRequest } from './protocol.ts';
-import { branch, decisionAt, explanationAt, play, replayLog, snapshotsOf } from './session.ts';
+import { branch, decisionAt, explanationAt, mismatch, play, prepared, replayLog, snapshotsOf } from './session.ts';
 
 const scope = self as unknown as { onmessage: (event: MessageEvent<SessionRequest>) => void; postMessage(message: SessionReply): void };
 const compiled = new CompiledCache(HELD);
@@ -14,9 +14,6 @@ const compiled = new CompiledCache(HELD);
 const snapshots = new Map<string, Snapshot[]>();
 /** The last decision explained, by variant hash, log hash and entry: a second question of it explains nothing. */
 let explained: { key: string; explanation: Explanation } | null = null;
-const cancelled = new Set<number>();
-const queue: Exclude<SessionRequest, { type: 'cancel' }>[] = [];
-let draining = false;
 
 const remember = (key: string, taken: Snapshot[]) => {
   snapshots.delete(key);
@@ -24,44 +21,49 @@ const remember = (key: string, taken: Snapshot[]) => {
   while (snapshots.size > 8) snapshots.delete(snapshots.keys().next().value!);
 };
 
-function answer(request: Exclude<SessionRequest, { type: 'cancel' }>): SessionReply {
+function answer(request: SessionRequest): SessionReply {
   const { id } = request;
   try {
     if (!request.input && !compiled.has(request.hash)) return { id, type: 'need-input' };
     const input = compiled.get(request);
-    const known = (logHash: string, log: Parameters<typeof snapshotsOf>[1]) => {
+    if (request.type === 'prepare') return { id, type: 'prepared', ...prepared(input) };
+    if (request.type === 'play') {
+      const played = play(input, request.seed);
+      remember(`${request.hash}:${played.record.logHash}`, played.snapshots);
+      return { id, type: 'played', log: played.log, record: played.record };
+    }
+    // Everything below reads a log it is shown. The record is checked against the rules before anything kept for the log is.
+    const { log, logHash } = request;
+    const refusal = mismatch(input, request.record);
+    if (request.type === 'replay') {
+      const result = refusal ? { ok: false as const, error: refusal } : replayLog(input, log);
+      return { id, type: 'replayed', ok: result.ok, ...(result.ok ? {} : { error: result.error }) };
+    }
+    if (refusal) return { id, type: 'refused', error: refusal };
+    const known = () => {
       const key = `${request.hash}:${logHash}`;
       if (!snapshots.has(key)) remember(key, snapshotsOf(input, log));
       return snapshots.get(key)!;
     };
-    const explanationOf = ({ log, logHash, seq }: { log: Parameters<typeof snapshotsOf>[1]; logHash: string; seq: number }) => {
+    const explanation = (seq: number) => {
       const key = `${request.hash}:${logHash}:${seq}`;
       if (explained?.key !== key) {
         explained = null;
-        explained = { key, explanation: explanationAt(input, log, seq, known(logHash, log)) };
+        explained = { key, explanation: explanationAt(input, log, seq, known()) };
       }
       return explained.explanation;
     };
     switch (request.type) {
-      case 'play': {
-        const played = play(input, request.seed);
-        remember(`${request.hash}:${played.record.logHash}`, played.snapshots);
-        return { id, type: 'played', log: played.log, record: played.record };
-      }
       case 'decision':
-        return { id, type: 'decision', decision: decisionAt(input, request.log, request.seq, known(request.logHash, request.log), request.bind) };
+        return { id, type: 'decision', decision: decisionAt(input, log, request.seq, known(), request.bind) };
       case 'explain':
-        return { id, type: 'explained', answer: answerOf(explanationOf(request), request.intent) };
+        return { id, type: 'explained', answer: answerOf(explanation(request.seq), request.intent) };
       case 'calls':
-        return { id, type: 'calls', calls: callsAt(explanationOf(request), request.intent, request.at) };
+        return { id, type: 'calls', calls: callsAt(explanation(request.seq), request.intent, request.at) };
       case 'branch': {
-        const played = branch(input, request.log, request.seq, request.steps, known(request.logHash, request.log), request.binds);
+        const played = branch(input, log, request.seq, request.steps, known(), request.binds);
         remember(`${request.hash}:${played.record.logHash}`, played.snapshots);
         return { id, type: 'played', log: played.log, record: played.record };
-      }
-      case 'replay': {
-        const result = replayLog(input, request.log);
-        return { id, type: 'replayed', ok: result.ok, ...(result.ok ? {} : { error: result.error }) };
       }
     }
   } catch (error) {
@@ -70,25 +72,4 @@ function answer(request: Exclude<SessionRequest, { type: 'cancel' }>): SessionRe
   }
 }
 
-function drain() {
-  draining = true;
-  // One request per task, so a `cancel` or a newer `play` that arrived meanwhile is seen first.
-  setTimeout(() => {
-    const request = queue.shift();
-    if (request) scope.postMessage(cancelled.delete(request.id) ? { id: request.id, type: 'cancelled' } : answer(request));
-    if (queue.length > 0) drain();
-    else draining = false;
-  }, 0);
-}
-
-scope.onmessage = ({ data }) => {
-  if (data.type === 'cancel') {
-    cancelled.add(data.id);
-    return;
-  }
-  if (data.type === 'play') {
-    for (const waiting of queue) if (waiting.type === 'play') cancelled.add(waiting.id);
-  }
-  queue.push(data);
-  if (!draining) drain();
-};
+scope.onmessage = ({ data }) => scope.postMessage(answer(data));

@@ -99,8 +99,21 @@ Forking, the debug overlay and scores are the tester's, and take no view. Build 
 
 Compiling takes two steps. The first compiles the rules: the kit, ruleset, modules, extensions, behavior sets and content. The second loads the scenario on its map and binds its seats. The page, the session worker and each batch worker keep the rules of the last two rulesets, and the last few variants loaded against them. So editing a scenario, a map or a binding, or switching between scenarios that share their rules, compiles no rules.
 
-A document is hashed once for as long as its text stands. The variant hash is taken over the hashes of the documents, the bindings and the core commit.
+`makeRun(input)` in [`src/engine/input.ts`](../src/engine/input.ts) makes the run that the page and both workers share: the input and its two names. The host gives plain data, leaves it unchanged while the run stands, and makes a new run with a new document in place of an edited one. A host gives no name of its own.
 
-A worker is sent an input once per variant hash. A worker that has dropped it asks again.
+| Name | What it names |
+|---|---|
+| `run.rules` | The kit, the ruleset and, each in order, the modules, extensions, behavior sets and content documents. |
+| `run.hash`, the variant hash | The same, and the core commit, the scenario with its limits, the maps by id, and the seat bindings. |
+| `record.logHash` | Core's hash of the entries one match wrote. |
+| A batch's metrics hash | The definitions its records were measured with. |
+
+A document is hashed once for as long as it stands, over its data with every map's keys sorted. So a copy of an input has the names of the original, and the order of keys in a map changes neither: not in a document, not among the maps, not among the bindings. The order of a list does. So does the order of a content document's entries, which is named beside its hash: core loads shared entries in the order written, and a later one may refer only to an earlier. A content document with no map of entries is named by its hash alone, and reaches core to be refused there.
+
+Editing a scenario, a map or a binding gives a new variant hash and the same rules. Editing anything the rules are compiled from gives both anew. A seed, a look, a view, a metric and a clock enter neither (INV-1).
+
+A batch kept under a hash its variant no longer has stays readable and is marked stale, and a match offered to a run it was not played under is refused with the reason. The hash each was written with is left as it was.
+
+A worker is sent an input once per variant hash. A worker that has dropped it asks again. [Workers](workers.md) has what a host asks of them.
 
 While the page parses and compiles rules it doesn't hold, the top bar says "Loading the rules…".
