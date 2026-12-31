@@ -314,6 +314,15 @@ progress { width: 160px; }
   .mode-build .right .panel { padding-block: 8px; }
   .tabs { flex-wrap: wrap; }
 }
+/* Two boards over a panel on a phone held upright: side by side, with a larger share of the height, so neither is a sliver. */
+@media (max-width: 800px) and (min-height: 541px) {
+  .mode-run:not(.presenting) .work[data-panel]:has(.boards.split) { grid-template-rows: 66% 34%; }
+  .mode-run .work[data-panel]:has(.boards.split) .close-panel { top: calc(66% + 9px); }
+  .mode-run:not(.presenting) .work[data-panel] .boards.split { grid-template-columns: repeat(2, minmax(0,1fr)); grid-template-rows: minmax(0,1fr); }
+  /* Half the width: the match's name wraps, so its seed and hash still show, and the map starts under it. */
+  .mode-run .work[data-panel] .boards.split .board-caption .which { white-space: normal; text-align: center; }
+  .mode-run .work[data-panel] .boards.split .board[data-focused] .board-host { top: 56px; }
+}
 @media (max-height: 540px) {
   .top { display: flex; justify-content: space-between; }
   .top .actions { flex: none; }
