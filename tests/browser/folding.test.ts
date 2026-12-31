@@ -32,15 +32,12 @@ const sizes = () => page.evaluate(() => {
 const someGroups = (many: number) => page.evaluate((wanted) => studio.watched!.tree.roots.filter((node) => node.kind !== 'setup' && node.children.length > 0).slice(3, 3 + wanted)
   .map((node) => ({ id: node.id, under: (function under(one: typeof node): number { return one.children.reduce((sum, child) => sum + 1 + under(child), 0); })(node) })), many);
 
-/** A row of the log by its id, scrolled to: only the rows in view are drawn. */
+/** A row of the log by its id, scrolled to: only the rows in view are drawn, a moment after the view scrolls. */
 async function row(id: string) {
   const found = page.locator(`.log-row[data-row="${id}"]`);
+  const drawn = (timeout: number) => found.waitFor({ state: 'attached', timeout }).then(() => true, () => false);
   await page.evaluate(() => { document.querySelector('.log-view')!.scrollTop = 0; });
-  await site.settle();
-  for (let step = 0; step < 400 && await found.count() === 0; step += 1) {
-    await page.evaluate(() => { document.querySelector('.log-view')!.scrollTop += 300; });
-    await site.settle();
-  }
+  for (let step = 0; step < 400 && !await drawn(step === 0 ? 1000 : 250); step += 1) await page.evaluate(() => { document.querySelector('.log-view')!.scrollTop += 300; });
   return found;
 }
 
