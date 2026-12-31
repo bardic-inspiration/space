@@ -136,11 +136,15 @@ A `cards` instrument with `count`, an int, in place of `cards`, and `back: true`
 
 A template's last step `face` writes a card, or a list of them, as rank and suit: `{params.card.face}` is `Q♠`. A card is a number of core's deck, 0 to 51, with rank `card / 4 + 2` and suit `card % 4`. Any other number writes nothing.
 
+`{path | 'text'}` writes the text when the path gives nothing: no value, an empty list or an empty string, as the face of a number that is no card. Gin rummy's `barred` reads *barred from discard: Q♦* when the bar is set and *barred from discard: no card* when it is lifted, with `{value.face | 'no card'}`. `{flag ? 'text'}` writes the text when the value is true.
+
+A sentence for a report that takes a field's face also tells the inspector that the field holds cards ([what agents are told](inspecting.md#what-agents-are-told)).
+
 ## Pieces and card games
 
 The icons include chess's `king`, `queen`, `rook`, `bishop`, `knight` and `pawn`, and `crown` for a draughts king.
 
-Chess, international draughts, spades, gin rummy and seven-card stud each ship a `default` look. Who is to act is a card beside them, except in draughts, whose state doesn't hold it. Hands a ruleset hides are shown and marked, as everything is.
+Chess, international draughts, spades, gin rummy and seven-card stud each ship a `default` look. Who is to act is a card beside them, except in draughts, whose state doesn't hold it: there, as everywhere, the [board's caption](studio.md#who-is-to-decide) says who is to decide. Hands a ruleset hides are shown and marked, as everything is.
 
 ## Art
 

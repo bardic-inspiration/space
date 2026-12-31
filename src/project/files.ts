@@ -162,8 +162,9 @@ export class FolderFiles implements ProjectFiles {
     const dir = await this.dir(parts.slice(0, -1), false);
     try {
       await dir?.removeEntry(parts.at(-1)!, { recursive: true });
-    } catch {
-      // Already gone.
+    } catch (error) {
+      // Already gone. Anything else is a folder that would not let it go.
+      if ((error as { name?: string }).name !== 'NotFoundError') throw error;
     }
   }
 }

@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { HistogramChart, OutcomeBar, fmt } from '../analyze/Charts.tsx';
-import { columnsOf, metricsPath, numbersOf, type Batch, type Column } from '../analyze/batches.ts';
+import { STALE, columnsOf, metricsPath, numbersOf, runId, tally, type Batch, type Column } from '../analyze/batches.ts';
 import { failed, measure, type BatchRecord } from '../analyze/metrics.ts';
 import { histogram, outliers, shares, sumCells, summarize } from '../analyze/stats.ts';
 import type { Heat } from '../board/board.ts';
@@ -17,7 +17,13 @@ import { studio, useStudio } from './studio.ts';
 const TABS = ['Table', 'Outcomes', 'Distributions', 'Compare', 'Outliers', 'Heatmaps', 'Metrics'] as const;
 type Tab = (typeof TABS)[number];
 
-const nameOf = (batch: Batch) => `${studio.state.project?.variant(batch.doc.ruleset, batch.doc.variant.id)?.title ?? batch.doc.variant.id}`;
+const titleOf = (batch: Batch) => `${studio.state.project?.variant(batch.doc.ruleset, batch.doc.variant.id)?.title ?? batch.doc.variant.id}`;
+/** A run by name wherever two are read together: its variant, its own short ID, and whether it is stale. */
+const nameOf = (batch: Batch) => `${titleOf(batch)} · ${runId(batch.path)}${studio.staleOf(batch).length > 0 ? ' · stale' : ''}`;
+/** A run's heatmap lies on its own variant's map, which is the one on the page only while the variant is what was played. */
+const mapGone = (batch: Batch) => studio.staleOf(batch).includes('variant');
+/** When a run started, in UTC. A legacy run may not say. */
+const ranOf = (batch: Batch) => (/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(batch.doc.ran ?? '') ? `${batch.doc.ran!.slice(0, 16).replace('T', ' ')} UTC` : batch.doc.ran ?? 'time unknown');
 const outcomeOf = (record: BatchRecord, key: string) => (failed(record) ? 'error' : show(record.outcome[key] ?? record.outcome.result ?? ''));
 
 function useSelected(): Batch[] {
@@ -26,7 +32,11 @@ function useSelected(): Batch[] {
   return useMemo(() => selected.flatMap((path) => batches.filter((batch) => batch.path === path)), [batches, selected]);
 }
 
-/** The heatmap on the board: a cell metric summed over a batch, over its own variant's map; two batches on one color scale. */
+/**
+ * The heatmap on the board: a cell metric summed over a batch, over its own
+ * variant's map; two batches on one color scale. A run whose variant has
+ * changed is not drawn: the map on the page is no longer the one it was played on.
+ */
 export function useHeat(): { scenes: (Scene | null)[]; heats: (Heat | null)[]; captions: [string?, string?] } {
   const mode = useStudio((state) => state.mode);
   const heat = useStudio((state) => state.heat);
@@ -34,8 +44,8 @@ export function useHeat(): { scenes: (Scene | null)[]; heats: (Heat | null)[]; c
   const revision = useStudio((state) => state.revision);
   const selected = useSelected();
   const [scenes, setScenes] = useState<(Scene | null)[]>([]);
-  const shown = selected.slice(0, 2);
-  const key = shown.map((batch) => batch.path).join('|');
+  const shown = selected.slice(0, 2).filter((batch) => !mapGone(batch));
+  const key = shown.map((batch) => `${batch.path}:${studio.staleOf(batch).join()}`).join('|');
   useEffect(() => {
     let live = true;
     if (mode !== 'analyze') return undefined;
@@ -80,15 +90,23 @@ function BatchList() {
           : <button className="primary" disabled={!hash} onClick={() => void studio.runBatch(range)}>Run a batch of this variant</button>}
         <span className="hint">{studio.batchPool.workerCount} workers</span>
       </div>
-      {batches.length === 0 && <p className="hint">No batches yet. A batch is this variant over a seed range; its records are saved under studio/batches/.</p>}
+      {batches.length === 0 && <p className="hint">No batches yet. A batch is this variant over a seed range. Every run is kept in a folder of its own under studio/batches/.</p>}
       {batches.map((batch) => {
         const stale = studio.staleOf(batch);
+        const blocks = studio.resumeBlocksOf(batch);
+        const { requested, recorded, failures, partial } = tally(batch);
+        const running = progress?.path === batch.path;
+        const marks = [...(stale.length > 0 ? [`stale: ${stale.map((why) => STALE[why]).join(', ')}`] : []), ...(batch.damage.length > 0 ? [`damaged: ${batch.damage.join(', ')}`] : [])];
         return (
-          <label key={batch.path} className="batch" data-batch={batch.doc.variant.id}>
-            <input type="checkbox" checked={selected.includes(batch.path)} onChange={() => studio.toggleBatch(batch.path)} />
-            <span><b>{nameOf(batch)}</b> <span className="hint">{batch.doc.variant.id} · {batch.doc.variant.hash} · seeds {batch.doc.seeds.from} to {batch.doc.seeds.to} · {batch.records.length} records</span></span>
-            {stale.length > 0 && <span className="stale" title="Stale batches stay readable; running again replaces them">stale: {stale.map((why) => (why === 'variant' ? 'the variant changed' : why === 'core' ? 'another core' : 'the metrics changed')).join(', ')}</span>}
-          </label>
+          <div key={batch.path} className="batch" data-batch={batch.doc.variant.id} data-run={batch.path}>
+            <label>
+              <input type="checkbox" checked={selected.includes(batch.path)} onChange={() => studio.toggleBatch(batch.path)} />
+              <span><b>{titleOf(batch)}</b> <span className="hint">{batch.doc.variant.id} · run {runId(batch.path)} · {ranOf(batch)} · seeds {batch.doc.seeds.from} to {batch.doc.seeds.to} · {recorded} of {requested} recorded{failures > 0 ? ` · ${failures} failed` : ''} · {running ? 'running' : partial ? 'partial' : 'complete'}</span></span>
+            </label>
+            {marks.length > 0 && <span className="stale" title="A stale or damaged run stays readable and can't be resumed. Run again for a fresh one beside it.">{marks.join(' · ')}</span>}
+            {partial && !running && <button disabled={Boolean(progress) || blocks.length > 0} title={blocks.length > 0 ? `Can't resume: ${blocks.join(', ')}` : 'Play the seeds this run has no record for'} onClick={() => void studio.resumeBatch(batch.path)}>Resume</button>}
+            <button disabled={running} title={`Delete ${batch.path}`} onClick={() => void studio.deleteBatch(batch.path)}>Delete</button>
+          </div>
         );
       })}
     </>
@@ -112,6 +130,7 @@ function matches(filter: string, columns: Column[], record: BatchRecord, outcome
 function Table({ batch, columns, outcome }: { batch: Batch; columns: Column[]; outcome: string }) {
   const [sort, setSort] = useState<{ key: string; down: boolean }>({ key: 'seed', down: false });
   const [filter, setFilter] = useState('');
+  const [shown, setShown] = useState<string | null>(null);
   const rows = useMemo(() => {
     const read = (record: BatchRecord): number | string => {
       if (sort.key === 'seed') return Number(record.seed);
@@ -130,12 +149,13 @@ function Table({ batch, columns, outcome }: { batch: Batch; columns: Column[]; o
         <table className="grid" data-testid="batch-table">
           <thead><tr>{head('seed', 'seed')}{head('outcome', outcome)}{columns.map((column) => head(column.key, column.label))}</tr></thead>
           <tbody>
-            {rows.map((record) => (
-              <tr key={record.seed} onClick={() => void studio.openRecord(batch, record)} title="Open this match in Run">
-                <td>{record.seed}</td><td>{failed(record) ? <span className="stale" title={record.error}>error</span> : outcomeOf(record, outcome)}</td>
+            {rows.flatMap((record) => [
+              <tr key={record.seed} onClick={() => (failed(record) ? setShown(shown === record.seed ? null : record.seed) : void studio.openRecord(batch, record))} title={failed(record) ? 'Show why this seed failed' : 'Open this match in Run'}>
+                <td>{record.seed}</td><td>{failed(record) ? <span className="stale">failed</span> : outcomeOf(record, outcome)}</td>
                 {columns.map((column) => { const value = column.read(record); return <td key={column.key}>{typeof value === 'number' ? fmt(value) : show(value)}</td>; })}
-              </tr>
-            ))}
+              </tr>,
+              ...(failed(record) && shown === record.seed ? [<tr key={`${record.seed}:error`} className="failure"><td colSpan={columns.length + 2}>Seed {record.seed} failed: {record.error}</td></tr>] : []),
+            ])}
           </tbody>
         </table>
       </div>
@@ -254,8 +274,9 @@ function Heatmaps({ batches }: { batches: Batch[] }) {
         <span>Draw on the board:</span>
         {names.map((name) => <button key={name} className={heat?.metric === name ? 'on' : ''} onClick={() => studio.set({ heat: heat?.metric === name ? null : { metric: name } })}>{name}</button>)}
       </div>
-      <p className="hint">A cell metric summed over a batch, drawn over its variant’s map. With two batches selected, a split board shows both on one color scale when their maps are the same size.</p>
+      <p className="hint">A cell metric summed over a batch, drawn over its variant’s map while that is still the variant it was played on. With two batches selected, a split board shows both on one color scale when their maps are the same size.</p>
       {heat && batches.slice(0, 2).map((batch) => {
+        if (mapGone(batch)) return <p key={batch.path}><b>{nameOf(batch)}</b>: <span className="stale">not drawn. Its variant has changed since it was played, so the map on the board is not the one these counts belong to.</span></p>;
         const cells = sumCells(batch.records.map((record) => (failed(record) ? undefined : record.cells[heat.metric])));
         const top = Object.entries(cells).sort((a, b) => b[1] - a[1]).slice(0, 5);
         return <p key={batch.path}><b>{nameOf(batch)}</b>: {Object.keys(cells).length} cells, {Object.values(cells).reduce((sum, count) => sum + count, 0)} in all. Most: {top.map(([cell, count]) => `(${cell.replace(',', ', ')}) ${count}`).join(' · ') || 'none'}</p>;
@@ -292,7 +313,7 @@ function Metrics() {
           ))}
         </tbody>
       </table>
-      <p className="hint">{path} · CEL, checked against the ruleset like any rule. Editing it marks this ruleset’s batches stale.</p>
+      <p className="hint">{path} · CEL, checked against the ruleset like any rule. Editing it marks this ruleset’s batches stale: they stay readable, and can’t be resumed.</p>
       <Editor name={path} text={text} issues={issues.filter((issue) => issue.file === path)} onChange={(next) => studio.writeFile(path, next, { soon: true })} />
     </div>
   );

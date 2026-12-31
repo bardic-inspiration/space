@@ -40,6 +40,11 @@ sections:
   - { on: { global: street }, title: "{value}" }
 
 sentences:
+  # A report whose field a sentence takes a face of holds cards: the inspector draws it so too.
+  observe:
+    hole: "{agent.seat} is told their hole cards: {fields.cards.face}"
+    board: "{agent.seat} is told the board: {fields.cards.face}"
+    hands: "{agent.seat} is told what {fields.player} shows: {fields.cards.face}"
   intent:
     fold: "{seat} folds"
     check: "{seat} checks"

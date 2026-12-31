@@ -63,6 +63,11 @@ sections:
   - { on: { global: hand }, title: "Hand {value}" }
 
 sentences:
+  # A report whose field a sentence takes a face of holds cards: the inspector draws it so too.
+  observe:
+    hand: "{agent.seat} is told their hand: {fields.cards.face}, deadwood {fields.deadwood}, left {fields.left | 'none'}"
+    theirs: "{agent.seat} is told the other holds {fields.card.face}"
+    layout: "{agent.seat} is told a way to lay the hand down: {fields.cards.face}, in melds of {fields.sizes}"
   intent:
     pass: "{seat} passes"
     draw: "{seat} draws from the stock"
@@ -83,4 +88,4 @@ sentences:
   global:
     hand: "hand {value}"
     top: "top of the pile: {value.face}"
-    barred: "barred from discard: {value.face}"
+    barred: "barred from discard: {value.face | 'no card'}"

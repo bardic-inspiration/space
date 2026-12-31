@@ -2,7 +2,7 @@
 // statistics behind the views.
 
 import { describe, expect, test } from 'vitest';
-import { missingSeeds, listBatches, metricsHash, metricsPath, recordsText, seedsOf, staleness, writeBatch, columnsOf, numbersOf } from '../src/analyze/batches.ts';
+import { missingSeeds, listBatches, metricsHash, metricsPath, recordsText, seedsOf, staleness, writeBatch, columnsOf, numbersOf, type Batch } from '../src/analyze/batches.ts';
 import { compileMetrics, failed, measure, runJob, type BatchRecord, type MetricsDoc } from '../src/analyze/metrics.ts';
 import { histogram, outliers, quantile, shares, sumCells, summarize, wilson } from '../src/analyze/stats.ts';
 import { CORE_COMMIT } from '../src/core.ts';
@@ -168,7 +168,7 @@ describe('a batch', async () => {
   });
 
   test('two variants, one with another behavior bound and one on another map, compare, and an outlier opens with a matching logHash', async () => {
-    const batches = [{ path: 'base', doc, records: all }];
+    const batches: Batch[] = [{ path: 'base', doc, records: all, damage: [] }];
     const base = project.variant(SLICE, 'citadel')!;
     project.createVariant(SLICE, 'charge', base);
     project.writeVariant(SLICE, 'charge', { ...project.variant(SLICE, 'charge')!.doc, bind: { goblins: 'vanguard' } });
@@ -183,7 +183,7 @@ describe('a batch', async () => {
       const otherCompiled = compileInput(other.input);
       const records = seedsOf(range).map((seed) => runJob(otherCompiled, otherHash, seed, metrics));
       expect(recordsText(records)).not.toBe(recordsText(all));
-      batches.push({ path: id, doc: { ...doc, variant: { id, hash: otherHash } }, records });
+      batches.push({ path: id, doc: { ...doc, variant: { id, hash: otherHash } }, records, damage: [] });
       if (id === 'in-the-open') expect(otherCompiled.scenario.map!.id).toBe('open');
       else expect((records[0] as { seats: Record<string, { driver: string }> }).seats.goblins.driver).toBe('vanguard');
     }

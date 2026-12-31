@@ -3,6 +3,7 @@
 import type { GameEvent, State } from '../src/core.ts';
 import type { Compiled } from '../src/engine/input.ts';
 import { viewFor } from '../src/present/view.ts';
+import { KIT_DECK, type Deck } from './deck-variants.ts';
 
 const HOLDERS = ['cards', 'card', 'hand', 'down', 'up', 'hole', 'board', 'passing', 'played', 'top', 'barred'];
 
@@ -20,7 +21,7 @@ function shownIn(view: State, agent: string, bet: boolean): Set<number> {
 }
 
 /** Seen by each cursor asked for, in rising order. */
-export function seenAt(compiled: Compiled, log: GameEvent[], stateAt: (count: number) => State, agent: string, cursors: number[], bet: boolean): Map<number, Set<number>> {
+export function seenAt(compiled: Compiled, log: GameEvent[], stateAt: (count: number) => State, agent: string, cursors: number[], bet: boolean, deck: Deck = KIT_DECK): Map<number, Set<number>> {
   const found = new Map<number, Set<number>>();
   const seen = new Set<number>();
   // What a view still showed when the deck was made full again: no longer where it was.
@@ -33,9 +34,14 @@ export function seenAt(compiled: Compiled, log: GameEvent[], stateAt: (count: nu
       if (!['set', 'global', 'create', 'destroy', 'observe', 'withdraw', 'memory'].includes(entry.t)) continue;
       const state = stateAt(count + 1);
       if (!Object.hasOwn(state.entities, agent)) continue;
-      if (entry.t === 'global' && (entry.field === 'deck' || entry.field === 'stock') && (entry.value as number[]).length > (stateAt(count).game[entry.field] as number[] ?? []).length) {
-        stale = new Set(shown);
-        seen.clear();
+      if (deck.holds(entry)) {
+        // A card that goes back in the deck is lost, whether they go one at a time or together.
+        const before = new Set(deck.cards(stateAt(count)));
+        for (const card of deck.cards(state)) {
+          if (before.has(card)) continue;
+          seen.delete(card);
+          if (shown.has(card)) stale.add(card);
+        }
       }
       shown = shownIn(viewFor(compiled, state, agent), agent, bet);
       stale = new Set([...stale].filter((card) => shown.has(card)));
@@ -47,12 +53,13 @@ export function seenAt(compiled: Compiled, log: GameEvent[], stateAt: (count: nu
 }
 
 /** Cursors to stop at, most of them between decisions. */
-export function cursorsOf(log: GameEvent[], stateAt: (count: number) => State): number[] {
-  const deck = (entry: GameEvent) => entry.t === 'global' && (entry.field === 'deck' || entry.field === 'stock');
-  const size = (state: State) => ((state.game.deck ?? state.game.stock ?? []) as number[]).length;
-  const writes = log.flatMap((entry) => (deck(entry) ? [entry.seq] : []));
-  const shuffles = writes.filter((seq) => size(stateAt(seq + 1)) > size(stateAt(seq)));
-  const draws = writes.filter((seq) => !shuffles.includes(seq));
+export function cursorsOf(log: GameEvent[], stateAt: (count: number) => State, deck: Deck = KIT_DECK): number[] {
+  const size = (state: State) => deck.cards(state).length;
+  const writes = log.flatMap((entry) => (deck.holds(entry) ? [entry.seq] : []));
+  const grows = writes.filter((seq) => size(stateAt(seq + 1)) > size(stateAt(seq)));
+  const draws = writes.filter((seq) => !grows.includes(seq));
+  // Where a refill begins: a deck may take its cards back one at a time.
+  const shuffles = grows.filter((seq) => !grows.includes(writes[writes.indexOf(seq) - 1]));
   const HANDS = ['cards', 'hand', 'down', 'hole', 'up'];
   const left = log.flatMap((entry) => {
     if (entry.t !== 'set' || !HANDS.includes(entry.field)) return [];
@@ -66,8 +73,8 @@ export function cursorsOf(log: GameEvent[], stateAt: (count: number) => State): 
     shuffles[0],
     // After a deck write, and after a card has left a hand.
     ...some(draws).map((seq) => seq + 1), ...some(left).map((seq) => seq + 1),
-    // Between two hands: before and after the next shuffle.
-    shuffles[1], shuffles[1] + 1,
+    // Between two hands: before and after the next shuffle, and where it ends.
+    shuffles[1], shuffles[1] + 1, grows.findLast((seq) => seq < draws.find((draw) => draw > shuffles[1])!)! + 1,
   ];
   return [...new Set(cursors)].sort((a, b) => a - b);
 }

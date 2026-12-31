@@ -6,10 +6,10 @@
 import { cellKey, showCell, type GameEvent, type Registry, type State, type Value, type ValueType } from '../core.ts';
 import { descendantSignal, type LogTree } from '../log/tree.ts';
 import type { Presentation } from './presentation.ts';
-import { plain, readPath, type Part, type Typed } from './template.ts';
+import { nothing, plain, readPath, type Part, type Typed } from './template.ts';
 import type { InlineNode, SentenceGroup } from './types.ts';
 import { resultOf, type Unseen } from '../log/unseen.ts';
-import { holdsCard } from '../log/cards.ts';
+import { holdsCard, toldHoldsCard } from '../log/cards.ts';
 
 const ref = (kind: string): ValueType => ({ k: 'ref', kind });
 
@@ -157,9 +157,10 @@ function namesSecret(path: string[], found: Typed, described: Described, ctx: Se
   }
   const written = path.length === 1 && (path[0] === 'value' || path[0] === 'was');
   const name = written ? String(described.scope.field?.value) : path.at(-1)!;
-  // A report that names its cards `cards` counts in its other lists, as gin's `left` does.
-  const report = path[0] === 'fields' && ctx.registry.reports.get(String(described.scope.report?.value));
-  if (report && report.fields.has('cards') && name !== 'cards' && !ctx.presentation.drawn.has(name) && found.type?.k === 'list') return false;
+  if (path[0] === 'fields' && described.scope.report) {
+    const report = String(described.scope.report.value);
+    return toldHoldsCard(report, ctx.registry.reports.get(report)?.fields, name, ctx.presentation) && tells(found.value, ctx);
+  }
   return holdsCard(name, found.type, ctx.presentation.drawn) && tells(found.value, ctx);
 }
 
@@ -206,6 +207,7 @@ function fillInline(parts: Part[], described: Described, ctx: SentenceContext): 
     if ('text' in part) return [part.text];
     const found = read(part.path, described, ctx);
     if (part.then !== undefined) return found.value === true ? [part.then] : [];
+    if (part.or !== undefined && nothing(found.value)) return [part.or];
     // A value written to a field an instrument is bound to is drawn as that instrument draws it.
     if (part.path.length === 1 && part.path[0] === 'value' && found !== UNKNOWN) {
       const bound = written(described, ctx, found.value);

@@ -9,3 +9,20 @@ export function holdsCard(name: string, type: ValueType | undefined, drawn: Read
   if (type?.k === 'list') return holdsCard(name, type.of, new Set([name]));
   return type?.k === 'int' && (name === 'card' || drawn.has(name));
 }
+
+/** What a look shows as cards: the names of fields and globals, and the fields of reports it words as cards. */
+export interface CardNames {
+  drawn: ReadonlySet<string>;
+  told: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/**
+ * Whether a report's field holds cards. One the look words as cards does. In a
+ * report that names its cards `cards`, another list doesn't, as gin's `left`.
+ */
+export function toldHoldsCard(report: string, fields: ReadonlyMap<string, ValueType> | undefined, name: string, look: CardNames): boolean {
+  const type = fields?.get(name);
+  if (look.told.get(report)?.has(name)) return holdsCard(name, type, new Set([name]));
+  if (fields?.has('cards') && name !== 'cards' && !look.drawn.has(name) && type?.k === 'list') return false;
+  return holdsCard(name, type, look.drawn);
+}
