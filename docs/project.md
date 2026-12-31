@@ -39,6 +39,8 @@ A variant is given:
 
 The order matters: the same sets in another order can play another match.
 
+A project's variant is given no entrants. A scenario with a slot is played by a host that fills it ([Workers](workers.md#from-input-to-a-decision)).
+
 ## Where an error is shown
 
 Each of core's errors is placed on a file and a line. Core checks the rules as merged, so Space works out which document wrote the part it names: the ruleset, a module, an extension or a behavior set. What a pattern added has no line of its own, and its error is shown at the `uses` that brought the pattern in, in the document that has that `uses`. Core's own path and message are kept on every error, wherever it is shown.

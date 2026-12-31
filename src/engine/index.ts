@@ -20,5 +20,5 @@ export { compileMetrics, measure, runJob, failed } from '../analyze/metrics.ts';
 export type { BatchRecord, CompiledMetrics, FailedRecord, Measured, MetricDoc, MetricValue, MetricsDoc } from '../analyze/metrics.ts';
 export { hashLog, CORE_COMMIT } from '../core.ts';
 export type {
-  Authored, Behaviors, ContentLibrary, GameEvent, HostCall, MatchRecord, Option, RangeSpec, Registry, Scenario, ScoreParts, Seat, State, Value,
+  Authored, Behaviors, ContentLibrary, ExportDoc, GameEvent, HostCall, MatchRecord, Option, RangeSpec, Registry, Scenario, ScoreParts, Seat, State, Value,
 } from '../core.ts';
