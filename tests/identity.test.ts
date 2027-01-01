@@ -10,7 +10,7 @@ import { BatchPool } from '../src/engine/client.ts';
 import { canonical, compileInput, makeRun, rulesHash, variantHash, written, type RunInput } from '../src/engine/input.ts';
 import { StateCache } from '../src/log/cursor.ts';
 import { Project } from '../src/project/project.ts';
-import { exampleProject } from './helpers.ts';
+import { coreProject, exampleProject } from './helpers.ts';
 import { useThreads } from './threads.ts';
 
 const project = await Project.open(exampleProject());
@@ -100,19 +100,47 @@ describe('a run', () => {
     expect([cold.hash, cold.rules]).toEqual([warm.hash, warm.rules]);
   });
 
-  test('hashes only the documents an edit replaced', async () => {
-    await makeRun(dnd);
-    const scenario = { ...(dnd.scenario as Doc), note: 'edited' };
-    const module = { ...(dnd.modules[0] as Doc), note: 'edited' };
-    const edited = { ...dnd, scenario, modules: [module, ...dnd.modules.slice(1)] };
-    const documents = [edited.kit, edited.ruleset, ...edited.modules, ...edited.extensions, ...edited.behaviors, ...edited.content, edited.scenario, ...Object.values(edited.maps)];
-    const texts = new Set(documents.flatMap((doc) => [canonical(doc), written(doc)]));
-    const digest = vi.spyOn(crypto.subtle, 'digest');
-    await makeRun(edited);
-    const hashed = digest.mock.calls.map(([, data]) => new TextDecoder().decode(data as Uint8Array)).filter((text) => texts.has(text));
-    digest.mockRestore();
-    // A rule document is named with its keys as written, and the scenario with its keys sorted.
-    expect(hashed.sort()).toEqual([written(module), canonical(scenario)].sort());
+  test('takes a new name for each document edited in place since the run before, and a new rules name only for one the rules are compiled from', async () => {
+    type Open = Record<string, any>;
+    const input = structuredClone(dnd) as Open as RunInput & Record<keyof RunInput, any>;
+    const [map] = Object.keys(input.maps);
+    const edits: [string, boolean, () => void][] = [
+      ['the kit', true, () => { input.kit.note = 1; }],
+      ['the ruleset', true, () => { input.ruleset.note = 1; }],
+      ['a module', true, () => { input.modules[0].note = 1; }],
+      ['a behavior set', true, () => { input.behaviors[0].note = 1; }],
+      ['a content document', true, () => { input.content[0].note = 1; }],
+      ['the scenario', false, () => { input.scenario.limits = { maxDecisions: 5 }; }],
+      ['a map document', false, () => { input.maps[map].note = 1; }],
+      ['a binding', false, () => { input.bind.red = 'random'; }],
+    ];
+    const seen = new Set<string>();
+    let before = await makeRun(input);
+    seen.add(before.hash);
+    for (const [what, ofRules, edit] of edits) {
+      edit();
+      // The same objects, and a copy of the outermost: neither is the name before.
+      const [same, copy] = [await makeRun(input), await makeRun({ ...input })];
+      expect(same.hash, what).not.toBe(before.hash);
+      expect([copy.hash, copy.rules], what).toEqual([same.hash, same.rules]);
+      expect(same.rules !== before.rules, what).toBe(ofRules);
+      expect([same.hash, same.rules], what).toEqual([await variantHash(input), await rulesHash(input)]);
+      seen.add(same.hash);
+      before = same;
+    }
+    expect(seen.size).toBe(edits.length + 1);
+    // Each name is the one a host gets that never held the documents before.
+    const cold = await makeRun(structuredClone(input));
+    expect([cold.hash, cold.rules]).toEqual([before.hash, before.rules]);
+  });
+
+  test('names the input as it stands when the run is asked for, whatever is changed while the names are worked out', async () => {
+    const input = structuredClone(yard) as RunInput & { scenario: Record<string, unknown> };
+    const asked = makeRun(input);
+    input.scenario.note = 'after';
+    const run = await asked;
+    delete input.scenario.note;
+    expect(run.hash).toBe((await makeRun(yard)).hash);
   });
 
   test('takes new rules for an edit to any document the rules are compiled from', async () => {
@@ -152,6 +180,16 @@ describe('a run', () => {
     const after = await makeRun({ ...yard, seed: '7', look: 'default', presentation: { tokens: {} }, runId: 'r1', at: 12, metrics: { format: 1, metrics: {} } } as RunInput);
     expect([after.hash, after.rules]).toEqual([before.hash, before.rules]);
   });
+});
+
+// Written out, so that a change to what is hashed, or to how, fails here and not in a host's kept batches.
+// The documents are core's own at the commit named, so a new core pin writes both again.
+test('the names of core\'s Worg vs Scout are the ones written here', async () => {
+  const worg = (await Project.open(coreProject())).resolve('dnd-5e-2024', '@worg-vs-scout')!.input;
+  expect(await variantHash(worg, 'd9de106239b048b525c7217ceea5d114017ab8b7')).toBe('b070cc2b6b4da9cd');
+  expect(await rulesHash(worg)).toBe('7c1b204daa1662b4');
+  // No entrants, an empty set and none given are that one name.
+  expect((await makeRun({ ...worg, entrants: {} })).hash).toBe((await makeRun(worg)).hash);
 });
 
 describe('two inputs that core plays differently', async () => {

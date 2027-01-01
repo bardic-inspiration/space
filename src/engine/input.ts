@@ -3,8 +3,8 @@
 // session worker and every batch worker each compile the same input, in two
 // steps: the rules, which scenarios share, and then the scenario.
 //
-// The documents of an input are never changed in place: an edit gives a new
-// one. A document's hash is kept with it.
+// Every name is worked out from the documents as they stand when it is asked
+// for. A hash is kept only with a document that is frozen through (`settled`).
 
 import {
   CORE_COMMIT, RandomSeat, UtilitySeat, bindSeats, compile, compileBehaviors, loadContent, loadScenario,
@@ -32,7 +32,9 @@ export interface RunInput {
   /**
    * What fills each of the scenario's slots, by slot name: the whole of what
    * core's `exportEntities` gave, its build steps included. Core replays
-   * those steps and refuses an export they do not give.
+   * those steps and refuses an export that differs from what they left in
+   * a field or a relation that does not `carry`. What carries, as hit points
+   * do in D&D, is taken as given (`docs/workers.md`).
    */
   entrants?: Record<string, ExportDoc>;
 }
@@ -101,11 +103,31 @@ export async function digest(text: string): Promise<string> {
   return [...bytes.slice(0, 8)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** A hash of each document, worked out once for as long as the document stands. */
+const settledDocs = new WeakSet<object>();
+
+/**
+ * Freezes a document through and gives it back: every map and list in it, so
+ * that an attempt to change it throws. Only such a document has its hashes
+ * kept, since what can be edited is hashed where it is named. The Studio's
+ * project settles what it parses; the package has no way in, so a host's
+ * documents are as the host made them.
+ */
+export function settled<T>(doc: T): T {
+  const freeze = (value: unknown): void => {
+    if (!value || typeof value !== 'object' || settledDocs.has(value)) return;
+    settledDocs.add(value);
+    Object.freeze(value);
+    for (const item of Object.values(value)) freeze(item);
+  };
+  freeze(doc);
+  return doc;
+}
+
+/** A hash of each document: worked out at every call, but for a settled one, which has it kept. */
 function hashes(text: (doc: unknown) => string): (doc: unknown) => Promise<string> {
   const held = new WeakMap<object, Promise<string>>();
   return (doc) => {
-    if (!doc || typeof doc !== 'object') return digest(text(doc));
+    if (!doc || typeof doc !== 'object' || !settledDocs.has(doc)) return digest(text(doc));
     let hash = held.get(doc);
     if (!hash) held.set(doc, hash = digest(text(doc)));
     return hash;
@@ -148,18 +170,24 @@ function whole(input: RunInput): void {
   if (issues.length > 0) throw new InputErrors(issues);
 }
 
-/** The hashes of the documents the rules are compiled from. */
-async function ruleHashes(input: RunInput) {
-  const [kit, ruleset, modules, extensions, behaviors, content] = await Promise.all([
-    orderedHash(input.kit), orderedHash(input.ruleset), each(input.modules), each(input.extensions), each(input.behaviors), each(input.content),
-  ]);
-  return { kit, ruleset, modules, extensions, behaviors, content };
+type RuleHashes = Record<'kit' | 'ruleset', string> & Record<(typeof LISTS)[number], string[]>;
+
+/**
+ * The hashes of the documents the rules are compiled from. Every document is
+ * read before this returns, as each function below reads all it names before
+ * it first waits: what a host changes after it asked enters no name.
+ */
+function ruleHashes(input: RunInput): Promise<RuleHashes> {
+  const parts = [orderedHash(input.kit), orderedHash(input.ruleset), each(input.modules), each(input.extensions), each(input.behaviors), each(input.content)] as const;
+  return Promise.all(parts).then(([kit, ruleset, modules, extensions, behaviors, content]) => ({ kit, ruleset, modules, extensions, behaviors, content }));
 }
+
+const rulesName = async (rules: Promise<RuleHashes>): Promise<string> => digest(canonical(await rules));
 
 /** A name for what `compileRules` reads of an input: two scenarios of one ruleset share it. Rejects with `InputErrors` when a part is missing. */
 export async function rulesHash(input: RunInput): Promise<string> {
   whole(input);
-  return digest(canonical(await ruleHashes(input)));
+  return rulesName(ruleHashes(input));
 }
 
 /**
@@ -168,10 +196,20 @@ export async function rulesHash(input: RunInput): Promise<string> {
  * refuses is not the variant without that name. Undefined when none is given,
  * so an input with no entrants and one with an empty set are one variant.
  */
-async function entrantHashes(input: RunInput): Promise<Record<string, string> | undefined> {
-  const given = Object.entries(input.entrants ?? {});
-  if (given.length === 0) return undefined;
-  return Object.fromEntries(await Promise.all(given.map(async ([slot, doc]) => [slot, await sortedHash(doc)] as const)));
+function entrantHashes(input: RunInput): Promise<Record<string, string> | undefined> {
+  const given = Object.entries(input.entrants ?? {}).map(([slot, doc]) => sortedHash(doc).then((hash) => [slot, hash] as const));
+  return given.length === 0 ? Promise.resolve(undefined) : Promise.all(given).then(Object.fromEntries);
+}
+
+function variantName(input: RunInput, rules: Promise<RuleHashes>, core: string): Promise<string> {
+  const parts = [
+    rules,
+    sortedHash(input.scenario),
+    Promise.all(Object.entries(input.maps).map(([id, doc]) => sortedHash(doc).then((hash) => [id, hash] as const))),
+    entrantHashes(input),
+  ] as const;
+  const bind = { ...input.bind };
+  return Promise.all(parts).then(([hashes, scenario, maps, entrants]) => digest(canonical({ core, input: { ...hashes, scenario, maps: Object.fromEntries(maps), bind, entrants } })));
 }
 
 /**
@@ -182,13 +220,7 @@ async function entrantHashes(input: RunInput): Promise<Record<string, string> | 
  */
 export async function variantHash(input: RunInput, core: string = CORE_COMMIT): Promise<string> {
   whole(input);
-  const [rules, scenario, maps, entrants] = await Promise.all([
-    ruleHashes(input),
-    sortedHash(input.scenario),
-    Promise.all(Object.entries(input.maps).map(async ([id, doc]) => [id, await sortedHash(doc)] as const)),
-    entrantHashes(input),
-  ]);
-  return digest(canonical({ core, input: { ...rules, scenario, maps: Object.fromEntries(maps), bind: input.bind, entrants } }));
+  return variantName(input, ruleHashes(input), core);
 }
 
 /** What the clients are asked to play: an input, the name of its rules and the name of the whole. */
@@ -202,13 +234,16 @@ export interface Run {
 
 /**
  * The run every client shares. Both names are worked out here, from the
- * input alone, and it rejects with `InputErrors` for an input with a part
- * missing. The input is kept as given, so the host leaves it unchanged
- * while the run stands, and makes a new run of an edited one.
+ * input alone as it stands at the call, and it rejects with `InputErrors`
+ * for an input with a part missing. Every document that can be changed is
+ * hashed at every call, so one edited in place and given again has a new name. The input is
+ * kept as given and not frozen: a run names it as it was, so the host leaves
+ * it unchanged while the run stands, and makes a new run after an edit.
  */
 export async function makeRun(input: RunInput): Promise<Run> {
   whole(input);
-  const [hash, rules] = await Promise.all([variantHash(input), rulesHash(input)]);
+  const hashes = ruleHashes(input);
+  const [hash, rules] = await Promise.all([variantName(input, hashes, CORE_COMMIT), rulesName(hashes)]);
   return Object.freeze({ input, rules, hash });
 }
 

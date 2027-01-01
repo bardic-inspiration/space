@@ -50,6 +50,8 @@ The first that differs is the answer, in words that say what to do. The page's c
 
 `decision`, `explain`, `calls` and `branch` reject with `Incompatible` for evidence that is not of the run, and for an index that is no decision. `replay` puts a log through core, which is how a log from elsewhere is accepted.
 
+**An input is named as it stands at each `makeRun`.** Every document of it is hashed at every call, so an input edited in place and given to `makeRun` again is another run, with another hash, and no thread plays it as the run before: a scenario given a limit in place stops at the limit, and a sheet forged in place after a valid run is refused as a forged copy is. An input is not frozen, unlike a log. A run holds the input it was given and the names it had then, so a host leaves the input unchanged while the run stands, and calls `makeRun` after every edit. A run whose input was changed after it was made names what nobody hashed: a thread that has the run loaded plays it as it was, and a fresh one plays it as it is.
+
 A log is hashed once, and frozen through when it is: the list, each entry and every value an entry holds. So the log checked is the log read after, and an attempt to change it in place throws a `TypeError` where it is made. A host that wants another log makes a copy, which is checked as a log of its own.
 
 The same choice made again, with the amounts the log recorded, gives the parent's log. Another legal choice keeps the entries before the decision and gives a match with a record and a hash of its own. A host that keeps a fork keeps its parent and its steps, and never files a rerun as the match it reran.
@@ -73,7 +75,7 @@ Six things can go wrong, and each looks like itself:
 
 | What | How it arrives |
 |---|---|
-| Core refuses the input | The promise rejects with `InputErrors`. Its `issues` are core's, each with its `code`, `path` and `message`. A host maps the paths to its own fields. An entrant's are under `scenario.slots.<name>`: a slot with no entrant and an entrant with no slot at the slot itself, rules the export was not made under at `.export.ruleset` or `.export.extensions`, a field or a link that its build steps do not give at `.entities.<n>.fields.<field>` or `.links.<n>`, and a step that does not replay at `.build.steps.<n>`. |
+| Core refuses the input | The promise rejects with `InputErrors`. Its `issues` are core's, each with its `code`, `path` and `message`. A host maps the paths to its own fields. [What core proves of an entrant](#what-core-proves-of-an-entrant) says where an entrant's arrive. |
 | The input has a part missing | `makeRun` rejects with `InputErrors` before core is asked. Each issue has the part as its `path`, a `message`, and no `code`. |
 | The host's `onRecord` throws | The batch's `done` rejects with what was thrown. |
 | A seed's match throws | The batch goes on. That seed's record has `error`, and no outcome. |
@@ -81,5 +83,21 @@ Six things can go wrong, and each looks like itself:
 | The work is stopped | A play rejects with `Cancelled`. A batch resolves with `cancelled: true`. |
 
 A worker that fails rejects with a plain `Error`.
+
+### What core proves of an entrant
+
+Core replays an export's build steps and holds the export to what they left, but not all of it. A field or a relation that the ruleset declares `carry: true` is one that play may change after the build, so core takes it as the export gives it, held only to its type and to the checks of its kind. In D&D a creature's `hp` carries, and so do `wields` and `dons`: a sheet's hit points, and what it wields and wears, are not proven by the build. A host that must not take them from a stranger checks them itself. Core's [`format.md`](https://github.com/bardic-inspiration/core/blob/d9de106239b048b525c7217ceea5d114017ab8b7/docs/format.md#exports) lists what else an import leaves to the engine.
+
+| Of an entrant | Core's answer | The issue's path |
+|---|---|---|
+| A slot with no entrant, or an entrant for no slot | Refused | `scenario.slots.<name>` |
+| Rules the export was not made under | Refused | `scenario.slots.<name>.export.ruleset` or `.export.extensions` |
+| A step that does not replay | Refused | `scenario.slots.<name>.build.steps.<n>` |
+| A field that does not carry, other than as its step left it | Refused | `scenario.slots.<name>.entities.<n>.fields.<field>` |
+| A link of a relation that does not carry, added, dropped or changed | Refused | `scenario.slots.<name>.links.<n>` |
+| A carried field with another value of its type, or a link of a carried relation added or dropped | Taken | |
+| A carried field with a value a check of its kind refuses, as hit points above their maximum | Refused | `scenario.entities.<id>` |
+
+The last path is outside `scenario.slots`, and its `<id>` is the one the entity has in the new match. That is the id it was exported with, or `<kind>#<n>` when that id was taken. So of two characters both exported as `hero`, in the slots `hero` and `ally`, the ally's refusal arrives at `scenario.entities.hero` and the hero's at `scenario.entities.creature#1`.
 
 A raw log holds what no one agent sees. It is for the tester in front of the page. A host keeps it out of telemetry and out of what it gives a seat's driver.

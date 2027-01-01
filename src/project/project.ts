@@ -6,6 +6,7 @@
 import { LineCounter, isMap, isScalar, isSeq, parse, parseDocument, stringify, type Document, type Node } from '../yaml.ts';
 import { CORE_COMMIT, authorAt, expandPatterns, listedModules, mergeLayers, type LayerInput, type Ownership } from '../core.ts';
 import type { Issue, RunInput } from '../engine/index.ts';
+import { settled } from '../engine/input.ts';
 import { guard, type ProjectFiles } from './files.ts';
 import { STUDIO_FORMAT, checkDoc, type StudioDoc } from './schemas.ts';
 
@@ -204,10 +205,10 @@ export class Project {
     if (!held || held.text !== text) {
       held = { text, doc: undefined };
       const known = this.given(path, text);
-      if (known) held.doc = known.value;
+      if (known) held.doc = settled(known.value);
       else {
         try {
-          held.doc = parse(text);
+          held.doc = settled(parse(text));
         } catch (error) {
           const found = error as { message: string; linePos?: { line: number }[] };
           held.error = { file: path, line: found.linePos?.[0]?.line, path: '', message: found.message.split('\n')[0] };
@@ -511,7 +512,7 @@ export class Project {
 
 const laid = new WeakMap<object, Map<string, unknown>>();
 
-/** A scenario with a variant's map and limits on it: one object for as long as both stand, so that it is hashed once. */
+/** A scenario with a variant's map and limits on it: one settled object for as long as both stand, so that it is hashed once. */
 function laidOn(scenario: unknown, { map, limits }: VariantDoc): unknown {
   if (!scenario || typeof scenario !== 'object' || (map === undefined && !limits)) return scenario;
   let held = laid.get(scenario);
@@ -519,10 +520,10 @@ function laidOn(scenario: unknown, { map, limits }: VariantDoc): unknown {
   const key = JSON.stringify([map, limits]);
   if (!held.has(key)) {
     const { space, ...rest } = scenario as Record<string, unknown>;
-    held.set(key, {
+    held.set(key, settled({
       ...(map === undefined ? { ...rest, ...(space === undefined ? {} : { space }) } : { ...rest, map }),
       ...(limits ? { limits: { ...(rest.limits as object | undefined), ...limits } } : {}),
-    });
+    }));
   }
   return held.get(key);
 }

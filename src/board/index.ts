@@ -102,8 +102,13 @@ function layersOf(map: SpaceMap): LayerLook[] {
 function checkScene(scene: Scene): void {
   const { map, tokens } = scene;
   if (!Number.isInteger(map?.width) || !Number.isInteger(map?.height) || map.width < 1 || map.height < 1) throw new TypeError('A scene needs a map with a width and a height.');
+  const lacks = (['defaults', 'cells', 'blocksMove'] as const).find((part) => (part === 'defaults' ? typeof map.defaults !== 'object' || map.defaults === null : !Array.isArray(map[part])));
+  if (lacks) throw new TypeError(`A scene needs a map as core resolves one: this one has no ${lacks}.`);
+  if (!Array.isArray(tokens)) throw new TypeError('A scene needs a list of tokens, which may be empty.');
   const ids = new Set<string>();
   for (const token of tokens) {
+    if (typeof token?.id !== 'string') throw new TypeError(`A token needs an id that is text: ${String(token?.id)} is not.`);
+    if (token.label !== undefined && typeof token.label !== 'string') throw new TypeError(`The label of "${token.id}" is text: ${String(token.label)} is not.`);
     if (ids.has(token.id)) throw new TypeError(`Two tokens have the id "${token.id}".`);
     ids.add(token.id);
     if (token.size !== undefined && (!Number.isInteger(token.size) || token.size < 1)) throw new RangeError(`The size of "${token.id}" is ${token.size}: it is a whole number of cells, one or more.`);

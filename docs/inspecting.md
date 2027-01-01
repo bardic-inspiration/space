@@ -144,7 +144,7 @@ A batch worker that is given a job of other rules releases the rules it held, wi
 
 The pool goes further: a batch of other rules than the last one's ends the workers and starts new ones, which compile the rules again. A worker that has played D&D is slower at a small game for as long as it holds D&D's rules, and for one batch after it releases them. On new workers a batch takes what it takes on a fresh page.
 
-`makeRun(input)` in [`src/engine/input.ts`](../src/engine/input.ts) makes the run that the page and both workers share: the input and its two names. The host gives plain data, leaves it unchanged while the run stands, and makes a new run with a new document in place of an edited one. A host gives no name of its own.
+`makeRun(input)` in [`src/engine/input.ts`](../src/engine/input.ts) makes the run that the page and both workers share: the input and its two names. The host gives plain data, and gives no name of its own. Every document of an input is hashed at every `makeRun`, as it stands at the call, so a document edited in place and given again makes a run with another name, as an edited copy does. Nothing is frozen: a run names its input as it was when the run was made, so a host leaves the input unchanged while the run stands and makes a new run after an edit ([Workers](workers.md#what-a-host-can-trust)).
 
 | Name | What it names |
 |---|---|
@@ -153,7 +153,7 @@ The pool goes further: a batch of other rules than the last one's ends the worke
 | `record.logHash` | Core's hash of the entries one match wrote. |
 | A batch's metrics hash | The definitions its records were measured with. |
 
-A document is hashed once for as long as it stands. The order of a list always enters its hash. Whether the order of a map's keys does depends on what core does with the document:
+The Studio's project freezes each file it parses, through every map and list, and only a document frozen by it has its hash kept: an edit there is a new document, so an edit hashes only what it changed. A host's documents have no hash kept. The order of a list always enters its hash. Whether the order of a map's keys does depends on what core does with the document:
 
 | Part | Its keys | Why |
 |---|---|---|

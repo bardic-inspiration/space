@@ -288,6 +288,38 @@ describe('what names a variant with entrants', () => {
   });
 });
 
+describe('what core proves of an entrant (`docs/workers.md`)', () => {
+  const hero = (change: (doc: any) => void) => given({ hero: changed(fighter, change), ally: barbarian });
+  const ally = (change: (doc: any) => void) => given({ hero: fighter, ally: changed(barbarian, change) });
+  const paths = (refused: RunInput) => coreIssues(refused).map(({ code, path }) => `${code} ${path}`);
+
+  test('the ruleset says which fields and relations carry: hit points, and what is wielded and worn', () => {
+    const creature = registry.kinds.get('creature')!;
+    expect([creature.fields.get('hp')?.carry, creature.fields.get('hpBase')?.carry ?? false]).toEqual([true, false]);
+    expect(['wields', 'dons', 'learned'].map((rel) => registry.relations.get(rel)?.carry ?? false)).toEqual([true, true, false]);
+  });
+
+  test.each([
+    ['a carried field lowered', hero((doc) => { doc.entities[0].fields.hp -= 1; })],
+    ['a link of a carried relation that no build step gave', hero((doc) => { doc.links.push({ rel: 'wields', from: 'hero', to: 'greataxe' }); })],
+    ['a link of a carried relation dropped', hero((doc) => { doc.links.pop(); })],
+  ])('%s is taken: the build does not prove it', async (_what, taken) => {
+    expect(paths(taken)).toEqual([]);
+    // What is taken is still another variant.
+    expect(await variantHash(taken)).not.toBe(await variantHash(input));
+  });
+
+  test('a carried field that a check of its kind refuses arrives outside the slots, under the id the entity has in the match', () => {
+    // Both were exported as `hero`: the ally keeps the id, so the ally's refusal is under the hero's slot name.
+    expect(paths(hero((doc) => { doc.entities[0].fields.hp += 7; }))).toEqual(['invalid scenario.entities.creature#1']);
+    expect(paths(ally((doc) => { doc.entities[0].fields.hp += 7; }))).toEqual(['invalid scenario.entities.hero']);
+  });
+
+  test('a field that does not carry is refused in its slot, at the field', () => {
+    expect(paths(hero((doc) => { doc.entities[0].fields.ability.str = 30; }))).toEqual(['invalid scenario.slots.hero.entities.0.fields.ability']);
+  });
+});
+
 describe('an input core refuses, after one it took', () => {
   const species = (doc: any) => doc.build.steps[0].log.find((entry: any) => entry.t === 'intent' && entry.intent === 'chooseSpecies');
   const refused: [string, RunInput, string[]][] = [
@@ -348,6 +380,32 @@ describe('an input core refuses, after one it took', () => {
     expect(sessions()[0].answered.slice(-3).map((reply) => reply.type)).toEqual(['errors', 'need-input', 'errors']);
     expect(lastFor(batches().at(-1)!, badRun.hash).input.entrants).toEqual(bad.entrants);
   });
+
+  test('a sheet forged in place after the valid run, and a scenario given a limit in place, are other runs: the forged one is refused and the limited one stops', async () => {
+    const own = plain(input) as RunInput & { entrants: Record<string, any>; scenario: Record<string, unknown> };
+    const valid = await makeRun(own);
+    expect(valid.hash).toBe(run.hash);
+    const evidence = await client.play(valid, 1);
+
+    own.scenario.limits = { maxDecisions: 5 };
+    const limited = await makeRun(own);
+    expect(limited.hash).not.toBe(valid.hash);
+    expect(decisionsOf((await client.play(limited, 1)).log)).toHaveLength(5);
+    expect(decisionsOf(evidence.log).length).toBeGreaterThan(5);
+    delete own.scenario.limits;
+
+    own.entrants.hero.entities[0].fields.ability.str = 30;
+    const forged = await makeRun({ ...own, entrants: { ...own.entrants } });
+    expect(forged.hash).not.toBe(valid.hash);
+    const issues = coreIssues(own);
+    expect(issues.map(({ path }) => path)).toEqual(['scenario.slots.hero.entities.0.fields.ability']);
+    for (const ask of [client.prepare(forged), client.play(forged, 1)]) {
+      const error = await refusal(ask);
+      expect(error).toBeInstanceOf(InputErrors);
+      expect((error as InputErrors).issues).toEqual(issues);
+    }
+    expect(await refusal(pool.run(forged, ['1'], null).done)).toBeInstanceOf(InputErrors);
+  }, 120000);
 
   test('the run they took first still plays', async () => {
     const evidence = await client.play(run, 1);

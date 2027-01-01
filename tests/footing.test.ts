@@ -131,3 +131,33 @@ describe('the one answer Build and the board give to where a piece may be put', 
     expect(placement(corner, undefined, { size: 2 })).toEqual({ refusal: null, warning: null });
   });
 });
+
+describe('a cell or a size that is no whole number', () => {
+  const field = { id: 'field', grid: 'square', adjacency: 8, corners: 'open', unit: 5, width: 5, height: 5, defaults: {}, cells: [], blocksMove: [{ x: 2, y: 2 }], blocksSight: [], places: {} } as unknown as SpaceMap;
+  const stacked = mapOf('@ravine-bridge');
+
+  test('the solid cell of a flat map is refused, and level 0 of it is the map', () => {
+    expect(refusedCell({ x: 2, y: 2 }, field)).toBe('The cell (2, 2) is solid.');
+    expect(refusedCell({ x: 2, y: 2, z: 0 }, field)).toBe('The cell (2, 2) is solid.');
+    expect(refusedCell({ x: 1, y: 1, z: 0 }, field)).toBeNull();
+  });
+
+  test.each([
+    ['a size of 0', { x: 2, y: 2 }, 0, 'The size 0 is not a whole number of cells, one or more.'],
+    ['a size of 1.5', { x: 1, y: 1 }, 1.5, 'The size 1.5 is not a whole number of cells, one or more.'],
+    ['a size that is no number', { x: 2, y: 2 }, NaN, 'The size NaN is not a whole number of cells, one or more.'],
+    ['a corner that is no number', { x: NaN, y: NaN }, 1, 'A cell is whole numbers: (NaN, NaN) is not.'],
+    ['a corner inside the solid cell', { x: 2.5, y: 2.5 }, 1, 'A cell is whole numbers: (2.5, 2.5) is not.'],
+    ['a level, on a map with none', { x: 2, y: 2, z: 1 }, 1, 'The map has no cell (2, 2, 1): it has no levels.'],
+    ['a level that is no whole number, on a map with none', { x: 1, y: 1, z: 0.5 }, 1, 'A cell is whole numbers: (1, 1, 0.5) is not.'],
+  ] as const)('%s is refused with the reason', (_what, at, size, why) => {
+    expect(refusedCell(at, field, size)).toBe(why);
+    expect(placement(at, field, { size }).refusal).toBe(why);
+    expect(movedTo({ x: 0, y: 0 }, { x: 0, y: 0 }, at, field, size)).toBeNull();
+  });
+
+  test('a level that is no whole number is refused on a map with levels', () => {
+    expect(refusedCell({ x: 5, y: 2, z: 0.5 }, stacked)).toBe('A cell is whole numbers: (5, 2, 0.5) is not.');
+    expect(refusedCell({ x: 5, y: 2 }, stacked)).toBeNull();
+  });
+});
