@@ -324,6 +324,28 @@ describe('a batch row’s Beside', () => {
     expect((await studio.openBeside(3))!.record.seed).toBe('3');
   }, 120000);
 
+  test('a second match refused while a fork is being played leaves the fork playing', async () => {
+    await open();
+    let fork: Promise<Watched | null> | undefined;
+    let refusal: Promise<Watched | null> | undefined;
+    const stop = studio.subscribe(() => {
+      if (!studio.state.running) return;
+      stop();
+      // The fork takes the button from the open that is pending, and a refused open then drops that one.
+      queueMicrotask(() => {
+        fork = studio.runFork({}, studio.state.match!.decisions[0]);
+        refusal = studio.openBeside(1, 'no-such');
+      });
+    });
+    expect(await studio.openBeside(3)).toBeNull();
+    expect(await refusal).toBeNull();
+    expect(studio.state.error).toMatch(/there is no such variant/);
+    expect(studio.state).toMatchObject({ running: true, branch: null });
+    expect(await fork).not.toBeNull();
+    expect(studio.state).toMatchObject({ running: false, beside: null });
+    expect(studio.state.branch).not.toBeNull();
+  }, 120000);
+
   test('a match on another map draws on its own board: each holds its own compile, map and look', async () => {
     const match = await open('pathfinder-2e-slice', 'citadel');
     const beside = (await studio.openBeside(1, '@roadside'))!;

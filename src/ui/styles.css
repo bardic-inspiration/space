@@ -112,6 +112,9 @@ hr { margin: 18px 0; border: 0; border-top: 1px solid var(--line); }
 .board-caption .to-decide { overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
 .board-caption .to-decide b { font-weight: 600; }
 .board-caption .to-decide .i-dot { margin-right: 5px; }
+.board-caption:has(.hint) { width: 92%; flex-wrap: wrap; justify-content: center; row-gap: 2px; }
+.board-caption:has(.hint) > * { max-width: 100%; }
+.board-caption .hint { white-space: normal; overflow-wrap: anywhere; text-align: center; }
 .board-failed { position: absolute; inset: 0; display: grid; place-content: center; padding: 20px; color: var(--bad); }
 .board-tools { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--pad) 14px; gap: 12px; }
 .board-tools .hover { max-width: 20%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); color: var(--muted); }
