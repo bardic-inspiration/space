@@ -1,12 +1,10 @@
 // The site's pointer helpers (`site.ts`), on a board that a selection moves.
 
 import { expect, test } from 'vitest';
-import type { Board } from '../../src/board/board.ts';
 import type { Studio } from '../../src/ui/studio.ts';
 import { openSite } from './site.ts';
 
 declare const studio: Studio;
-declare const boards: Map<string, Board>;
 
 const { page, errors, select, settle, click } = await openSite();
 
