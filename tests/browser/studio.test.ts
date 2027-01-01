@@ -12,7 +12,7 @@ declare const studio: Studio;
 declare const boards: Map<string, Board>;
 declare const FolderFiles: new (handle: FileSystemDirectoryHandle) => import('../../src/project/files.ts').ProjectFiles;
 
-const { page, errors, answer, confirm, select, settle, inked, cell } = await openSite();
+const { page, errors, answer, confirm, select, settle, inked, click, drag } = await openSite();
 
 describe('Board view', () => {
   test('opens the playable Citadel with just the board, then reveals the log or inspector without moving the cursor', async () => {
@@ -39,8 +39,7 @@ describe('Board view', () => {
     await page.waitForSelector('.log-row');
     await page.keyboard.press('Escape');
     await settle();
-    const fighter = await cell(5, 6);
-    await page.mouse.click(fighter.x, fighter.y);
+    await click({ x: 5.5, y: 6.5 });
     await page.waitForSelector('.inspector');
     expect(await page.locator('.inspector').innerText()).toContain('Fighter');
     await page.keyboard.press('Escape');
@@ -505,11 +504,7 @@ describe('M3: Build and forks', () => {
     await page.locator('.tabs button', { hasText: 'Map' }).click();
     await page.getByRole('button', { name: 'wreck', exact: true }).click();
     answer('walled');
-    const [from, to] = [await cell(2, 1), await cell(5, 1)];
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(to.x, to.y, { steps: 8 });
-    await page.mouse.up();
+    await drag({ x: 2.5, y: 1.5 }, { x: 5.5, y: 1.5 }, 8);
     await page.waitForFunction(() => studio.state.variant === 'walled' && studio.state.hash !== null && studio.state.compiled?.scenario.map?.blocksMove.some((held) => held.x === 3 && held.y === 1));
     const saved = await page.evaluate(() => studio.state.project!.text('studio/variants/junkyard/walled/files/maps/scrapyard.yaml'));
     expect(saved).toContain("  - '..####..........'");
@@ -559,11 +554,7 @@ describe('M3: Build and forks', () => {
   test('a token dragged on the board moves its entity in the scenario', async () => {
     await page.evaluate(() => studio.set({ mode: 'build' }));
     await page.locator('.tabs button', { hasText: 'Entities' }).click();
-    const [from, to] = [await cell(1, 10), await cell(3, 9)];
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(to.x, to.y, { steps: 6 });
-    await page.mouse.up();
+    await drag({ x: 1.5, y: 10.5 }, { x: 3.5, y: 9.5 });
     await page.waitForFunction(() => studio.state.project!.has('studio/variants/junkyard/walled/files/scenarios/yard.yaml') && studio.state.hash !== null);
     expect(await page.evaluate(() => studio.state.project!.text('studio/variants/junkyard/walled/files/scenarios/yard.yaml'))).toContain('pos: [3, 9], gauge: 2');
     // The edit is replayed, and the piece stays selected through it.
@@ -610,8 +601,7 @@ describe('M3: Build and forks', () => {
     // Another option, a referee's ground change, and a new binding.
     await page.locator('[data-testid="options"] .option:not(.chosen)').first().click();
     await page.getByRole('button', { name: 'terrain difficult', exact: true }).click();
-    const spot = await cell(9, 6);
-    await page.mouse.click(spot.x, spot.y);
+    await click({ x: 9.5, y: 6.5 });
     await page.selectOption('select[aria-label="Bind wild"]', 'packHunter');
     await page.getByRole('button', { name: 'Run the fork' }).click();
     await page.waitForFunction(() => studio.state.branch !== null && !studio.state.running);

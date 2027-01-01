@@ -287,9 +287,13 @@ function Issues() {
   );
 }
 
-/** A Run board's caption: which match it is, with a fork or a second match open, and who is to decide there. Each board reads its own log. */
+/**
+ * A Run board's caption: which match it is, with a fork or a second match open, and who is to decide there. Each board
+ * reads its own log. The view is the focused board's agent on both, and a board that agent isn't live on says it shows everything.
+ */
 function ToDecide({ watched, cursor, label }: { watched: Watched; cursor: number; label?: string }) {
   const found = studio.toDecide(watched, cursor);
+  const whole = studio.wholeFor(watched, cursor);
   return (
     <>
       {label && <span className="which">{label}</span>}
@@ -300,6 +304,7 @@ function ToDecide({ watched, cursor, label }: { watched: Watched; cursor: number
             : <b title="Out of this agent's sight">?</b>}
         </span>
       )}
+      {whole !== null && <span className="hint" role="status">{whole} is not live here: showing everything</span>}
     </>
   );
 }

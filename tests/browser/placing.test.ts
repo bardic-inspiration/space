@@ -6,7 +6,8 @@ import { openSite, shots } from './site.ts';
 
 declare const studio: Studio;
 
-const { page, errors, answer, select, cell, settle } = await openSite();
+const site = await openSite();
+const { page, errors, answer, select, settle } = site;
 
 const worg = 'studio/variants/dnd-5e-2024/pack/files/scenarios/worg-vs-scout.yaml';
 const text = (path: string) => page.evaluate((file) => studio.state.project!.text(file)!, path);
@@ -16,17 +17,8 @@ const entities = async (variant: string) => {
   await page.locator('.tabs button', { hasText: 'Entities' }).click();
 };
 const played = () => page.waitForFunction(() => !studio.state.running && studio.state.match?.hash === studio.state.hash && studio.state.hash !== null);
-const click = async (x: number, y: number) => {
-  const at = await cell(x, y);
-  await page.mouse.click(at.x, at.y);
-};
-const drag = async (from: [number, number], to: [number, number]) => {
-  const [a, b] = [await cell(...from), await cell(...to)];
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(b.x, b.y, { steps: 6 });
-  await page.mouse.up();
-};
+const click = (x: number, y: number) => site.click({ x: x + 0.5, y: y + 0.5 });
+const drag = (from: [number, number], to: [number, number]) => site.drag({ x: from[0] + 0.5, y: from[1] + 0.5 }, { x: to[0] + 0.5, y: to[1] + 0.5 });
 
 describe('a creature from content', () => {
   test('is found by name and by id, picked without changing the match (INV-1), placed by a click and played', async () => {

@@ -14,7 +14,7 @@ declare const boards: Map<string, Board>;
 declare const assetReads: string[];
 declare const FolderFiles: new (handle: FileSystemDirectoryHandle) => ProjectFiles;
 
-const { page, errors, select, settle } = await openSite();
+const { page, errors, select, settle, click } = await openSite();
 const PF = 'pathfinder-2e-slice';
 const folder = `studio/presentation/${PF}/`;
 const MODEL_FILES = ['art/citadel/column.bin', 'art/citadel/column.gltf', 'art/citadel/crate.mtl', 'art/citadel/crate.obj', 'art/citadel/stone.png', 'art/citadel/wood.jpg', 'art/goblin.glb'].map((asset) => `${folder}${asset}`);
@@ -111,8 +111,7 @@ test('a piece with a model is picked as its plain token is, and the cells about 
     const goblin = (await tokens()).goblin3;
     const found: unknown[] = [];
     for (const point of [goblin, { x: goblin.x + 0.3, y: goblin.y + 0.3 }, { x: goblin.x + 1, y: goblin.y }, COLUMN, CRATE]) {
-      const at = await page.evaluate((one) => boards.get('main')!.toClient(one), point);
-      await page.mouse.click(at.x, at.y);
+      await click(point);
       found.push(await page.evaluate(() => studio.state.selection));
     }
     await page.evaluate(() => studio.selectEntity(undefined));
@@ -160,8 +159,7 @@ test('a missing model, a missing companion file, a corrupt file and an unsupport
   // The goblin is still a piece to pick, and a cell where scenery would have stood is a cell.
   const pieces = await tokens();
   for (const [point, picked] of [[pieces.goblin3, { entity: 'goblin3' }], [COLUMN, { cell: { x: Math.floor(COLUMN.x), y: Math.floor(COLUMN.y) } }]] as const) {
-    const at = await page.evaluate((one) => boards.get('main')!.toClient(one), point);
-    await page.mouse.click(at.x, at.y);
+    await click(point);
     expect(await page.evaluate(() => studio.state.selection)).toMatchObject(picked);
   }
   await page.evaluate(() => studio.selectEntity(undefined));

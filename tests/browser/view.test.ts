@@ -140,6 +140,44 @@ test('an agent that has died, or isn’t there yet, falls back to Everything, an
   expect(site.errors).toEqual([]);
 });
 
+test('a second match whose board is drawn whole, because the agent in View as is not live there, says so in its caption', async () => {
+  const { page } = site;
+  await site.select('dnd-5e-2024', '@worg-vs-scout');
+  await seek(await played(20));
+  const worg = await agentIn('wild');
+  const early = await page.evaluate(async () => {
+    const beside = (await studio.openBeside(1, '@gatehouse'))!;
+    studio.setTogether(false);
+    return 1 + beside.compiled.scenario.setup.length + 20;
+  });
+  await viewAs(worg);
+  /** Puts the second match at a cursor, and the focus back on the first. */
+  const second = (cursor: number) => page.evaluate((to) => {
+    studio.focusOn('beside');
+    studio.setCursor(to, false, false);
+    studio.focusOn('match');
+  }, cursor);
+  const said = (board: string) => page.locator(`[data-board="${board}"] .board-caption [role="status"]`);
+  // Both have a live worg: each board is its view, and neither says otherwise.
+  await second(early);
+  await site.settle();
+  expect(await page.evaluate(([id]) => [studio.viewer().agent === id, studio.wholeFor(studio.state.beside!, studio.state.otherCursor)], [worg])).toEqual([true, null]);
+  expect([await said('main').count(), await said('partner').count()]).toEqual([0, 0]);
+  // The second match's worg has died by its end: its board is the whole state, and its caption says so.
+  await second(await page.evaluate(() => studio.state.beside!.log.length));
+  await expect.poll(() => said('partner').count()).toBe(1);
+  expect(await said('partner').innerText()).toBe(`${worg} is not live here: showing everything`);
+  expect(await said('main').count()).toBe(0);
+  expect(await page.evaluate(([id]) => [studio.viewer().agent === id, studio.wholeFor(studio.state.beside!, studio.state.otherCursor)], [worg])).toEqual([true, worg]);
+  // The board in focus says it by the control, as before, and not twice.
+  await page.evaluate(() => studio.focusOn('beside'));
+  await expect.poll(() => page.locator('.view-as [role="status"]').count()).toBe(1);
+  expect([await said('main').count(), await said('partner').count()]).toEqual([0, 0]);
+  await page.evaluate(() => studio.closeBeside());
+  await viewAs('all');
+  expect(site.errors).toEqual([]);
+});
+
 test('both boards of a fork take the view', async () => {
   await site.select('battleship', '@harbor');
   const red = await agentIn('red').catch(() => null);

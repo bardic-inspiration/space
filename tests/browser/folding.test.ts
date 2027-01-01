@@ -373,7 +373,7 @@ describe('by keyboard', () => {
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     const length = await page.evaluate(() => studio.watched!.log.length);
-    await page.mouse.click(box.x + box.width / 4, box.y + box.height / 2);
+    await site.tap(box.x + box.width / 4, box.y + box.height / 2);
     expect(await page.evaluate(() => studio.state.cursor)).toBe(Math.round(length / 4));
     await timeline.focus();
     await page.keyboard.press('ArrowRight');
