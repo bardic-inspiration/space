@@ -127,7 +127,8 @@ geometry. Unknown signals and invalid references produce diagnostics.
 `studio/batches/<ruleset>/<variant>/run-<uuid>/`. The folder's path is the
 run's name. Two runs of the same range and variant stay two runs, and both
 are there when the folder is opened again. A new run plays every seed, takes
-nothing from another run and never lands on a folder that exists. A legacy
+nothing from another run and never lands on a folder that exists. The bundled
+examples are held in memory, so their runs last only for the page. A legacy
 `<hash>/` folder beside them is read the same way.
 
 Each folder holds a format-1 `batch.yaml` and a `records.jsonl` with one line

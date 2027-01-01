@@ -50,6 +50,8 @@ The first that differs is the answer, in words that say what to do. The page's c
 
 `decision`, `explain`, `calls` and `branch` reject with `Incompatible` for evidence that is not of the run, and for an index that is no decision. `replay` puts a log through core, which is how a log from elsewhere is accepted.
 
+**An input is named as it stands at each `makeRun`.** Every document of it is hashed at every call, so an input edited in place and given to `makeRun` again is another run, with another hash, and no thread plays it as the run before: a scenario given a limit in place stops at the limit, and a sheet forged in place after a valid run is refused as a forged copy is. An input is not frozen, unlike a log. A run holds the input it was given and the names it had then, so a host leaves the input unchanged while the run stands, and calls `makeRun` after every edit. A run whose input was changed after it was made names what nobody hashed: a thread that has the run loaded plays it as it was, and a fresh one plays it as it is.
+
 A log is hashed once, and frozen through when it is: the list, each entry and every value an entry holds. So the log checked is the log read after, and an attempt to change it in place throws a `TypeError` where it is made. A host that wants another log makes a copy, which is checked as a log of its own.
 
 The same choice made again, with the amounts the log recorded, gives the parent's log. Another legal choice keeps the entries before the decision and gives a match with a record and a hash of its own. A host that keeps a fork keeps its parent and its steps, and never files a rerun as the match it reran.

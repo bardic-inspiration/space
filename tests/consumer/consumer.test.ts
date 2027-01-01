@@ -171,7 +171,7 @@ beforeAll(async () => {
     devDependencies: { typescript: versionOf('typescript'), vite: versionOf('vite') },
   }, null, 2));
 
-  // Installed once to write the lockfile, and then again from the lockfile alone, which checks the tarball's integrity.
+  // Installed once to write the lockfile, and then again from the lockfile alone: the package of the integrity it holds, from npm's cache or from the file.
   run('npm', ['install', '--no-audit', '--no-fund', '--prefer-offline']);
   rmSync(`${consumer}/node_modules`, { recursive: true });
   run('npm', ['ci', '--no-audit', '--no-fund', '--prefer-offline']);

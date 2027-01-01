@@ -5,9 +5,11 @@
 // its first turns are; `npm run parity` plays each to its end.
 
 import { describe, expect, test } from 'vitest';
+import { compileRules, type RunInput } from '../src/engine/input.ts';
 import { Project } from '../src/project/project.ts';
 import { byScenario, coreProject, recordedMatches } from './helpers.ts';
 import { unnamedOrders } from './map-order.ts';
+import { builtCharacter, partyFight } from './party.ts';
 
 describe('a map that core reads in order is part of the run\'s name', async () => {
   const project = await Project.open(coreProject());
@@ -24,4 +26,16 @@ describe('a map that core reads in order is part of the run\'s name', async () =
     expect(asked).toBeGreaterThan(5);
     expect(maps).toBeGreaterThanOrEqual(asked);
   });
+
+  // No recorded scenario has an entrant, and an export is named with its keys sorted as a scenario is.
+  test('a party of two built characters: no map of either export, or of the scenario with their slots, changes the match when turned', async () => {
+    const worg = project.resolve('dnd-5e-2024', '@worg-vs-scout')!.input;
+    const rules = compileRules(worg);
+    const party: RunInput = { ...worg, scenario: partyFight(rules, worg), bind: {}, entrants: { hero: builtCharacter(rules, 'quickFighter'), ally: builtCharacter(rules, 'quickBarbarian') } };
+    const { found, maps, tried: asked } = await unnamedOrders(party, { decisions: 8, tried });
+    expect(found).toEqual([]);
+    // Every map asked about kept the name: the exports' and the scenario's, and none of a rule document, which were tried above.
+    expect(asked).toBe(maps);
+    expect(asked).toBeGreaterThan(500);
+  }, 600000);
 });

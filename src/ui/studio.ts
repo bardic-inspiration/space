@@ -135,7 +135,7 @@ export interface StudioState {
   /** The decision whose options the tester asked to be shown in a view: `<logHash>:<seq>:<agent>`. */
   optionsShown: string;
   refereeTool: { layer: string; value: unknown } | null;
-  /** What is folded and selected in each watched log, by its log. It lasts for the page and is written to no file. */
+  /** What is folded and selected in each watched log, by its log. Each lasts while its log is open (`setFolds`) and is written to no file. */
   folds: ReadonlyMap<readonly GameEvent[], Folds>;
   /** The inspector's sections that are folded. */
   foldedSections: ReadonlySet<InspectorSection>;
