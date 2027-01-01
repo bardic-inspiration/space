@@ -1102,6 +1102,81 @@ describe('the board in a second host, built for /library/maps/', () => {
     await page.close();
   });
 
+  test('refuses a scene and a look that are not what it draws, each with the reason, and goes on showing the scene it had', async () => {
+    const { page, errors } = await opened();
+    const refused = await page.evaluate(() => {
+      const { handle } = maps.mount('left');
+      handle.show(maps.scenes.bridge);
+      const { map } = maps.scenes.bridge;
+      const at = { x: 3, y: 3, z: 3 };
+      const tried = (act: () => void): string => {
+        try {
+          act();
+          return 'taken';
+        } catch (error) {
+          return `${(error as Error).name}: ${(error as Error).message}`;
+        }
+      };
+      const scene = (...tokens: unknown[]) => tried(() => handle.show({ map, tokens } as Scene));
+      return [
+        scene({ id: 'twin', at }, { id: 'twin', at: { x: 4, y: 3, z: 3 } }),
+        scene({ id: 'none', at, size: 0 }),
+        scene({ id: 'half', at, size: 1.5 }),
+        scene({ id: 'adrift', at: { x: 2.5, y: 3, z: 3 } }),
+        scene({ id: 7, at }),
+        scene({ id: 'named', at, label: 7 }),
+        tried(() => handle.show({ map } as Scene)),
+        tried(() => handle.show({ map: { ...map, defaults: undefined }, tokens: [] } as unknown as Scene)),
+        tried(() => handle.show({ map: { ...map, width: 0 }, tokens: [] })),
+        tried(() => handle.setLook({ ink: 'black' })),
+        tried(() => handle.setLook({ background: '#fff' })),
+        tried(() => handle.setLook({ accent: 7 as unknown as string })),
+        tried(() => handle.setLook({ ink: '#1A2b3C', accent: undefined })),
+      ];
+    });
+    expect(refused).toEqual([
+      'TypeError: Two tokens have the id "twin".',
+      'RangeError: The size of "none" is 0: it is a whole number of cells, one or more.',
+      'RangeError: The size of "half" is 1.5: it is a whole number of cells, one or more.',
+      'TypeError: "adrift" needs a cell to stand at.',
+      'TypeError: A token needs an id that is text: 7 is not.',
+      'TypeError: The label of "named" is text: 7 is not.',
+      'TypeError: A scene needs a list of tokens, which may be empty.',
+      'TypeError: A scene needs a map as core resolves one: this one has no defaults.',
+      'TypeError: A scene needs a map with a width and a height.',
+      'TypeError: A look\'s ink is a color written as #rrggbb: black is not.',
+      'TypeError: A look\'s background is a color written as #rrggbb: #fff is not.',
+      'TypeError: A look\'s accent is a color written as #rrggbb: 7 is not.',
+      'taken',
+    ]);
+    // The scene before every refusal is the one on the board: the scout is picked where it stood.
+    await page.evaluate(() => maps.hosts.left.handle.fit());
+    expect(await click(page, 'left', over(await sweep(page, 'left'), { x: 4, y: 2, z: 3 }))).toEqual({ cell: { x: 4, y: 2, z: 3 }, entity: 'scout' });
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('shows whole a scene whose map has the level, after one whose map lacked it dropped the cut', async () => {
+    const { page, errors } = await opened();
+    const levels = async () => [...new Set((await sweep(page, 'left')).map((sample) => sample.cell?.z ?? 0))].sort();
+    await page.evaluate(() => {
+      const { handle } = maps.mount('left');
+      handle.show(maps.scenes.bridge);
+      handle.setLevel(0);
+      handle.fit();
+    });
+    expect(await levels()).toEqual([0]);
+    await page.evaluate(() => {
+      const { handle } = maps.hosts.left;
+      handle.show(maps.scenes.field);
+      handle.show(maps.scenes.bridge);
+      handle.fit();
+    });
+    expect((await levels()).at(-1)).toBe(3);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   test('mounts two boards that answer apart, disposes of one twice, and hears nothing from a canvas that is disposed of or detached', async () => {
     const { page, errors } = await opened();
     await page.evaluate(() => {
@@ -1138,7 +1213,10 @@ describe('the board in a second host, built for /library/maps/', () => {
       handle.dispose();
       handle.dispose();
       handle.show(maps.scenes.field);
+      // What a live board refuses, a disposed one does not look at.
+      handle.show({ map: maps.scenes.field.map, tokens: [{ id: 'twin', at: { x: 0, y: 0 } }, { id: 'twin', at: { x: 1, y: 0 } }] });
       handle.setLevel(9);
+      handle.setLook({ ink: 'black' });
       handle.setLook({ ink: '#000000' });
       handle.setSelection({ entity: 'ogre' });
       handle.fit();

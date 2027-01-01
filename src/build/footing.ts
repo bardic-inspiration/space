@@ -4,10 +4,17 @@
 import { showCell, type Cell, type SpaceMap } from '../core.ts';
 import type { Footprint } from '../present/types.ts';
 
-/** Why it can't stand with its lowest corner there, or null. With no map, core alone says. */
+/**
+ * Why it can't stand with its lowest corner there, or null. A cell and a size are whole numbers, the size one
+ * or more, and a flat map has level 0 alone. With no map, core alone says.
+ */
 export function refusedCell(at: Cell, map: SpaceMap | undefined, size = 1): string | null {
   if (!map) return null;
   const vertical = map.levels !== undefined;
+  const given = [at.x, at.y, ...(at.z === undefined ? [] : [at.z])];
+  if (!given.every(Number.isInteger)) return `A cell is whole numbers: (${given.join(', ')}) is not.`;
+  if (!Number.isInteger(size) || size < 1) return `The size ${size} is not a whole number of cells, one or more.`;
+  if (!vertical && (at.z ?? 0) !== 0) return `The map has no cell (${given.join(', ')}): it has no levels.`;
   const parts = vertical ? ([['x', map.width], ['y', map.height], ['level', map.levels!]] as const) : ([['x', map.width], ['y', map.height]] as const);
   const corner = [at.x, at.y, ...(vertical ? [at.z ?? 0] : [])];
   const where = `(${corner.join(', ')})`;
