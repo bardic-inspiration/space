@@ -318,6 +318,16 @@ describe('what core proves of an entrant (`docs/workers.md`)', () => {
   test('a field that does not carry is refused in its slot, at the field', () => {
     expect(paths(hero((doc) => { doc.entities[0].fields.ability.str = 30; }))).toEqual(['invalid scenario.slots.hero.entities.0.fields.ability']);
   });
+  test('a carried field left out, or of another type, is refused in its slot, at the field', () => {
+    expect(paths(hero((doc) => { delete doc.entities[0].fields.hp; }))).toEqual(['invalid scenario.slots.hero.entities.0.fields.hp']);
+    expect(paths(hero((doc) => { doc.entities[0].fields.hp = 'ten'; }))).toEqual(['type scenario.slots.hero.entities.0.fields.hp']);
+    expect(paths(hero((doc) => { doc.entities[0].fields.hp = 1.5; }))).toEqual(['type scenario.slots.hero.entities.0.fields.hp']);
+  });
+
+  test('a build step dropped is refused at the entity it built, and one that does not replay at the step', () => {
+    expect(paths(hero((doc) => { doc.build.steps.pop(); }))).toEqual(['unknown scenario.slots.hero.entities.0.built']);
+    expect(paths(hero((doc) => { doc.build.steps[0].log.pop(); }))).toEqual(['invalid scenario.slots.hero.build.steps.0']);
+  });
 });
 
 describe('an input core refuses, after one it took', () => {

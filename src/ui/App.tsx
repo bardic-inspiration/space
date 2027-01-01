@@ -269,8 +269,8 @@ function Issues() {
   if (issues.length === 0 && notes.length === 0 && !error && !notice) return null;
   return (
     <div className="issues">
-      {notice && <div className="notice">{notice} <button onClick={() => studio.set({ notice: null })}>Dismiss</button></div>}
-      {error && <div className="issue bad">{error} <button onClick={() => studio.set({ error: null })}>Dismiss</button></div>}
+      {notice && <div className="notice said"><span>{notice}</span> <button onClick={() => studio.set({ notice: null })}>Dismiss</button></div>}
+      {error && <div className="issue bad said"><span>{error}</span> <button onClick={() => studio.set({ error: null })}>Dismiss</button></div>}
       {issues.length > 0 && <div className="issue-head">{issues.length} {issues.length === 1 ? 'error' : 'errors'}: this variant cannot be run until they are fixed. The last good compile stays on the board.</div>}
       {issues.slice(0, 40).map((issue, index) => (
         <button key={index} className="issue bad" onClick={() => window.dispatchEvent(new CustomEvent('studio:goto', { detail: issue }))} title="Open in the editor">
