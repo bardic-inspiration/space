@@ -53,6 +53,8 @@ export interface Site {
   drag(from: BoardPoint, to: BoardPoint, steps?: number): Promise<void>;
   /** Puts the pointer over a board point, where it has settled. */
   hover(point: BoardPoint, on?: Where): Promise<void>;
+  /** Clicks a point of the page that is no board's, such as a place along the timeline, where the test measured it. */
+  tap(x: number, y: number): Promise<void>;
 }
 
 /** Which board of the page a point is on, and which of its boards side by side (`Board.toClient`). */
@@ -109,6 +111,7 @@ export async function openSite(): Promise<Site> {
       await page.mouse.move(b.x, b.y, { steps });
       await page.mouse.up();
     },
+    tap: (x, y) => page.mouse.click(x, y),
     hover: async (point, on) => {
       const spot = await at(point, on);
       await page.mouse.move(spot.x, spot.y);
