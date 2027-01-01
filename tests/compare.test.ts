@@ -196,6 +196,31 @@ describe('a second match beside the first', () => {
     expect(studio.state).toMatchObject({ beside: null, branch: null, focus: 'match' });
   }, 120000);
 
+  test('INV-1: a second match opened from a fork stepped past its fork point, and that fork closed, leave the first match where its board stood', async () => {
+    const match = await open();
+    const stepped = async () => {
+      const branch = (await studio.runFork({ bind: { red: 'random', black: 'random' } }, match.decisions[5]))!;
+      expect(branch.record.logHash).not.toBe(match.record.logHash);
+      for (let i = 0; i < 14; i++) studio.stepDecision(1);
+      // The fork's cursor and its parent's are at the same decision, and at different entries.
+      expect(studio.state).toMatchObject({ focus: 'branch', match });
+      expect(studio.partnerCursor()).not.toBe(studio.state.cursor);
+      return { parent: studio.partnerCursor(), record: JSON.stringify(match.record), log: JSON.stringify(match.log), variant: match.hash };
+    };
+    const after = () => ({ parent: studio.state.cursor, record: JSON.stringify(studio.state.match!.record), log: JSON.stringify(studio.state.match!.log), variant: studio.state.match!.hash });
+
+    let before = await stepped();
+    await studio.openBeside(2);
+    expect(studio.state).toMatchObject({ branch: null, focus: 'match', match });
+    expect(after()).toEqual(before);
+    studio.closeBeside();
+
+    before = await stepped();
+    studio.closeBranch();
+    expect(studio.state).toMatchObject({ branch: null, focus: 'match', match });
+    expect(after()).toEqual(before);
+  }, 120000);
+
   test('INV-1: opening a second match, stepping apart, changing focus and closing it keep the first match’s record, variant hash and cursor', async () => {
     const match = await open();
     seek(match.decisions[6] + 1);

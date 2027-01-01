@@ -649,6 +649,12 @@ export class Studio {
     return index >= to.decisions.length ? to.log.length : cursor >= from.log.length ? to.log.length : to.decisions[index];
   }
 
+  /** Where the first match's board stands while a fork may be open: the other board's cursor when the fork is in focus. */
+  private parentCursor(): number {
+    const { match, branch, focus, cursor } = this.state;
+    return match && branch && focus === 'branch' ? Math.min(this.partnerCursor(), match.log.length) : cursor;
+  }
+
   step(by: number): void {
     this.pause();
     this.setCursor(this.state.cursor + by, false, false);
@@ -872,8 +878,9 @@ export class Studio {
     }
   }
 
+  /** Closes the fork. The first match stays where its board stood, which with the fork in focus is not the fork's cursor. */
   closeBranch(): void {
-    this.set({ branch: null, focus: 'match' });
+    this.set({ branch: null, focus: 'match', cursor: this.parentCursor() });
     this.atCursor();
   }
 
@@ -937,8 +944,8 @@ export class Studio {
       const first = this.state.match!;
       const beside = this.watch(log, record, { hash: run.hash, seed: String(seed), binds: {}, variant, run }, scene.compiled, scene.presentation);
       const forked = this.state.branch !== null;
-      // The first match keeps its cursor. A fork's cursor may lie past its parent's end.
-      const cursor = this.state.focus === 'beside' ? this.state.otherCursor : Math.min(this.state.cursor, first.log.length);
+      // The first match keeps its cursor, which is the other board's when a second match or a fork is in focus.
+      const cursor = this.state.focus === 'beside' ? this.state.otherCursor : this.parentCursor();
       this.set({
         beside, branch: null, focus: 'match', mode: 'run', running: false, cursor, draft: {}, refereeTool: null, decision: null, overlay: null,
         otherCursor: this.state.together ? sameDecision(first, beside, cursor) : Math.min(log.length, 1 + beside.compiled.scenario.setup.length),

@@ -73,7 +73,7 @@ Six things can go wrong, and each looks like itself:
 
 | What | How it arrives |
 |---|---|
-| Core refuses the input | The promise rejects with `InputErrors`. Its `issues` are core's, each with its `code`, `path` and `message`. A host maps the paths to its own fields. An entrant's are under `scenario.slots.<name>`: a slot with no entrant and an entrant with no slot at the slot itself, rules the export was not made under at `.export.ruleset` or `.export.extensions`, a field or a link that its build steps do not give at `.entities.<n>.fields.<field>` or `.links.<n>`, and a step that does not replay at `.build.steps.<n>`. |
+| Core refuses the input | The promise rejects with `InputErrors`. Its `issues` are core's, each with its `code`, `path` and `message`. A host maps the paths to its own fields. [What core proves of an entrant](#what-core-proves-of-an-entrant) says where an entrant's arrive. |
 | The input has a part missing | `makeRun` rejects with `InputErrors` before core is asked. Each issue has the part as its `path`, a `message`, and no `code`. |
 | The host's `onRecord` throws | The batch's `done` rejects with what was thrown. |
 | A seed's match throws | The batch goes on. That seed's record has `error`, and no outcome. |
@@ -81,5 +81,21 @@ Six things can go wrong, and each looks like itself:
 | The work is stopped | A play rejects with `Cancelled`. A batch resolves with `cancelled: true`. |
 
 A worker that fails rejects with a plain `Error`.
+
+### What core proves of an entrant
+
+Core replays an export's build steps and holds the export to what they left, but not all of it. A field or a relation that the ruleset declares `carry: true` is one that play may change after the build, so core takes it as the export gives it, held only to its type and to the checks of its kind. In D&D a creature's `hp` carries, and so do `wields` and `dons`: a sheet's hit points, and what it wields and wears, are not proven by the build. A host that must not take them from a stranger checks them itself. Core's [`format.md`](https://github.com/bardic-inspiration/core/blob/d9de106239b048b525c7217ceea5d114017ab8b7/docs/format.md#exports) lists what else an import leaves to the engine.
+
+| Of an entrant | Core's answer | The issue's path |
+|---|---|---|
+| A slot with no entrant, or an entrant for no slot | Refused | `scenario.slots.<name>` |
+| Rules the export was not made under | Refused | `scenario.slots.<name>.export.ruleset` or `.export.extensions` |
+| A step that does not replay | Refused | `scenario.slots.<name>.build.steps.<n>` |
+| A field that does not carry, other than as its step left it | Refused | `scenario.slots.<name>.entities.<n>.fields.<field>` |
+| A link of a relation that does not carry, added, dropped or changed | Refused | `scenario.slots.<name>.links.<n>` |
+| A carried field with another value of its type, or a link of a carried relation added or dropped | Taken | |
+| A carried field with a value a check of its kind refuses, as hit points above their maximum | Refused | `scenario.entities.<id>` |
+
+The last path is outside `scenario.slots`, and its `<id>` is the one the entity has in the new match. That is the id it was exported with, or `<kind>#<n>` when that id was taken. So of two characters both exported as `hero`, in the slots `hero` and `ally`, the ally's refusal arrives at `scenario.entities.hero` and the hero's at `scenario.entities.creature#1`.
 
 A raw log holds what no one agent sees. It is for the tester in front of the page. A host keeps it out of telemetry and out of what it gives a seat's driver.
