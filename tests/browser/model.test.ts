@@ -187,9 +187,10 @@ test('the renderer\'s counts of geometries and textures go back to what they wer
   const none = await counts();
   await look('illustrated', HELD);
   const stood = await counts();
-  // A geometry for each model, and a texture for the column's stone and the crate's wood beside the five images.
+  // A geometry for each model, and a texture for the column's stone and the crate's wood beside the five images. The
+  // counters of the fighter and the cleric are given back, whose faces are their images.
   expect(stood.geometries).toBeGreaterThanOrEqual(plain.geometries + 3);
-  expect(stood.textures).toBeGreaterThanOrEqual(plain.textures + 7);
+  expect(stood.textures).toBe(plain.textures + 5);
   await look('default', 0);
   expect(await counts()).toEqual(plain);
   await look('illustrated', HELD);
@@ -197,6 +198,32 @@ test('the renderer\'s counts of geometries and textures go back to what they wer
   expect(await counts()).toEqual(none);
   await look('default', 0);
   expect(await counts()).toEqual(plain);
+});
+
+test('a look holds the same textures whether a frame drew a counter before its image was read or not', async () => {
+  await look('default', 0);
+  const plain = await counts();
+  /** Chooses the look with every frame late by a time, and gives the textures the renderer then holds. */
+  const lateBy = async (ms: number) => {
+    await page.evaluate((late) => {
+      const own = window.requestAnimationFrame.bind(window);
+      const held = window as unknown as { ownFrame?: typeof own };
+      held.ownFrame = own;
+      window.requestAnimationFrame = (callback) => own(() => { setTimeout(() => callback(performance.now()), late); });
+    }, ms);
+    await look('none', 0);
+    await look('illustrated', HELD);
+    const textures = (await counts()).textures;
+    await page.evaluate(() => {
+      const held = window as unknown as { ownFrame?: typeof window.requestAnimationFrame };
+      window.requestAnimationFrame = held.ownFrame!;
+    });
+    await look('default', 0);
+    expect(await counts()).toEqual(plain);
+    return textures;
+  };
+  // With no lateness a frame draws the counters first, here; 40 ms and more and the images are read first.
+  expect([await lateBy(0), await lateBy(40), await lateBy(150)]).toEqual([plain.textures + 5, plain.textures + 5, plain.textures + 5]);
 });
 
 test('the Citadel with its models, in both themes, upright and tilted, at desktop width and at 390 px', async () => {

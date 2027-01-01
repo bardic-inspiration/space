@@ -821,6 +821,7 @@ export class Studio {
     const run = this.run;
     if (!parent || !run) return null;
     this.pause();
+    this.opening = null;
     this.set({ running: true, error: null, ...notice });
     try {
       const { log, record } = await this.sessionClient.branch(run, evidenceFor(parent), at, steps, parent.binds);
@@ -860,6 +861,7 @@ export class Studio {
     if (!run || !compiled) return;
     this.pause();
     const closed = this.makeWayForFork().notice ?? '';
+    this.opening = null;
     this.set({ running: true, error: null });
     try {
       const chain = chainOf(this.forks(), id);
@@ -978,7 +980,7 @@ export class Studio {
   /**
    * Makes any open of a second match that is still pending unwanted, and gives the turn after it. The open
    * leaves without a word, so `running` is put down here if it held it: a play that takes `running` after
-   * this keeps it.
+   * this keeps it, and so does a fork, which takes `running` from the open as it starts.
    */
   private dropOpen(): number {
     if (this.opening === this.besides) this.set({ running: false });

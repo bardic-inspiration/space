@@ -169,6 +169,36 @@ test('a second match whose board is drawn whole, because the agent in View as is
   expect(await said('partner').innerText()).toBe(`${worg} is not live here: showing everything`);
   expect(await said('main').count()).toBe(0);
   expect(await page.evaluate(([id]) => [studio.viewer().agent === id, studio.wholeFor(studio.state.beside!, studio.state.otherCursor)], [worg])).toEqual([true, worg]);
+  // At 390 px with a panel open the boards stand side by side, and the sentence is whole inside its own board.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const panel of ['log', 'inspect'] as const) {
+    await page.evaluate((open) => studio.set({ panel: open }), panel);
+    await site.settle();
+    const [sentence, board, other] = await page.evaluate(() => {
+      const box = (selector: string) => {
+        const element = document.querySelector(selector)!;
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        return { left, right, top, bottom, cut: element.scrollWidth > element.clientWidth + 1 };
+      };
+      return [box('[data-board="partner"] .board-caption [role="status"]'), box('[data-board="partner"]'), box('[data-board="main"]')];
+    });
+    expect(board.left, panel).toBeGreaterThanOrEqual(other.right - 1);
+    expect(sentence.left, panel).toBeGreaterThanOrEqual(board.left);
+    expect(sentence.right, panel).toBeLessThanOrEqual(board.right);
+    expect(sentence.bottom, panel).toBeLessThanOrEqual(board.bottom);
+    expect(sentence.cut, panel).toBe(false);
+    expect(await said('partner').innerText()).toBe(`${worg} is not live here: showing everything`);
+  }
+  await page.evaluate(() => studio.set({ panel: null }));
+  // With room, it stays on the caption's one line: a window wide enough for the whole caption in any font.
+  await page.setViewportSize({ width: 3200, height: 900 });
+  await site.settle();
+  expect(await page.evaluate(() => {
+    const top = (selector: string) => Math.round(document.querySelector(`[data-board="partner"] .board-caption ${selector}`)!.getBoundingClientRect().bottom);
+    return top('[role="status"]') - top('.to-decide');
+  })).toBeLessThanOrEqual(3);
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await site.settle();
   // The board in focus says it by the control, as before, and not twice.
   await page.evaluate(() => studio.focusOn('beside'));
   await expect.poll(() => page.locator('.view-as [role="status"]').count()).toBe(1);

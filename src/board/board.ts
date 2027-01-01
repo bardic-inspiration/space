@@ -307,6 +307,23 @@ export class Board {
     this.setMarks(this.marked);
   }
 
+  /**
+   * Gives back to the renderer what was painted here and nothing in the scene is drawn with any more: the counter
+   * that stood in for a piece until its image was read. So a look holds the same textures whether a frame drew that
+   * counter or not. The painting itself is kept, and is the renderer's again if something is drawn with it.
+   */
+  private releaseUnused(): void {
+    const drawn = new Set<THREE.Texture>();
+    this.scene.traverse((object) => {
+      const material = (object as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const one of material === undefined ? [] : [material].flat()) {
+        const map = (one as THREE.MeshBasicMaterial).map;
+        if (map) drawn.add(map);
+      }
+    });
+    for (const texture of this.textures.values()) if (!drawn.has(texture)) texture.dispose();
+  }
+
   private redraw(): void {
     if (this.state) this.show(this.state, { map: this.given });
   }
@@ -759,6 +776,7 @@ export class Board {
       this.artDue = false;
       this.redraw();
       this.drawSelection();
+      this.releaseUnused();
     }
     let moving = false;
     for (const [object, glide] of this.glides) {

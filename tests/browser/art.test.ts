@@ -231,7 +231,7 @@ test('the renderer\'s count of textures goes back to what it was after a switch 
   await look('none', 0);
   const none = await count();
   await look('illustrated', HELD);
-  // The images and what the models bring, and with them the counters that stood in while they were read, if a frame showed those.
+  // The images and what the models bring. The counters that stood in while they were read are given back (`model.test.ts`).
   expect(await count()).toBeGreaterThan(plain);
   await look('default', 0);
   expect(await count()).toBe(plain);
