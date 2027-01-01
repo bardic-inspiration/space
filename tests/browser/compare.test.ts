@@ -192,6 +192,62 @@ test.each(['log', 'inspect'] as const)('at 390 px with the %s panel open, two ma
   expect(site.errors).toEqual([]);
 }, 120000);
 
+// The longest the Studio says with two boards up: a batch row opened beside from a fork, a row that no longer plays as recorded, and an error of that length.
+const LONG: [what: string, set: { notice?: string; error?: string }][] = [
+  ['the notice of a batch row opened beside from a fork', { notice: 'The fork was closed: a second match takes its place beside the first. Seed 2 regenerated to its record\'s logHash, cfa93185a1b2c3d4.' }],
+  ['a longer notice', { notice: 'Seed 2 no longer plays as its record says (cfa93185a1b2c3d4 then, 0f1e2d3c4b5a6978 now): the core commit has changed since. The fork was closed: a second match takes its place.' }],
+  ['an error as long', { error: 'Seed 2 of this run cannot be opened beside: its variant no longer resolves to the hash it was played on, 7c1b204daa1662b4, so the record is not its match.' }],
+  ['a notice and an error together', { notice: 'The fork was closed: a second match takes its place beside the first. Seed 2 regenerated to its record\'s logHash, cfa93185a1b2c3d4.', error: 'Seed 2 of this run cannot be opened beside: its variant no longer resolves to the hash it was played on, 7c1b204daa1662b4, so the record is not its match.' }],
+];
+
+test.each(LONG)('at 390 px with a panel open and two matches, %s is held to two lines with Dismiss in sight, and the boards keep their floor', async (_what, said) => {
+  const { page } = site;
+  await site.select('dnd-5e-2024', '@sunken-crypt');
+  await page.evaluate(async () => {
+    studio.set({ mode: 'run', panel: null, notice: null, error: null, together: true });
+    await studio.openBeside(2);
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate((set) => { studio.set({ panel: 'inspect', notice: null, error: null, ...set }); }, said);
+  await page.evaluate(() => boards.forEach((held) => held.fit()));
+  await site.settle();
+  const measured = () => page.evaluate(() => {
+    const strip = document.querySelector('.issues')!;
+    const box = (element: Element) => { const { top, bottom, left, right, height } = element.getBoundingClientRect(); return { top, bottom, left, right, height }; };
+    return {
+      strip: box(strip), shown: strip.clientHeight, whole: strip.scrollHeight,
+      line: parseFloat(getComputedStyle(strip).lineHeight),
+      dismiss: [...strip.querySelectorAll('button')].map(box),
+      boards: ['main', 'partner'].map((held) => [box(document.querySelector(`[data-board="${held}"]`)!).height, box(document.querySelector(`[data-board="${held}"] .board-host`)!).height]),
+    };
+  });
+  const inSight = (held: Awaited<ReturnType<typeof measured>>, button = held.dismiss[0]) => button.top >= held.strip.top && button.bottom <= held.strip.bottom && button.left >= held.strip.left && button.right <= held.strip.right;
+  const first = await measured();
+  // More is written than shows: two whole lines of it do, and the rest is scrolled to.
+  expect(first.whole).toBeGreaterThan(first.shown);
+  expect(first.shown).toBeGreaterThanOrEqual(2 * first.line);
+  expect(first.shown).toBeLessThan(3 * first.line);
+  expect(inSight(first)).toBe(true);
+  // As large a target as it is with one board.
+  expect(first.dismiss[0].height).toBeGreaterThanOrEqual(28);
+  for (const [board, map] of first.boards) {
+    expect(board).toBeGreaterThanOrEqual(160);
+    expect(map).toBeGreaterThanOrEqual(120);
+  }
+  await page.screenshot({ path: `${shots}compare-long-${Object.keys(said).join('-')}-${first.whole}-390.png` });
+  // Scrolled to its end, the strip still shows a Dismiss: the last one's.
+  await page.evaluate(() => { const strip = document.querySelector('.issues')!; strip.scrollTop = strip.scrollHeight; });
+  const last = await measured();
+  expect(inSight(last, last.dismiss.at(-1))).toBe(true);
+  await page.evaluate(() => { document.querySelector('.issues')!.scrollTop = 0; });
+  // And it is the button a tester reaches: a click there dismisses.
+  for (const _ of first.dismiss) await page.locator('.issues button', { hasText: 'Dismiss' }).first().click();
+  expect(await page.evaluate(() => [studio.state.notice, studio.state.error])).toEqual([null, null]);
+  await page.evaluate(() => { studio.set({ panel: null }); studio.closeBeside(); });
+  await page.setViewportSize({ width: 1500, height: 900 });
+  expect(site.errors).toEqual([]);
+}, 120000);
+
 test.each(SUBJECTS)('two seeds of a %s position show side by side at desktop width and at 390 px, in both themes, with each caption inside its board', async (name, ruleset, variant, at) => {
   const { page } = site;
   await site.select(ruleset, variant);

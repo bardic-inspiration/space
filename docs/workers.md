@@ -86,16 +86,18 @@ A worker that fails rejects with a plain `Error`.
 
 ### What core proves of an entrant
 
-Core replays an export's build steps and holds the export to what they left, but not all of it. A field or a relation that the ruleset declares `carry: true` is one that play may change after the build, so core takes it as the export gives it, held only to its type and to the checks of its kind. In D&D a creature's `hp` carries, and so do `wields` and `dons`: a sheet's hit points, and what it wields and wears, are not proven by the build. A host that must not take them from a stranger checks them itself. Core's [`format.md`](https://github.com/bardic-inspiration/core/blob/d9de106239b048b525c7217ceea5d114017ab8b7/docs/format.md#exports) lists what else an import leaves to the engine.
+Core replays an export's build steps and holds the export to what they left, but not all of it. A field or a relation that the ruleset declares `carry: true` is one that play may change after the build, so core takes the value the export gives it, held only to its type and to the checks of its kind. The field must still be there. In D&D a creature's `hp` carries, and so do `wields` and `dons`: a sheet's hit points, and what it wields and wears, are not proven by the build. A host that must not take them from a stranger checks them itself. Core's [`format.md`](https://github.com/bardic-inspiration/core/blob/d9de106239b048b525c7217ceea5d114017ab8b7/docs/format.md#exports) lists what else an import leaves to the engine.
 
 | Of an entrant | Core's answer | The issue's path |
 |---|---|---|
 | A slot with no entrant, or an entrant for no slot | Refused | `scenario.slots.<name>` |
 | Rules the export was not made under | Refused | `scenario.slots.<name>.export.ruleset` or `.export.extensions` |
 | A step that does not replay | Refused | `scenario.slots.<name>.build.steps.<n>` |
+| A step left out | Refused | `scenario.slots.<name>.entities.<n>.built`, the entity that step built |
 | A field that does not carry, other than as its step left it | Refused | `scenario.slots.<name>.entities.<n>.fields.<field>` |
 | A link of a relation that does not carry, added, dropped or changed | Refused | `scenario.slots.<name>.links.<n>` |
 | A carried field with another value of its type, or a link of a carried relation added or dropped | Taken | |
+| A carried field left out, or with a value of another type | Refused | `scenario.slots.<name>.entities.<n>.fields.<field>` |
 | A carried field with a value a check of its kind refuses, as hit points above their maximum | Refused | `scenario.entities.<id>` |
 
 The last path is outside `scenario.slots`, and its `<id>` is the one the entity has in the new match. That is the id it was exported with, or `<kind>#<n>` when that id was taken. So of two characters both exported as `hero`, in the slots `hero` and `ally`, the ally's refusal arrives at `scenario.entities.hero` and the hero's at `scenario.entities.creature#1`.

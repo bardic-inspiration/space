@@ -9,6 +9,7 @@ import { InputErrors, SessionClient } from '../src/engine/client.ts';
 import { BatchPool } from '../src/engine/client.ts';
 import { canonical, compileInput, makeRun, rulesHash, variantHash, written, type RunInput } from '../src/engine/input.ts';
 import { StateCache } from '../src/log/cursor.ts';
+import { MemoryFiles } from '../src/project/files.ts';
 import { Project } from '../src/project/project.ts';
 import { coreProject, exampleProject } from './helpers.ts';
 import { useThreads } from './threads.ts';
@@ -100,6 +101,21 @@ describe('a run', () => {
     expect([cold.hash, cold.rules]).toEqual([warm.hash, warm.rules]);
   });
 
+  test('hashes only the documents an edit replaced', async () => {
+    await makeRun(dnd);
+    const scenario = { ...(dnd.scenario as Doc), note: 'edited' };
+    const module = { ...(dnd.modules[0] as Doc), note: 'edited' };
+    const edited = { ...dnd, scenario, modules: [module, ...dnd.modules.slice(1)] };
+    const documents = [edited.kit, edited.ruleset, ...edited.modules, ...edited.extensions, ...edited.behaviors, ...edited.content, edited.scenario, ...Object.values(edited.maps)];
+    const texts = new Set(documents.flatMap((doc) => [canonical(doc), written(doc)]));
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    await makeRun(edited);
+    const hashed = digest.mock.calls.map(([, data]) => new TextDecoder().decode(data as Uint8Array)).filter((text) => texts.has(text));
+    digest.mockRestore();
+    // A rule document is named with its keys as written, and the scenario with its keys sorted.
+    expect(hashed.sort()).toEqual([written(module), canonical(scenario)].sort());
+  });
+
   test('takes a new name for each document edited in place since the run before, and a new rules name only for one the rules are compiled from', async () => {
     type Open = Record<string, any>;
     const input = structuredClone(dnd) as Open as RunInput & Record<keyof RunInput, any>;
@@ -135,12 +151,33 @@ describe('a run', () => {
   });
 
   test('names the input as it stands when the run is asked for, whatever is changed while the names are worked out', async () => {
-    const input = structuredClone(yard) as RunInput & { scenario: Record<string, unknown> };
-    const asked = makeRun(input);
-    input.scenario.note = 'after';
-    const run = await asked;
-    delete input.scenario.note;
-    expect(run.hash).toBe((await makeRun(yard)).hash);
+    type Open = Record<string, any>;
+    const input = structuredClone(dnd) as Open as RunInput & Record<keyof RunInput, any>;
+    const [map] = Object.keys(input.maps);
+    const names = { run: async () => { const run = await makeRun(input); return [run.hash, run.rules]; }, variant: async () => [await variantHash(input)], rules: async () => [await rulesHash(input)] };
+    // Every part a name is made from, edited in place and put back once the name is in.
+    const edits: [string, () => () => void][] = [
+      ['the kit', () => { input.kit.note = 1; return () => { delete input.kit.note; }; }],
+      ['the ruleset', () => { input.ruleset.note = 1; return () => { delete input.ruleset.note; }; }],
+      ...(['modules', 'behaviors', 'content'] as const).flatMap((list): [string, () => () => void][] => [
+        [`a document of ${list}`, () => { input[list][0].note = 1; return () => { delete input[list][0].note; }; }],
+        [`the list of ${list}`, () => { const held = input[list].pop(); return () => { input[list].push(held); }; }],
+      ]),
+      ['the list of extensions', () => { input.extensions.push({}); return () => { input.extensions.pop(); }; }],
+      ['the scenario', () => { input.scenario.note = 1; return () => { delete input.scenario.note; }; }],
+      ['a map document', () => { input.maps[map].note = 1; return () => { delete input.maps[map].note; }; }],
+      ['a binding', () => { input.bind.note = 'random'; return () => { delete input.bind.note; }; }],
+    ];
+    for (const [name, ask] of Object.entries(names)) {
+      const asIs = await ask();
+      for (const [what, edit] of edits) {
+        const asked = ask();
+        const undo = edit();
+        const got = await asked;
+        undo();
+        expect(got, `${name}, ${what}`).toEqual(asIs);
+      }
+    }
   });
 
   test('takes new rules for an edit to any document the rules are compiled from', async () => {
@@ -179,6 +216,65 @@ describe('a run', () => {
     const before = await makeRun(yard);
     const after = await makeRun({ ...yard, seed: '7', look: 'default', presentation: { tokens: {} }, runId: 'r1', at: 12, metrics: { format: 1, metrics: {} } } as RunInput);
     expect([after.hash, after.rules]).toEqual([before.hash, before.rules]);
+  });
+});
+
+// A hash is kept only for a document nothing can change (`settled` in `src/engine/input.ts`), so the
+// Studio's documents are frozen through: a path that wrote to one in place would keep the name it had.
+describe('a document of the Studio\'s project cannot be written to', async () => {
+  /** Every map and list of a document, by its path from the top. */
+  const parts = (doc: unknown, path = ''): [string, object][] => (doc && typeof doc === 'object'
+    ? [[path, doc], ...Object.entries(doc).flatMap(([key, value]) => parts(value, `${path}.${key}`))]
+    : []);
+  /** Every write a host could try on a part throws, and leaves it as it was. */
+  function expectFrozen(what: string, doc: unknown): void {
+    const found = parts(doc);
+    expect(found.length, what).toBeGreaterThan(0);
+    for (const [path, part] of found) {
+      const at = `${what}${path}`;
+      const before = JSON.stringify(part);
+      expect(Object.isFrozen(part), at).toBe(true);
+      const held = part as Record<string, unknown>;
+      const [key] = Object.keys(part);
+      expect(() => { held.note = 1; }, at).toThrow(TypeError);
+      if (key !== undefined) {
+        expect(() => { held[key] = 'other'; }, at).toThrow(TypeError);
+        expect(() => { delete held[key]; }, at).toThrow(TypeError);
+      }
+      if (Array.isArray(part)) expect(() => { part.push(1); }, at).toThrow(TypeError);
+      expect(JSON.stringify(part), at).toBe(before);
+    }
+  }
+  const documents = (input: RunInput): [string, unknown][] => [
+    ['kit', input.kit], ['ruleset', input.ruleset], ['scenario', input.scenario],
+    ...(['modules', 'extensions', 'behaviors', 'content'] as const).flatMap((list) => input[list].map((doc, index): [string, unknown] => [`${list}.${index}`, doc])),
+    ...Object.entries(input.maps).map(([id, doc]): [string, unknown] => [`maps.${id}`, doc]),
+  ];
+
+  test('a file it parsed, in every part of an input', () => {
+    for (const [ruleset, variant] of [['dnd-5e-2024', '@worg-vs-scout'], ['junkyard', '@yard']]) {
+      const found = documents(project.resolve(ruleset, variant)!.input);
+      expect(found.length).toBeGreaterThan(4);
+      for (const [what, doc] of found) expectFrozen(`${ruleset} ${what}`, doc);
+    }
+  });
+
+  test('a scenario with a variant\'s limits laid on it', async () => {
+    const own = await Project.open(exampleProject());
+    own.createVariant('junkyard', 'short', own.variant('junkyard', '@yard')!, 'Short');
+    own.writeVariant('junkyard', 'short', { ...own.variant('junkyard', 'short')!.doc, limits: { maxDecisions: 7 } });
+    const { scenario } = own.resolve('junkyard', 'short')!.input;
+    expect((scenario as { limits: unknown }).limits).toEqual(expect.objectContaining({ maxDecisions: 7 }));
+    expect(scenario).not.toBe(own.resolve('junkyard', '@yard')!.input.scenario);
+    expectFrozen('the scenario', scenario);
+  });
+
+  test('a value its files hand over already parsed, as the bundled examples do', async () => {
+    const path = 'rulesets/x/ruleset.yaml';
+    const value = { a: 1, list: [{ b: 2 }], map: { c: { d: 3 } } };
+    const own = await Project.open(new MemoryFiles({ [path]: 'a: 1\nlist: [{ b: 2 }]\nmap: { c: { d: 3 } }\n' }, 'Held', { [path]: value }));
+    expect(own.doc(path)).toBe(value);
+    expectFrozen('the value', own.doc(path));
   });
 });
 

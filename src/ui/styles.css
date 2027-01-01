@@ -325,8 +325,18 @@ progress { width: 160px; }
   /* A notice or an error there is two lines at most, and takes them from the padding of the tools and the transport, not from the boards. */
   .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split):has(.issues) .transport { padding-block: 4px; }
   .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split):has(.issues) .board-tools { padding-block: 2px 4px; gap: 4px; }
-  .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split) .issues { max-height: 42px; }
-  .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split) .issues :is(.notice, .issue) > button { min-height: 0; height: auto; padding: 0 8px; font-size: 12px; }
+  /* Two whole lines show and the rest is scrolled to: a shadow along the bottom edge says there is more, and is covered at the end. */
+  .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split) .issues {
+    max-height: 42px; padding-block: 1px 0;
+    background:
+      linear-gradient(var(--panel), var(--panel)) bottom / 100% 7px no-repeat local,
+      linear-gradient(transparent, color-mix(in srgb, var(--ink) 40%, transparent)) bottom / 100% 7px no-repeat scroll,
+      var(--panel);
+  }
+  /* Dismiss stands beside its text and stays in the strip wherever the text is scrolled to. */
+  .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split) .issues .said { display: flex; align-items: center; gap: 8px; padding: 0; }
+  .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split) .issues .said > span { flex: 1; min-width: 0; }
+  .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split) .issues .said > button { flex: none; position: sticky; top: 0; bottom: 0; }
 }
 @media (max-height: 540px) {
   .top { display: flex; justify-content: space-between; }
