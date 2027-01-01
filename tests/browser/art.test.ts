@@ -15,7 +15,7 @@ declare const boards: Map<string, Board>;
 declare const assetReads: string[];
 declare const FolderFiles: new (handle: FileSystemDirectoryHandle) => ProjectFiles;
 
-const { page, errors, select, settle } = await openSite();
+const { page, errors, select, settle, click } = await openSite();
 const PF = 'pathfinder-2e-slice';
 // Five images, three models, and the buffer, the `.mtl` and the two textures the models read beside them.
 const CITADEL_ART = ['art/citadel/column.bin', 'art/citadel/column.gltf', 'art/citadel/crate.mtl', 'art/citadel/crate.obj', 'art/citadel/floor.webp', 'art/citadel/rug.jpg', 'art/citadel/stone.png', 'art/citadel/wood.jpg', 'art/cleric.png', 'art/fighter.png', 'art/goblin.glb', 'art/goblin.png'].map((asset) => `studio/presentation/${PF}/${asset}`);
@@ -54,10 +54,6 @@ const colors = (points: { x: number; y: number }[]) => page.evaluate(async (at) 
 }, points);
 
 const selected = () => page.evaluate(() => studio.state.selection);
-const click = async (point: { x: number; y: number }) => {
-  const at = await page.evaluate((one) => boards.get('main')!.toClient(one), point);
-  await page.mouse.click(at.x, at.y);
-};
 const tokens = () => page.evaluate(() => {
   const { presentation, match, cursor } = studio.state;
   return Object.fromEntries(presentation!.layout(match!.cache.at(cursor)).flatMap(({ items }) => items).filter((item) => item.entity && item.point).map((item) => [item.entity!, item.point!]));

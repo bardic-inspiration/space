@@ -8,17 +8,13 @@ import { openSite, shots } from './site.ts';
 declare const studio: Studio;
 declare const boards: Map<string, Board>;
 
-const { page, errors, select, settle, inked } = await openSite();
+const site = await openSite();
+const { page, errors, select, settle, inked } = site;
 
-/** Where a cell's middle is on the screen, on the sea of a seat. */
-const client = (x: number, y: number, sea: string) =>
-  page.evaluate(([cx, cy, key]) => boards.get('main')!.toClient({ x: (cx as number) + 0.5, y: (cy as number) + 0.5 }, key as string), [x, y, sea]);
+/** Clicks a cell's middle, on the sea of a seat. */
 const click = async (x: number, y: number, sea: string) => {
   await page.evaluate(() => studio.selectEntity(undefined));
-  // The inspector opens and closes with the selection, which resizes the board.
-  await settle();
-  const spot = await client(x, y, sea);
-  await page.mouse.click(spot.x, spot.y);
+  await site.click({ x: x + 0.5, y: y + 0.5 }, { key: sea });
 };
 const selected = () => page.evaluate(() => studio.state.selection);
 const toEnd = () => page.evaluate(() => studio.setCursor(studio.state.match!.log.length));

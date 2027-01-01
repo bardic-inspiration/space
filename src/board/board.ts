@@ -635,6 +635,17 @@ export class Board {
         if (described) this.onPointer?.(described);
       } else if (!drag.moved && event.button === 0) this.onPick?.(described?.pick ?? null, described?.cell ?? null);
     }, { signal });
+    // The browser takes a gesture back, or the capture goes: no release will come, so this is its end.
+    // A tool that took the gesture is told of a release, and a pan stops with nothing picked.
+    const dropped = (event: PointerEvent) => {
+      const drag = this.drag;
+      this.drag = null;
+      if (!drag || drag.pan) return;
+      const described = describe(event, 'up');
+      if (described) this.onPointer?.(described);
+    };
+    canvas.addEventListener('pointercancel', dropped, { signal });
+    canvas.addEventListener('lostpointercapture', dropped, { signal });
     canvas.addEventListener('pointerleave', () => this.onHover?.(null), { signal });
     canvas.addEventListener('wheel', (event) => {
       event.preventDefault();

@@ -242,6 +242,8 @@ export class Studio {
   private flight: { hash: string } | null = null;
   /** The latest second match asked for: one that comes after another was asked for, or after the first match changed, is dropped. */
   private besides = 0;
+  /** The turn of the open that holds `running`, while it is the newest: what drops it gives `running` back. */
+  private opening: number | null = null;
   /** A tool that takes the board's pointer: the map editor's brush, entity placement. */
   tool: ((event: BoardPointer) => boolean) | null = null;
   /** What the page holds compiled, as each worker holds its own. */
@@ -544,6 +546,16 @@ export class Studio {
     const truth = watched.cache.at(cursor);
     const { agent } = this.viewer();
     return agent !== undefined && isLive(watched.compiled.registry, truth, agent) ? viewFor(watched.compiled, truth, agent) : truth;
+  }
+
+  /**
+   * The agent in View as that a watched match is drawn whole for, because it isn't live there at the cursor,
+   * or `null`. The agent is the focused log's (`viewer`), so this is for the board beside it, whose caption
+   * says so: the one in focus gives `gone`, and the control says that.
+   */
+  wholeFor(watched: Watched, cursor: number): string | null {
+    const { agent } = this.viewer();
+    return agent !== undefined && !isLive(watched.compiled.registry, watched.cache.at(cursor), agent) ? agent : null;
   }
 
   /**
@@ -916,7 +928,7 @@ export class Studio {
     if (ruleset !== this.state.ruleset) return refuse(`it is a match of ${ruleset}, and the one being watched is of ${this.state.ruleset}: two rulesets share no decisions to step by`);
     if (String(seed).trim() === '') return refuse('it names no seed');
     if (from && failed(from.record)) return refuse(`it failed: ${from.record.error}`);
-    const turn = ++this.besides;
+    const turn = this.dropOpen();
     const { exists, run } = await this.runOf(variant);
     if (turn !== this.besides || this.state.match !== match) return null;
     const stale = from && run && (from.batch.doc.core !== CORE_COMMIT ? 'it was played on another core'
@@ -924,6 +936,7 @@ export class Studio {
     const why = !exists ? (from ? 'its variant is gone' : 'there is no such variant') : !run ? 'its variant has errors' : stale ? `${stale}, so the match can't be regenerated` : null;
     if (why || !run) return refuse(why!);
     this.pause();
+    this.opening = turn;
     this.set({ running: true, error: null });
     const live = () => turn === this.besides && this.state.match?.log === match.log;
     try {
@@ -957,7 +970,19 @@ export class Studio {
       if (turn !== this.besides || error instanceof Cancelled) return null;
       this.set({ running: false });
       return refuse((error as Error).message.replace(/\.$/, ''));
+    } finally {
+      if (this.opening === turn) this.opening = null;
     }
+  }
+
+  /**
+   * Makes any open of a second match that is still pending unwanted, and gives the turn after it. The open
+   * leaves without a word, so `running` is put down here if it held it: a play that takes `running` after
+   * this keeps it.
+   */
+  private dropOpen(): number {
+    if (this.opening === this.besides) this.set({ running: false });
+    return ++this.besides;
   }
 
   /** Opens a batch record's match beside the one being watched: that seed, under that run's variant. */
@@ -970,7 +995,7 @@ export class Studio {
     const { beside, focus, cursor, otherCursor } = this.state;
     if (!beside) return;
     this.pause();
-    this.besides += 1;
+    this.dropOpen();
     this.set({ beside: null, focus: 'match', cursor: focus === 'beside' ? otherCursor : cursor, otherCursor: 0, ...(focus === 'beside' ? { selection: null, overlay: null, decision: null, draft: {} } : {}) });
     this.atCursor();
   }

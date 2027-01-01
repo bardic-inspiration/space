@@ -8,7 +8,7 @@ import { openSite, shots } from './site.ts';
 declare const studio: Studio;
 declare const boards: Map<string, Board>;
 
-const { page, errors, select, settle, cell, inked } = await openSite();
+const { page, errors, select, settle, click, inked } = await openSite();
 
 test('a click on any cell of a Large creature selects it, and the legend follows the cursor', async () => {
   await select('dnd-5e-2024', '@ravine-bridge');
@@ -16,8 +16,7 @@ test('a click on any cell of a Large creature selects it, and the legend follows
   // The hippogriff covers (9, 0) to (10, 1), one level up.
   for (const [x, y] of [[9, 0], [10, 0], [9, 1], [10, 1]]) {
     await page.evaluate(() => studio.selectEntity(undefined));
-    const spot = await cell(x, y);
-    await page.mouse.click(spot.x, spot.y);
+    await click({ x: x + 0.5, y: y + 0.5 });
     await expect.poll(() => page.evaluate(() => studio.state.selection?.entity)).toBe('hippogriff');
   }
   const legend = page.locator('.key [data-layer="terrain"]');

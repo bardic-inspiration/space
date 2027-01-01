@@ -6,7 +6,8 @@ import { openSite } from './site.ts';
 
 declare const studio: Studio;
 
-const { page, errors, answer, select, cell, settle } = await openSite();
+const site = await openSite();
+const { page, errors, answer, select, settle } = site;
 
 const text = (path: string) => page.evaluate((file) => studio.state.project!.text(file)!, path);
 const entities = async (variant: string) => {
@@ -16,13 +17,7 @@ const entities = async (variant: string) => {
   await settle();
 };
 const played = () => page.waitForFunction(() => !studio.state.running && studio.state.match?.hash === studio.state.hash && studio.state.hash !== null && studio.state.issues.length === 0);
-const drag = async (from: [number, number], to: [number, number]) => {
-  const [a, b] = [await cell(...from), await cell(...to)];
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(b.x, b.y, { steps: 4 });
-  await page.mouse.up();
-};
+const drag = (from: [number, number], to: [number, number]) => site.drag({ x: from[0] + 0.5, y: from[1] + 0.5 }, { x: to[0] + 0.5, y: to[1] + 0.5 }, 4);
 
 test('a large creature dragged by each of its cells to each edge stays on the map, and the variant plays', async () => {
   await entities('@worg-vs-scout');

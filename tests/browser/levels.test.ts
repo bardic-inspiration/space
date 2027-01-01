@@ -2,14 +2,12 @@
 // tab leaves the map alone.
 
 import { describe, expect, test } from 'vitest';
-import type { Board } from '../../src/board/board.ts';
 import type { Studio } from '../../src/ui/studio.ts';
 import { openSite } from './site.ts';
 
 declare const studio: Studio;
-declare const boards: Map<string, Board>;
 
-const { page, errors, select, settle, cell } = await openSite();
+const { page, errors, select, settle, drag, hover } = await openSite();
 
 describe('a map with levels', () => {
   test('names a cell by three numbers in the inspector and as the pointer passes, and a flat map by two', async () => {
@@ -28,8 +26,7 @@ describe('a map with levels', () => {
       const column = map.blocksMove.filter((held) => held.x === map.blocksMove[0].x && held.y === map.blocksMove[0].y);
       return { x: column[0].x, y: column[0].y, z: Math.min(Math.max(...column.map((held) => held.z!)) + 1, map.levels! - 1) };
     });
-    const spot = await page.evaluate((at) => boards.get('main')!.toClient({ x: at.x + 0.5, y: at.y + 0.5, h: at.z }), top);
-    await page.mouse.move(spot.x, spot.y);
+    await hover({ x: top.x + 0.5, y: top.y + 0.5, h: top.z });
     await expect.poll(() => page.evaluate(() => studio.state.hover)).toBe(`(${top.x}, ${top.y}, ${top.z})`);
 
     await select('checkers', '@standard');
@@ -48,11 +45,7 @@ describe('a map with levels', () => {
     await page.locator('.tabs button', { hasText: 'Map' }).click();
     expect(await page.locator('[data-testid="map-readonly"]').innerText()).toContain('a map with levels');
     expect(await page.getByRole('button', { name: 'brush' }).count()).toBe(0);
-    const [from, to] = [await cell(2, 1), await cell(5, 1)];
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(to.x, to.y, { steps: 6 });
-    await page.mouse.up();
+    await drag({ x: 2.5, y: 1.5 }, { x: 5.5, y: 1.5 });
     await page.evaluate(() => studio.state.project!.saved());
     expect(await files()).toEqual(before);
     expect(await page.evaluate(() => [studio.state.variant, studio.state.hash])).toEqual(['@pack-ambush', hash]);

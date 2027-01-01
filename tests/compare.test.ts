@@ -291,6 +291,39 @@ describe('a batch row’s Beside', () => {
     await refused(() => studio.besideRecord(batch, batch.records[1]), new RegExp(`^Seed 2 of run ${id} was not opened beside the match: its variant has changed since it was played, so the match can't be regenerated\\.$`));
   }, 180000);
 
+  test('a second match closed, or asked for again and refused, while another is being opened leaves nothing playing, and the seed plays again', async () => {
+    const match = await open();
+    /** Does something once an open has taken the Run button and asked for its match, as a click then would. */
+    const whenPlaying = (act: () => unknown) => {
+      const stop = studio.subscribe(() => {
+        if (!studio.state.running) return;
+        stop();
+        queueMicrotask(act);
+      });
+    };
+    await studio.openBeside(2);
+    whenPlaying(() => studio.closeBeside());
+    expect(await studio.openBeside(3)).toBeNull();
+    expect(studio.state).toMatchObject({ running: false, beside: null, match, error: null });
+
+    // An open that is refused drops the one before it, which held the button.
+    let refusal: Promise<Watched | null> | undefined;
+    whenPlaying(() => { refusal = studio.openBeside(1, 'no-such'); });
+    expect(await studio.openBeside(3)).toBeNull();
+    expect(await refusal).toBeNull();
+    expect(studio.state).toMatchObject({ running: false, beside: null, match });
+    expect(studio.state.error).toMatch(/there is no such variant/);
+
+    // A play that takes the first match's place keeps the button until it ends.
+    whenPlaying(() => void studio.play('4'));
+    expect(await studio.openBeside(3)).toBeNull();
+    expect(studio.state.running).toBe(true);
+    await settled();
+    expect(studio.state).toMatchObject({ running: false, beside: null, seed: '4' });
+    expect(studio.state.match!.record.seed).toBe('4');
+    expect((await studio.openBeside(3))!.record.seed).toBe('3');
+  }, 120000);
+
   test('a match on another map draws on its own board: each holds its own compile, map and look', async () => {
     const match = await open('pathfinder-2e-slice', 'citadel');
     const beside = (await studio.openBeside(1, '@roadside'))!;

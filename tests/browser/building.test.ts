@@ -4,14 +4,13 @@
 
 import { describe, expect, test } from 'vitest';
 import type { Board } from '../../src/board/board.ts';
-import type { BoardPoint } from '../../src/present/types.ts';
 import type { Studio } from '../../src/ui/studio.ts';
 import { openSite, shots } from './site.ts';
 
 declare const studio: Studio;
 declare const boards: Map<string, Board>;
 
-const { page, errors, answer, select, settle } = await openSite();
+const { page, errors, answer, select, settle, click, drag } = await openSite();
 
 const build = async (variant: string, tilt = false) => {
   await select('dnd-5e-2024', variant);
@@ -27,14 +26,6 @@ const file = (id: string) => `studio/variants/dnd-5e-2024/${id}/files/scenarios/
 const written = async (id: string) => {
   await page.waitForFunction((path) => studio.state.project!.has(path), file(id));
   return page.evaluate((path) => studio.state.project!.text(path)!, file(id));
-};
-const client = (point: BoardPoint) => page.evaluate((at) => boards.get('main')!.toClient(at), point);
-const drag = async (from: BoardPoint, to: BoardPoint) => {
-  const [a, b] = [await client(from), await client(to)];
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(b.x, b.y, { steps: 6 });
-  await page.mouse.up();
 };
 
 test('the ring round a selected creature of size 2 goes round its four cells', async () => {
@@ -177,8 +168,7 @@ describe('a creature from content placed by keyboard', () => {
     await build('@ravine-bridge');
     answer('clicked');
     await choose();
-    const spot = await client({ x: 5.5, y: 2.5, h: 3 });
-    await page.mouse.click(spot.x, spot.y);
+    await click({ x: 5.5, y: 2.5, h: 3 });
     expect(await written('clicked')).toMatch(/from: worg, fields: \{ seat: brutes, side: raiders, pos: \[5, 2, \d\] \}/);
     expect(errors).toEqual([]);
   });

@@ -1026,6 +1026,83 @@ describe('the board in a second host, built for /library/maps/', () => {
     await page.close();
   });
 
+  test('ends a gesture that the browser cancels or that loses its capture: a tool that took it is told its release and no more, and a pan stops', async () => {
+    // A page with touch: a long press, a system swipe and a second finger all cancel one.
+    const context = await browser.newContext({ viewport: { width: 1300, height: 640 }, deviceScaleFactor: 1, hasTouch: true });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`${origin}${MAPS}`);
+    await page.click('#open');
+    await page.waitForFunction(() => 'maps' in window);
+    await page.evaluate(() => maps.mount('right').handle.show(maps.scenes.field));
+    // The middle of the field is where four cells meet: a little down and right of it is cell (2, 2).
+    const at = await middle(page, 'right').then(({ x, y }) => ({ x: x + 12, y: y + 12 }));
+    const first = await click(page, 'right', at);
+    expect(first).toEqual({ cell: { x: 2, y: 2 }, entity: null });
+    const devtools = await context.newCDPSession(page);
+    const heard = () => page.evaluate(() => {
+      const host = maps.hosts.right;
+      return { told: host.pointers.map((event) => event.type), picks: host.picks.length };
+    });
+    /** Takes the mouse across the board, as far as a drag that pans a cell and more, and leaves it there. */
+    const hover = async () => {
+      await page.mouse.move(at.x + 10, at.y + 5);
+      await page.mouse.move(at.x + 110, at.y + 40, { steps: 6 });
+    };
+    const ways: Record<string, { cancel(): Promise<unknown>; after(): Promise<unknown>; told: string[] }> = {
+      // The browser takes the touch back: the canvas hears `pointercancel`, then `lostpointercapture`.
+      // The mouse then moves with no button down.
+      'a cancelled touch': {
+        cancel: async () => {
+          await page.mouse.move(at.x - 60, at.y - 30);
+          await devtools.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+          await devtools.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+        },
+        after: async () => undefined,
+        told: ['down', 'up'],
+      },
+      // The capture goes with the button still down, after one move that the canvas had captured: it hears
+      // `lostpointercapture` alone, before the next move.
+      'a lost capture': {
+        cancel: async () => {
+          await page.mouse.move(at.x, at.y);
+          await page.mouse.down();
+          await page.mouse.move(at.x + 1, at.y + 1);
+          await page.evaluate(() => {
+            const { canvas } = maps.hosts.right;
+            for (const id of [1, 2, 3, 4]) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+          });
+        },
+        after: () => page.mouse.up(),
+        told: ['down', 'move', 'up'],
+      },
+    };
+    for (const [way, { cancel, after, told: whole }] of Object.entries(ways)) {
+      for (const claim of [true, false]) {
+        const name = `${way}, ${claim ? 'taken by a tool' : 'left to the board'}`;
+        const before = await page.evaluate((on) => {
+          const host = maps.hosts.right;
+          host.claim = on;
+          host.pointers.length = 0;
+          return host.picks.length;
+        }, claim);
+        await cancel();
+        await hover();
+        await after();
+        // A tool is told the gesture is over, as a release, and nothing of the pointer that moves after it.
+        const { told, picks } = await heard();
+        expect(told, name).toEqual(claim ? whole : ['down']);
+        // Nothing was picked, and the board did not pan under the mouse: the same point is the same cell.
+        expect(picks, name).toBe(before);
+        await page.evaluate(() => { maps.hosts.right.claim = false; });
+        expect(await click(page, 'right', at), name).toEqual(first);
+      }
+    }
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
   test('INV-1: fitting, zooming, tilting, cutting at a level, selecting and changing the look keep the record\'s bytes, the variant hash and the cursor, and the scene as it was given', async () => {
     const { page, errors } = await opened();
     const got = await page.evaluate(async () => {

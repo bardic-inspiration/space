@@ -8,6 +8,7 @@ import { chromium, type Page } from 'playwright';
 import { preview } from 'vite';
 import { afterAll } from 'vitest';
 import type { Board } from '../../src/board/board.ts';
+import type { BoardPoint } from '../../src/present/types.ts';
 import type { Studio } from '../../src/ui/studio.ts';
 import { recordedMatches } from '../helpers.ts';
 
@@ -38,8 +39,26 @@ export interface Site {
   settle(): Promise<unknown>;
   /** How many colors the board's canvas shows: one that drew nothing is all one color. */
   inked(board?: string): Promise<number>;
-  /** Where a cell's middle is on the screen. */
+  /**
+   * Where a board point is on the screen, once it has been in one place for two frames running: a selection
+   * opens and closes the inspector, which moves the board a frame or two later. Every pointer a test puts on
+   * a board goes through here (`tests/pointer.test.ts`).
+   */
+  at(point: BoardPoint, on?: Where): Promise<{ x: number; y: number }>;
+  /** Where a cell's middle is on the screen, settled as `at` has it. */
   cell(x: number, y: number): Promise<{ x: number; y: number }>;
+  /** Clicks a board point, where it has settled. */
+  click(point: BoardPoint, on?: Where): Promise<void>;
+  /** Presses on one board point and releases on another, through `steps` moves. Both are read before the press. */
+  drag(from: BoardPoint, to: BoardPoint, steps?: number): Promise<void>;
+  /** Puts the pointer over a board point, where it has settled. */
+  hover(point: BoardPoint, on?: Where): Promise<void>;
+}
+
+/** Which board of the page a point is on, and which of its boards side by side (`Board.toClient`). */
+export interface Where {
+  board?: string;
+  key?: string;
 }
 
 /** Serves the built site and opens it, for the file that calls this at its top level. Both close after its tests. */
@@ -64,8 +83,36 @@ export async function openSite(): Promise<Site> {
   const url = server.resolvedUrls!.local[0];
   await page.goto(url);
   await page.waitForFunction(() => studio.state.match !== null);
+  const at: Site['at'] = (point, on = {}) => page.evaluate(async ([one, board, key]) => {
+    const read = () => boards.get(board ?? 'main')!.toClient(one, key);
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    // Read in a frame's callbacks only: a frame is what lets a changed layout reach the board.
+    await frame();
+    let last = read();
+    for (;;) {
+      await frame();
+      const now = read();
+      if (now.x === last.x && now.y === last.y) return now;
+      last = now;
+    }
+  }, [point, on.board, on.key] as const);
   return {
-    page, url, errors,
+    page, url, errors, at,
+    click: async (point, on) => {
+      const spot = await at(point, on);
+      await page.mouse.click(spot.x, spot.y);
+    },
+    drag: async (from, to, steps = 6) => {
+      const [a, b] = [await at(from), await at(to)];
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move(b.x, b.y, { steps });
+      await page.mouse.up();
+    },
+    hover: async (point, on) => {
+      const spot = await at(point, on);
+      await page.mouse.move(spot.x, spot.y);
+    },
     answer: (text) => { answer = text; },
     confirm: (yes) => { confirms = yes; },
     select: (ruleset, variant) => page.evaluate(async ([r, v]) => {
@@ -93,6 +140,6 @@ export async function openSite(): Promise<Site> {
       for (let i = 0; i < pixels.length; i += 4) colors.add((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]);
       return colors.size;
     }, name),
-    cell: (x, y) => page.evaluate(([cx, cy]) => boards.get('main')!.toClient({ x: cx + 0.5, y: cy + 0.5 }), [x, y]),
+    cell: (x, y) => at({ x: x + 0.5, y: y + 0.5 }),
   };
 }
