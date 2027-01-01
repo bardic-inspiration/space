@@ -171,7 +171,7 @@ test('a second match whose board is drawn whole, because the agent in View as is
   expect(await page.evaluate(([id]) => [studio.viewer().agent === id, studio.wholeFor(studio.state.beside!, studio.state.otherCursor)], [worg])).toEqual([true, worg]);
   // At 390 px with a panel open the boards stand side by side, and the sentence is whole inside its own board.
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const panel of ['log', 'inspector'] as const) {
+  for (const panel of ['log', 'inspect'] as const) {
     await page.evaluate((open) => studio.set({ panel: open }), panel);
     await site.settle();
     const [sentence, board, other] = await page.evaluate(() => {
