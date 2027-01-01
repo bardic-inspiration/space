@@ -79,6 +79,10 @@ sections:
   - { on: { global: hand }, title: "Hand {value}" }
 
 sentences:
+  # A report whose field a sentence takes a face of holds cards: the inspector draws it so too.
+  observe:
+    hand: "{agent.seat} is told their hand: {fields.cards.face}"
+    trick: "{agent.seat} is told trick {fields.number}: {fields.cards.face}"
   intent:
     blindNil: "{seat} bids nil blind"
     look: "{seat} looks at the cards"

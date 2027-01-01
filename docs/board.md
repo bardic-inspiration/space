@@ -1,6 +1,6 @@
 # The board
 
-How a map with levels is drawn, how pieces stand on it, how a map is drawn more than once, and how card tables and piece games are laid out. The rest of the board is in [`studio.md`](studio.md#board-view).
+How a map with levels is drawn, how pieces stand on it, how a map is drawn more than once, and how card tables and piece games are laid out. The rest of the board is in [`studio.md`](studio.md#board-view). A site that is not the Studio mounts the same board on a map and tokens of its own: [the board in a page of your own](package.md#the-board-in-a-page-of-your-own).
 
 ## Maps with levels
 
@@ -136,8 +136,31 @@ A `cards` instrument with `count`, an int, in place of `cards`, and `back: true`
 
 A template's last step `face` writes a card, or a list of them, as rank and suit: `{params.card.face}` is `Q♠`. A card is a number of core's deck, 0 to 51, with rank `card / 4 + 2` and suit `card % 4`. Any other number writes nothing.
 
+`{path | 'text'}` writes the text when the path gives nothing: no value, an empty list or an empty string, as the face of a number that is no card. Gin rummy's `barred` reads *barred from discard: Q♦* when the bar is set and *barred from discard: no card* when it is lifted, with `{value.face | 'no card'}`. `{flag ? 'text'}` writes the text when the value is true.
+
+A sentence for a report that takes a field's face also tells the inspector that the field holds cards ([what agents are told](inspecting.md#what-agents-are-told)).
+
 ## Pieces and card games
 
 The icons include chess's `king`, `queen`, `rook`, `bishop`, `knight` and `pawn`, and `crown` for a draughts king.
 
-Chess, international draughts, spades, gin rummy and seven-card stud each ship a `default` look. Who is to act is a card beside them, except in draughts, whose state doesn't hold it. Hands a ruleset hides are shown and marked, as everything is.
+Chess, international draughts, spades, gin rummy and seven-card stud each ship a `default` look. Who is to act is a card beside them, except in draughts, whose state doesn't hold it: there, as everywhere, the [board's caption](studio.md#who-is-to-decide) says who is to decide. Hands a ruleset hides are shown and marked, as everything is.
+
+## Art
+
+What a look's [`art`](studio.md#art) names is drawn in place of the plain form, once its file is read. Until then, and for good when the file can't be read, the plain form is drawn, or nothing where the art was scenery.
+
+- **A background** is stretched over its `cells`, or over the whole map. It lies on the ground and under what a layer paints, so rock, rough ground and a change to either still show. It covers the grid's lines: one that should keep them has them drawn in, or is partly clear.
+- **Scenery** lies flat on what a layer paints, and under a heatmap and the pieces.
+- **A piece** has its image in place of its counter's face, `size` cells wide for each cell of its footprint. The counter's rim stays, in the piece's color. A piece that is out, where the look dims it, has its image faded.
+- **A piece's model** stands on its counter, on the middle of the piece's footprint. The counter stays whole, in the piece's color, so the side still shows and the piece still dims: a piece that is out has its counter flattened and its model see-through.
+- **Scenery's model** stands on the surface of the square it covers, on its middle: on the ground of a flat map, and on a map with levels at the level `at` gives, or on top of its column. One above the level a map is cut at is left out, as a piece is.
+- **A card** has its image over its whole face or back. The corner mark of a list hidden from some seats is drawn over it.
+
+A model is fitted by its base: it is scaled, the same in every direction, until the longer side of the box around it, seen from above, is `size` cells, and it is as tall as that makes it. Its lowest point is on the surface it stands on, and the middle of its base is over the middle of its footprint, wherever the file has its origin. `turn` then turns it about that middle, clockwise as seen from above; the fit is taken before the turn, so a turn of 45 degrees can carry a square base's corners past its cells. A model stands still: an animation it carries never plays, and a board with models draws no frame while nothing changes.
+
+An image is as wide as `size` and as tall as its own proportions make it. `anchor` is a point of it, `[0, 0]` its top left corner and `[1, 1]` its bottom right, and lies at the center of what the image stands for. What is clear in an image shows the board under it.
+
+Selection, map marks, replay effects, a heatmap and the debug overlay are drawn over art. Cells and pieces are picked as without it, at any zoom: a click goes by the token's footprint and the card's outline, whatever the shape of the image or of the model. A model is not itself picked: a click on a tall one picks what lies on the ground under the pointer, and scenery is never picked.
+
+Each board holds the images and models of the look it shows. Choosing another look or scenario, or closing the board, gives back every texture the look brought, every geometry and material its models brought, and what was painted for it. Closing a board also gives back its listeners and its WebGL context, and closing it twice does no harm. A counter that a frame drew while its piece's image was being read is given back when the image arrives, so a look holds the same textures however long its images take. `Board.textureCount` and `Board.geometryCount` are the renderer's own counts, for a test of that.

@@ -9,7 +9,8 @@ import { openSite, shots } from './site.ts';
 declare const studio: Studio;
 declare const boards: Map<string, Board>;
 
-const { page, errors, select, settle, inked } = await openSite();
+const site = await openSite();
+const { page, errors, select, settle, inked } = site;
 
 const level = () => page.locator('.level select');
 /** Where every piece of the state on show stands. */
@@ -18,13 +19,9 @@ const pieces = () => page.evaluate(() => {
   return Object.fromEntries(presentation.layout(cache.at(studio.state.cursor)).slice(1)
     .flatMap(({ items }) => items.flatMap((item) => (item.entity && item.point ? [[item.entity, item.point] as const] : []))));
 });
-const client = (point: BoardPoint) => page.evaluate((at) => boards.get('main')!.toClient(at), point);
 const click = async (point: BoardPoint) => {
   await page.evaluate(() => studio.selectEntity(undefined));
-  // The inspector opens and closes with the selection, which resizes the board.
-  await settle();
-  const spot = await client(point);
-  await page.mouse.click(spot.x, spot.y);
+  await site.click(point);
 };
 const selected = () => page.evaluate(() => studio.state.selection);
 
@@ -87,8 +84,7 @@ test('a referee’s paint in a fork is written at the cell the click picked', as
   await page.waitForFunction(() => studio.state.decision?.info);
   await page.getByRole('button', { name: 'terrain difficult', exact: true }).click();
   await settle();
-  const spot = await client({ x: 13.5, y: 3.5, h: 3 });
-  await page.mouse.click(spot.x, spot.y);
+  await site.click({ x: 13.5, y: 3.5, h: 3 });
   await page.getByRole('button', { name: 'Run the fork' }).click();
   await page.waitForFunction(() => studio.state.branch !== null && !studio.state.running);
   expect(await page.evaluate(() => studio.state.branch!.log[studio.state.branch!.fork!.at])).toMatchObject({ t: 'ground', by: 'referee', at: { x: 13, y: 3, z: 3 } });
@@ -137,7 +133,7 @@ test('a line of sight, a replay effect from above and the selection ring are dra
     return { ring: { x: position.x, y: position.z, h: position.y }, ends: [0, 16].map((at) => ({ x: dots[at + 12], y: dots[at + 14], h: dots[at + 13] })) };
   });
   const screen = async (point: BoardPoint, on: BoardPoint) => {
-    const [got, want] = [await client(point), await client(on)];
+    const [got, want] = [await site.at(point), await site.at(on)];
     expect(Math.hypot(got.x - want.x, got.y - want.y)).toBeLessThan(8);
   };
   await screen(scene.ring, ends[0]);

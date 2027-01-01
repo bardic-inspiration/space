@@ -6,7 +6,7 @@ import { openSite } from './site.ts';
 
 declare const studio: Studio;
 
-const { page, errors, answer, select, settle, cell } = await openSite();
+const { page, errors, answer, select, settle, click } = await openSite();
 
 const level = () => page.getByRole('combobox', { name: /^Level/ });
 const mode = (name: 'Run' | 'Build' | 'Analyze') => page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name }).click();
@@ -89,8 +89,7 @@ test('a level the map lacks becomes All when the scenario changes', async () => 
   expect(await level().inputValue()).toBe('all');
   await page.evaluate(() => studio.selectEntity(undefined));
   await settle();
-  const spot = await cell(0, 0);
-  await page.mouse.click(spot.x, spot.y);
+  await click({ x: 0.5, y: 0.5 });
   await expect.poll(() => page.evaluate(() => studio.state.selection?.cell?.z ?? studio.state.selection?.entity)).toBeDefined();
   expect(await page.evaluate(() => studio.state.selection?.cell?.z ?? 0)).toBeLessThan(levels);
 });

@@ -2,9 +2,9 @@
 // as what was done there, not as a log: its log is regenerated from the
 // parent's, and checked against `logHash`.
 
-import { stringify } from 'yaml';
+import { stringify } from '../yaml.ts';
 import type { Authored, GameEvent, MatchRecord } from '../core.ts';
-import type { Choice, ForkSteps } from '../engine/session.ts';
+import type { Choice, ForkSteps } from '../engine/index.ts';
 import type { Project } from './project.ts';
 import { STUDIO_FORMAT } from './schemas.ts';
 

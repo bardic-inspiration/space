@@ -5,10 +5,12 @@
 import { showType, type Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
 import { entriesOf } from '../log/cursor.ts';
 import { FORMS, PALETTE, isContainer, type Bound, type ContainerForm, type Form } from '../forms/index.ts';
+import { footprintOf, type BoundToken } from '../forms/token.ts';
+import { bindArt, type Art } from './art.ts';
 import { bindTracked } from './tracked.ts';
 import { bindEffects } from './effects.ts';
-import { parseTemplate, type Part } from './template.ts';
-import type { Frame, InlineNode, InstrumentDoc, Issue, ItemBase, PresentationDoc, Reader, SentenceGroup, Where } from './types.ts';
+import { cardsInline, parseTemplate, type Part } from './template.ts';
+import type { Footprint, Frame, InlineNode, InstrumentDoc, Issue, ItemBase, PresentationDoc, Reader, SentenceGroup, Where } from './types.ts';
 
 export interface Instrument {
   name: string;
@@ -42,6 +44,10 @@ export interface Presentation {
   sentences: Record<SentenceGroup, Map<string, Sentence>>;
   /** The names of the fields and globals the look shows as cards: what an instrument with faces reads, and what a sentence takes a face of. */
   drawn: ReadonlySet<string>;
+  /** The report fields the look words as cards, by report type: those a sentence for the report takes a face of. */
+  told: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The images the look draws in this scenario; absent when it has none for it. */
+  art?: Art;
   /** The boards the map is drawn on, side by side; absent when there is one. */
   boards?: { key: string; title: string }[];
   /** Refusals, by path into the file. Each refused part fell back to its default. */
@@ -57,10 +63,18 @@ export interface Presentation {
   stage(map: SpaceMap | undefined): SpaceMap | undefined;
   /** Every instrument's items for one state: the container first. */
   layout(state: State, map?: SpaceMap): { instrument: Instrument; items: ItemBase[] }[];
+  /** Whether the look gives the tokens of a kind a size. One that doesn't draws each over one cell. */
+  sizes(kind: string): boolean;
+  /** The square the board draws an entity over on a state: what Build checks before it puts one down. */
+  footprint(state: State, id: string): Footprint;
   /** An entity as its instrument draws it inline: a token as a chip in its color. */
   inlineEntity(id: string, state: State): InlineNode;
   /** A value written to a field or global that an instrument is bound to, as that instrument draws it. */
   inlineValue(at: { kind: string; field: string; entity: string } | { global: string }, value: Value, state: State): InlineNode | null;
+  /** The color of an agent's seat, where an instrument colors by a seat: the look's, or the default's. */
+  seatColor(agent: string, state: State): string | undefined;
+  /** A report's field that the look words as cards, drawn as cards; null for any other, or a value that holds none. */
+  inlineTold(report: string, field: string, value: Value): InlineNode | null;
 }
 
 /** The instruments a ruleset gets with no file: a map when it has a space, and a token for every kind with exactly one cell field. */
@@ -90,7 +104,10 @@ export function defaultInstruments(registry: Registry): Record<string, Instrumen
 
 const GROUPS: SentenceGroup[] = ['intent', 'signal', 'set', 'global', 'create', 'destroy', 'link', 'unlink', 'ground', 'observe', 'withdraw', 'memory'];
 
-export function bindPresentation(doc: PresentationDoc | undefined, compiled: { registry: Registry; scenario: Scenario }, id = 'default'): Presentation {
+/**
+ * `assets` reads a file of the look's folder, for its art. Without it the art is bound, and none of it is found.
+ */
+export function bindPresentation(doc: PresentationDoc | undefined, compiled: { registry: Registry; scenario: Scenario }, id = 'default', assets?: Art['open']): Presentation {
   const { registry, scenario } = compiled;
   const issues: Issue[] = [];
   const issue = (path: string, message: string) => issues.push({ path, message });
@@ -210,11 +227,14 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     if (face === undefined || typeof cards !== 'string') continue;
     for (const [, name] of cards.matchAll(/\[\s*(?:self|game)\.(\w+)\s*\]/g)) drawn.add(name);
   }
+  const told = new Map<string, Set<string>>();
   for (const [group, found] of Object.entries(sentences)) {
     for (const [key, { text }] of found) {
       for (const part of text) {
-        if (!('path' in part) || part.path.at(-1) !== 'face' || !['value', 'was'].includes(part.path[0])) continue;
-        drawn.add(group === 'set' ? key.split('.')[1] : key);
+        if (!('path' in part) || part.path.at(-1) !== 'face') continue;
+        if (['observe', 'withdraw', 'memory'].includes(group)) {
+          if (part.path[0] === 'fields' && part.path.length === 3) told.set(key, (told.get(key) ?? new Set()).add(part.path[1]));
+        } else if (['value', 'was'].includes(part.path[0])) drawn.add(group === 'set' ? key.split('.')[1] : key);
       }
     }
   }
@@ -231,6 +251,29 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
   const reads = (instrument: Instrument, field: string, of: string | undefined) => {
     const source = String(instrument.bound.doc.cards ?? instrument.bound.doc.count ?? '').trim();
     return instrument.bound.of === of && source === (of === undefined ? `game.${field}` : `self.${field}`);
+  };
+
+  const art = bindArt(doc?.art, {
+    registry, scenario, issue, failed, open: assets,
+    instruments: new Map(instruments.map((instrument) => [instrument.name, { form: instrument.form.id, of: instrument.bound.of }])),
+    late: (path, message) => {
+      const found = { path, message };
+      issues.push(found);
+      presentation.onIssue?.(found);
+    },
+  });
+  /** The items with the art they are drawn with. */
+  const dressed = (instrument: Instrument, items: ItemBase[], state: State): ItemBase[] => {
+    if (!art) return items;
+    if (instrument.form.id === 'cards') {
+      const cards = art.cards(instrument.name);
+      return cards ? items.map((item) => ({ ...item, art: cards })) : items;
+    }
+    if (instrument.form.id !== 'token') return items;
+    return items.map((item) => {
+      const piece = item.entity === undefined ? undefined : art.piece(instrument.name, state, item.entity);
+      return piece ? { ...item, art: piece } : item;
+    });
   };
 
   const unlisted = new Set<string>();
@@ -261,10 +304,16 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
     hasTracked: !!doc?.tracked,
     tracked: bindTracked({ registry, scenario, issue, failed }, doc?.tracked),
     effects: bindEffects({ registry, scenario, issue }, doc?.effects),
-    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, drawn, issues, notes, frame, stage,
+    id, registry, scenario, container, components, outcome: doc?.outcome, sections, sentences, drawn, told, art, issues, notes, frame, stage,
     layout(state, map) {
       const at = frame(state, map);
-      return (container ? [container, ...components] : components).map((instrument) => ({ instrument, items: onBoards(instrument, instrument.form.layout(instrument.bound, at), state) }));
+      return (container ? [container, ...components] : components).map((instrument) => ({ instrument, items: dressed(instrument, onBoards(instrument, instrument.form.layout(instrument.bound, at), state), state) }));
+    },
+    sizes: (kind) => (tokenOf(kind)?.bound as BoundToken | undefined)?.size !== undefined,
+    footprint(state, entity) {
+      const kind = state.entities[entity]?.kind;
+      const token = kind === undefined ? undefined : tokenOf(kind);
+      return token ? footprintOf(token.bound as BoundToken, state, entity) : { size: 1 };
     },
     inlineEntity(entity, state) {
       const kind = state.entities[entity]?.kind;
@@ -275,6 +324,20 @@ export function bindPresentation(doc: PresentationDoc | undefined, compiled: { r
       const instrument = components.find((candidate) => ('global' in at ? reads(candidate, at.global, undefined) : reads(candidate, at.field, at.kind)));
       return instrument?.form.inline(instrument.bound, frame(state), { value, entity: 'entity' in at ? at.entity : undefined }) ?? null;
     },
+    seatColor(agent, state) {
+      const entity = state.entities[agent];
+      const seat = entity && registry.kinds.get(entity.kind)?.agent?.seat;
+      if (!seat || entity.fields[seat] === undefined) return undefined;
+      // Its own kind's coloring first; else any that colors by a seat, as draughts colors its pieces by their owner.
+      const bySeat = (instrument: Instrument, own: boolean): string | undefined => {
+        const { of, color } = instrument.bound as Bound & { color?: { fixed: string } | { by: string } | null };
+        if (!of || !color || !('by' in color) || (of === entity.kind) !== own) return undefined;
+        return (own ? color.by === seat : registry.kinds.get(of)?.fields.get(color.by)?.type.k === 'seat') ? color.by : undefined;
+      };
+      const field = components.map((instrument) => bySeat(instrument, true)).find(Boolean) ?? components.map((instrument) => bySeat(instrument, false)).find(Boolean);
+      return field === undefined ? undefined : colorBy(field, entity.fields[seat]);
+    },
+    inlineTold: (report, field, value) => (told.get(report)?.has(field) ? cardsInline(value) : null),
   };
   return presentation;
 }

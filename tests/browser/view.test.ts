@@ -140,6 +140,74 @@ test('an agent that has died, or isn’t there yet, falls back to Everything, an
   expect(site.errors).toEqual([]);
 });
 
+test('a second match whose board is drawn whole, because the agent in View as is not live there, says so in its caption', async () => {
+  const { page } = site;
+  await site.select('dnd-5e-2024', '@worg-vs-scout');
+  await seek(await played(20));
+  const worg = await agentIn('wild');
+  const early = await page.evaluate(async () => {
+    const beside = (await studio.openBeside(1, '@gatehouse'))!;
+    studio.setTogether(false);
+    return 1 + beside.compiled.scenario.setup.length + 20;
+  });
+  await viewAs(worg);
+  /** Puts the second match at a cursor, and the focus back on the first. */
+  const second = (cursor: number) => page.evaluate((to) => {
+    studio.focusOn('beside');
+    studio.setCursor(to, false, false);
+    studio.focusOn('match');
+  }, cursor);
+  const said = (board: string) => page.locator(`[data-board="${board}"] .board-caption [role="status"]`);
+  // Both have a live worg: each board is its view, and neither says otherwise.
+  await second(early);
+  await site.settle();
+  expect(await page.evaluate(([id]) => [studio.viewer().agent === id, studio.wholeFor(studio.state.beside!, studio.state.otherCursor)], [worg])).toEqual([true, null]);
+  expect([await said('main').count(), await said('partner').count()]).toEqual([0, 0]);
+  // The second match's worg has died by its end: its board is the whole state, and its caption says so.
+  await second(await page.evaluate(() => studio.state.beside!.log.length));
+  await expect.poll(() => said('partner').count()).toBe(1);
+  expect(await said('partner').innerText()).toBe(`${worg} is not live here: showing everything`);
+  expect(await said('main').count()).toBe(0);
+  expect(await page.evaluate(([id]) => [studio.viewer().agent === id, studio.wholeFor(studio.state.beside!, studio.state.otherCursor)], [worg])).toEqual([true, worg]);
+  // At 390 px with a panel open the boards stand side by side, and the sentence is whole inside its own board.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const panel of ['log', 'inspect'] as const) {
+    await page.evaluate((open) => studio.set({ panel: open }), panel);
+    await site.settle();
+    const [sentence, board, other] = await page.evaluate(() => {
+      const box = (selector: string) => {
+        const element = document.querySelector(selector)!;
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        return { left, right, top, bottom, cut: element.scrollWidth > element.clientWidth + 1 };
+      };
+      return [box('[data-board="partner"] .board-caption [role="status"]'), box('[data-board="partner"]'), box('[data-board="main"]')];
+    });
+    expect(board.left, panel).toBeGreaterThanOrEqual(other.right - 1);
+    expect(sentence.left, panel).toBeGreaterThanOrEqual(board.left);
+    expect(sentence.right, panel).toBeLessThanOrEqual(board.right);
+    expect(sentence.bottom, panel).toBeLessThanOrEqual(board.bottom);
+    expect(sentence.cut, panel).toBe(false);
+    expect(await said('partner').innerText()).toBe(`${worg} is not live here: showing everything`);
+  }
+  await page.evaluate(() => studio.set({ panel: null }));
+  // With room, it stays on the caption's one line: a window wide enough for the whole caption in any font.
+  await page.setViewportSize({ width: 3200, height: 900 });
+  await site.settle();
+  expect(await page.evaluate(() => {
+    const top = (selector: string) => Math.round(document.querySelector(`[data-board="partner"] .board-caption ${selector}`)!.getBoundingClientRect().bottom);
+    return top('[role="status"]') - top('.to-decide');
+  })).toBeLessThanOrEqual(3);
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await site.settle();
+  // The board in focus says it by the control, as before, and not twice.
+  await page.evaluate(() => studio.focusOn('beside'));
+  await expect.poll(() => page.locator('.view-as [role="status"]').count()).toBe(1);
+  expect([await said('main').count(), await said('partner').count()]).toEqual([0, 0]);
+  await page.evaluate(() => studio.closeBeside());
+  await viewAs('all');
+  expect(site.errors).toEqual([]);
+});
+
 test('both boards of a fork take the view', async () => {
   await site.select('battleship', '@harbor');
   const red = await agentIn('red').catch(() => null);

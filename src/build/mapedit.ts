@@ -4,7 +4,7 @@
 // file's own symbols (S13). A map with levels is not read here: its picture
 // is a list of levels, and it is edited as text.
 
-import { parse } from 'yaml';
+import { parse } from '../yaml.ts';
 import { flow, nodeAt, replaceAt, setTop } from '../project/yamledit.ts';
 import { FORMAT_VERSION, buildMap, fitsRuleset, type MapDoc, type Registry, type SpaceMap, type Value } from '../core.ts';
 import type { Mark } from '../board/board.ts';

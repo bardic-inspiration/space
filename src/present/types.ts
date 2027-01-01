@@ -2,7 +2,7 @@
 // is optional (S10), and none of it ever reaches a run (S20).
 
 import type { Cell, Registry, Scenario, SpaceMap, State, Value } from '../core.ts';
-import type { Issue } from '../engine/protocol.ts';
+import type { Issue } from '../engine/index.ts';
 
 export type Expr = string | number | boolean;
 export type AtDoc = Expr | { place: string; offset?: [number, number] } | { cell: Expr };
@@ -88,6 +88,8 @@ export interface PresentationDoc {
   outcome?: string;
   sections?: SectionDoc[];
   sentences?: Partial<Record<SentenceGroup, Record<string, SentenceDoc>>>;
+  /** Images for the board, in the scenarios it lists. Checked by `bindArt`, an item at a time. */
+  art?: unknown;
 }
 
 /** What an instrument is checked against: one compiled variant. */
@@ -100,6 +102,17 @@ export interface CheckContext {
   issue(path: string, message: string): void;
   /** An expression that could not be worked out on a state. */
   failed?(path: string, message: string, state: State): void;
+}
+
+/**
+ * The square an entity covers on the board: `size` cells on a side, from its
+ * lowest corner. A look that gives its kind no size leaves it one cell. Where
+ * the look gives a size and it can't be worked out on a state, the size is not
+ * known: `size` is 1 and `unresolved` says that one cell only stands in.
+ */
+export interface Footprint {
+  size: number;
+  unresolved?: true;
 }
 
 /** Reads a value from a state: an instrument's `count`, `cards`, `at` or `dim`. `id` is the entity it is `of`. */

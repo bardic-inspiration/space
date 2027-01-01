@@ -164,8 +164,6 @@ const ELSEWHERE: [RegExp, RegExp][] = [
   [/\.derived\..*\.value$/, /cannot be read:/],
   [/^intents\..*\.actor$/, /is acted by a/],
   [/^(uses\..*\.with\.kind|reports\..*\.subject)$/, /kind\.nope_zz/],
-  // Core names a menu's entry by the menu alone, or at what offers the menu.
-  [/^menus\./, /^unknown intent/],
 ];
 
 /** The errors of a sweep that are shown away from where their string was broken, and how many there were in all. */

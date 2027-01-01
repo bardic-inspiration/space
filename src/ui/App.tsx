@@ -1,6 +1,6 @@
 // The workspace: three modes around one persistent board.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Board } from '../board/board.ts';
 import { aboveOf } from '../board/level.ts';
 import { legendOf, surfaceColor, type BoundMap } from '../forms/map.ts';
@@ -10,7 +10,7 @@ import { AnalyzePanel, useHeat } from './AnalyzePanel.tsx';
 import { BoardView, boardNamed, type Scene } from './BoardView.tsx';
 import { BuildPanel } from './BuildPanel.tsx';
 import { Inspector, LogPanel, Transport } from './RunPanel.tsx';
-import { studio, useStudio, type Mode } from './studio.ts';
+import { studio, useStudio, watchedOf, type Mode, type Watched } from './studio.ts';
 import { isLive } from '../present/view.ts';
 
 const MODES: Mode[] = ['run', 'build', 'analyze'];
@@ -35,6 +35,9 @@ function MatchMenu() {
   useStudio((state) => state.revision);
   const [typed, setTyped] = useState(seed);
   useEffect(() => setTyped(seed), [seed]);
+  const watching = useStudio((state) => state.match !== null);
+  const [beside, setBeside] = useState({ seed: '', variant: '' });
+  useEffect(() => setBeside({ seed: '', variant: '' }), [ruleset, variant]);
   const variants = project.variants(ruleset);
   const title = variants.find((entry) => entry.id === variant)?.title ?? variant;
   return (
@@ -70,6 +73,19 @@ function MatchMenu() {
         }}>
           <label>Seed <input aria-label="Seed" value={typed} onChange={(event) => setTyped(event.target.value)} size={5} /></label>
           <button type="submit" className="primary" disabled={!hash || running || loading}>{running ? 'Playing…' : 'Play seed'}</button>
+        </form>
+        <form className="seed beside" onSubmit={(event) => {
+          event.preventDefault();
+          event.currentTarget.closest('details')!.open = false;
+          void studio.openBeside(beside.seed, beside.variant || variant);
+        }}>
+          <label>Beside it, seed <input aria-label="Seed of the second match" value={beside.seed} onChange={(event) => setBeside({ ...beside, seed: event.target.value })} size={5} /></label>
+          <label>of
+            <select aria-label="Variant of the second match" value={beside.variant || variant} onChange={(event) => setBeside({ ...beside, variant: event.target.value })}>
+              {variants.map((held) => <option key={held.id} value={held.id}>{held.title}</option>)}
+            </select>
+          </label>
+          <button type="submit" disabled={!watching || running || loading || beside.seed.trim() === ''} title="Play this seed and watch it beside the match on the board">Beside</button>
         </form>
         <hr />
         <h3>{project.name}{!project.files.saves && <span className="hint"> · Changes stay in this tab</span>}</h3>
@@ -128,6 +144,7 @@ function ViewAs() {
   const viewAs = useStudio((state) => state.viewAs);
   useStudio((state) => state.match);
   useStudio((state) => state.branch);
+  useStudio((state) => state.beside);
   useStudio((state) => state.focus);
   const cursor = useStudio((state) => state.cursor);
   const watched = studio.watched;
@@ -165,21 +182,21 @@ function BoardTools() {
   // The map the main board shows. Core hands back the same one until the ground changes.
   const map = useStudio((state) => {
     if (!state.presentation || !state.compiled) return undefined;
-    const { mode, focus, branch, match, preview, cursor } = state;
-    const watched = mode !== 'run' ? null : focus === 'branch' && branch ? branch : match;
+    const { mode, preview, cursor } = state;
+    const watched = mode !== 'run' ? null : watchedOf(state);
     if (watched) return watched.presentation.scenario.mapAt(watched.cache.at(cursor));
     return (mode === 'build' && preview) || state.presentation.scenario.map;
   });
   // The state the main board shows, for counting the pieces above the level.
   const shown = useStudio((state) => {
     if (state.level === null || !state.compiled) return undefined;
-    const watched = state.mode !== 'run' ? null : state.focus === 'branch' && state.branch ? state.branch : state.match;
+    const watched = state.mode !== 'run' ? null : watchedOf(state);
     return watched ? studio.seen(watched, state.cursor) : studio.startState(state.compiled);
   });
   const above = useMemo(() => (presentation && shown && level !== null ? aboveOf(presentation.layout(shown, map), level) : 0), [presentation, shown, map, level]);
   // Whether the board shows an agent something private that nothing hides.
   const viewed = useStudio((state) => {
-    const watched = state.mode !== 'run' || state.viewAs === 'all' ? null : state.focus === 'branch' && state.branch ? state.branch : state.match;
+    const watched = state.mode !== 'run' || state.viewAs === 'all' ? null : watchedOf(state);
     return watched ? studio.seen(watched, state.cursor) : undefined;
   });
   const leaking = useMemo(() => !!presentation && !!viewed && presentation.layout(viewed).some(({ items }) => items.some((item) => 'leaked' in item)), [presentation, viewed]);
@@ -252,12 +269,13 @@ function Issues() {
   if (issues.length === 0 && notes.length === 0 && !error && !notice) return null;
   return (
     <div className="issues">
-      {notice && <div className="notice">{notice} <button onClick={() => studio.set({ notice: null })}>Dismiss</button></div>}
-      {error && <div className="issue bad">{error} <button onClick={() => studio.set({ error: null })}>Dismiss</button></div>}
+      {notice && <div className="notice said"><span>{notice}</span> <button onClick={() => studio.set({ notice: null })}>Dismiss</button></div>}
+      {error && <div className="issue bad said"><span>{error}</span> <button onClick={() => studio.set({ error: null })}>Dismiss</button></div>}
       {issues.length > 0 && <div className="issue-head">{issues.length} {issues.length === 1 ? 'error' : 'errors'}: this variant cannot be run until they are fixed. The last good compile stays on the board.</div>}
       {issues.slice(0, 40).map((issue, index) => (
         <button key={index} className="issue bad" onClick={() => window.dispatchEvent(new CustomEvent('studio:goto', { detail: issue }))} title="Open in the editor">
           <code>{issue.file}{issue.line ? `:${issue.line}` : ''}</code> {issue.path && <i>{issue.path}</i>} {issue.message}
+          {issue.candidates && <span className="hint" data-testid="issue-candidates"> Written in one of: {issue.candidates.map((spot) => `${spot.file}${spot.line ? `:${spot.line}` : ''}`).join(', ')}</span>}
         </button>
       ))}
       {notes.map((note) => (
@@ -269,13 +287,37 @@ function Issues() {
   );
 }
 
+/**
+ * A Run board's caption: which match it is, with a fork or a second match open, and who is to decide there. Each board
+ * reads its own log. The view is the focused board's agent on both, and a board that agent isn't live on says it shows everything.
+ */
+function ToDecide({ watched, cursor, label }: { watched: Watched; cursor: number; label?: string }) {
+  const found = studio.toDecide(watched, cursor);
+  const whole = studio.wholeFor(watched, cursor);
+  return (
+    <>
+      {label && <span className="which">{label}</span>}
+      {'ended' in found ? <span className="to-decide" data-ended>{found.ended}</span> : (
+        <span className="to-decide" data-deciding={'agent' in found ? found.agent : '?'}>
+          To decide:{' '}
+          {'agent' in found ? <b>{found.color && <span className="i-dot" style={{ background: found.color }} />}{found.name}</b>
+            : <b title="Out of this agent's sight">?</b>}
+        </span>
+      )}
+      {whole !== null && <span className="hint" role="status">{whole} is not live here: showing everything</span>}
+    </>
+  );
+}
+
 /** What each board shows in each mode. */
 function Boards() {
   const mode = useStudio((state) => state.mode);
   const match = useStudio((state) => state.match);
   const branch = useStudio((state) => state.branch);
+  const beside = useStudio((state) => state.beside);
   const focus = useStudio((state) => state.focus);
   const cursor = useStudio((state) => state.cursor);
+  const otherCursor = useStudio((state) => state.otherCursor);
   useStudio((state) => state.viewAs);
   const animate = useStudio((state) => state.animate);
   const compiled = useStudio((state) => state.compiled);
@@ -286,16 +328,25 @@ function Boards() {
   const start: State | null = useMemo(() => (compiled ? studio.startState(compiled) : null), [compiled]);
   let main: Scene | null = null;
   let partner: Scene | null = null;
-  let captions: [string?, string?] = [];
-  if (mode === 'run' && match) {
+  let captions: [ReactNode?, ReactNode?] = [];
+  // With two matches each keeps its board, and the one in focus takes the pointer.
+  const second = mode === 'run' && match && beside ? focus === 'beside' : null;
+  if (mode === 'run' && match && beside) {
+    const at = second ? [otherCursor, cursor] : [cursor, otherCursor];
+    [main, partner] = [match, beside].map((watched, index): Scene => ({
+      presentation: watched.presentation, state: studio.seen(watched, at[index]), replay: { cache: watched.cache, cursor: at[index] }, animate: animate && second === (index === 1),
+    }));
+    captions = [<ToDecide watched={match} cursor={at[0]} label={`1 · ${studio.nameOf(match)}`} />, <ToDecide watched={beside} cursor={at[1]} label={`2 · ${studio.nameOf(beside)}`} />];
+  } else if (mode === 'run' && match) {
     const watched = focus === 'branch' && branch ? branch : match;
     main = { presentation: watched.presentation, state: studio.seen(watched, cursor), replay: { cache: watched.cache, cursor }, animate };
     if (branch) {
       const other = watched === branch ? match : branch;
       const at = studio.partnerCursor();
       partner = { presentation: other.presentation, state: studio.seen(other, at), replay: { cache: other.cache, cursor: at } };
-      captions = watched === branch ? ['Fork', 'Parent'] : ['Parent', 'Fork'];
-    }
+      const names = watched === branch ? ['Fork', 'Parent'] : ['Parent', 'Fork'];
+      captions = [<ToDecide watched={watched} cursor={cursor} label={names[0]} />, <ToDecide watched={other} cursor={at} label={names[1]} />];
+    } else captions = [<ToDecide watched={watched} cursor={cursor} />];
   } else if (mode === 'analyze' && heat.scenes[0]) {
     main = heat.scenes[0];
     partner = heat.scenes[1] ?? null;
@@ -304,8 +355,10 @@ function Boards() {
 
   return (
     <div className={`boards${partner ? ' split' : ''}`}>
-      <BoardView name="main" scene={main} interactive caption={captions[0]} heat={mode === 'analyze' ? heat.heats[0] : null} />
-      {partner && <BoardView name="partner" scene={partner} caption={captions[1]} heat={mode === 'analyze' ? heat.heats[1] : null} />}
+      <BoardView name="main" scene={main} interactive={!second} caption={captions[0]} heat={mode === 'analyze' ? heat.heats[0] : null}
+        focused={second === null ? undefined : !second} onFocus={second ? () => studio.focusOn('match') : undefined} />
+      {partner && <BoardView name="partner" scene={partner} interactive={second === true} caption={captions[1]} heat={mode === 'analyze' ? heat.heats[1] : null}
+        focused={second === null ? undefined : second} onFocus={second === false ? () => studio.focusOn('beside') : undefined} />}
     </div>
   );
 }

@@ -1,7 +1,8 @@
 // The board (spec 8): one three.js scene shared by the three modes. It draws
 // the map and lays the ruleset's other instruments out on it; each is drawn
 // by its form. Bottom to top: the map, a heatmap, the components, then the
-// debug overlay and the selection.
+// debug overlay and the selection. A look's art lies between: its background
+// and scenery on the ground, under what a layer paints and under the pieces.
 //
 // Board `(x, y)` is three's `(x, height, y)`: cell `(x, y)` is the square
 // from `(x, y)` to `(x + 1, y + 1)` on the ground plane, with `y` running
@@ -22,6 +23,8 @@ import { ramp } from '../forms/form.ts';
 import { cutOf, heightOf, reliefOf } from '../forms/relief.ts';
 import type { Instrument, Presentation } from '../present/presentation.ts';
 import type { BoardPoint, ItemBase, Pick } from '../present/types.ts';
+import { discard } from '../forms/image.ts';
+import { ArtStore, drawGroundArt } from './art.ts';
 import { cellUnder, isAbove, shownOn } from './level.ts';
 import { drawOverlay } from './overlay.ts';
 
@@ -69,17 +72,43 @@ const readTheme = (element: HTMLElement): Theme => {
   };
 };
 
+/**
+ * What a board draws from: a presentation, or as much of one as a host with
+ * no ruleset has (`index.ts`).
+ */
+export interface Staged {
+  container?: Presentation['container'];
+  components: Presentation['components'];
+  boards?: Presentation['boards'];
+  art?: Presentation['art'];
+  stage: Presentation['stage'];
+  layout: Presentation['layout'];
+  scenario: { mapAt(state: State): SpaceMap | undefined };
+}
+
 export class Board {
   readonly element: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly ortho = new THREE.OrthographicCamera();
   private readonly persp = new THREE.PerspectiveCamera(38, 1, 0.1, 2000);
-  private readonly layers = { instruments: new THREE.Group(), heat: new THREE.Group(), overlay: new THREE.Group(), selection: new THREE.Group(), marks: new THREE.Group() };
+  private readonly layers = { instruments: new THREE.Group(), art: new THREE.Group(), heat: new THREE.Group(), overlay: new THREE.Group(), selection: new THREE.Group(), marks: new THREE.Group() };
   private theme: Theme;
+  /** The colors a host gives in place of the page's. */
+  private look: Partial<Theme> = {};
   private readonly textures = new Map<string, THREE.Texture>();
+  /** The images of the look in hand: read as they are drawn, and let go with the look. */
+  private readonly art = new ArtStore(() => {
+    this.artDue = true;
+    this.invalidate();
+  });
+  private artDue = false;
+  private marked: Mark[] = [];
+  /** What the ground's art was last drawn from. */
+  private artDrawn = '';
+  private readonly square = new THREE.PlaneGeometry(1, 1);
   private readonly glides = new Map<THREE.Object3D, { from: THREE.Vector3; to: THREE.Vector3; start: number }>();
-  private presentation: Presentation | null = null;
+  private presentation: Staged | null = null;
   private mounted: { instrument: Instrument; drawn: Drawn<ItemBase>; group: THREE.Group; board: number }[] = [];
   private readonly titles = new THREE.Group();
   private laid: { instrument: Instrument; items: ItemBase[] }[] = [];
@@ -102,6 +131,8 @@ export class Board {
   /** Set once the view has been panned or zoomed by hand: a resize then leaves it alone. */
   private manual = false;
   private readonly observer: ResizeObserver;
+  /** Ends every listener on the canvas. */
+  private readonly heard = new AbortController();
   private drag: { x: number; y: number; pan: boolean; moved: boolean } | null = null;
   /** Frames drawn, for measuring. */
   frames = 0;
@@ -123,7 +154,7 @@ export class Board {
     const sun = new THREE.DirectionalLight('#ffffff', 1.4);
     sun.position.set(-6, 14, 8);
     this.scene.add(sun);
-    this.scene.add(this.layers.instruments, this.layers.heat, this.layers.overlay, this.layers.selection, this.layers.marks, this.titles);
+    this.scene.add(this.layers.instruments, this.layers.art, this.layers.heat, this.layers.overlay, this.layers.selection, this.layers.marks, this.titles);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(element);
     this.listen();
@@ -133,16 +164,23 @@ export class Board {
   // ── What is shown ───────────────────────────────────────────────────────
 
   /** Puts a presentation's instruments on the board, each drawn by its form. */
-  setPresentation(presentation: Presentation | null): void {
+  setPresentation(presentation: Staged | null): void {
     for (const { drawn, group } of this.mounted) {
       drawn.dispose();
       this.layers.instruments.remove(group);
     }
     this.mounted = [];
     this.laid = [];
+    const changed = presentation !== this.presentation;
     this.presentation = presentation;
     this.state = null;
+    this.clearArt();
     this.clear(this.titles);
+    if (changed) {
+      // Another look's images are let go of, and so is what was painted for it. The same look keeps both, as when only the theme changes.
+      this.art.use(presentation?.art);
+      this.releaseTextures();
+    }
     if (!presentation) return this.invalidate();
     const instruments = presentation.container ? [presentation.container, ...presentation.components] : presentation.components;
     for (let board = 0; board < this.boardCount; board++) {
@@ -156,7 +194,7 @@ export class Board {
   }
 
   /** Draws one state. `animate` while a match plays; scrubbing and stepping draw the state with no animation. */
-  show(state: State, options: { animate?: boolean; map?: SpaceMap | null; layout?: ReturnType<Presentation['layout']> } = {}): void {
+  show(state: State, options: { animate?: boolean; map?: SpaceMap | null; layout?: ReturnType<Staged['layout']> } = {}): void {
     if (!this.presentation) return;
     this.state = state;
     this.given = options.map ?? undefined;
@@ -169,6 +207,7 @@ export class Board {
       const items = this.laid.find((laid) => laid.instrument === instrument)?.items ?? [];
       drawn.update(items.filter((item) => this.isOn(item, board)), { animate: options.animate === true });
     }
+    this.drawArt();
     this.drawTitles();
     const shape = this.map ? `${this.map.width}x${this.map.height}x${this.boardCount}` : 'none';
     if (shape !== this.fitted) {
@@ -227,6 +266,7 @@ export class Board {
 
   /** Marks cells with a message: a cell that fails a `space.checks` rule, in the map editor. */
   setMarks(marks: Mark[]): void {
+    this.marked = marks;
     this.clear(this.layers.marks);
     for (const mark of marks) {
       if (this.cutAway(mark)) continue;
@@ -242,19 +282,93 @@ export class Board {
     this.invalidate();
   }
 
+  /** Draws with colors of the host's own, over the page's: those it leaves out stay the page's. */
+  setLook(look: Partial<Theme>): void {
+    this.look = { ...look };
+    this.refreshTheme();
+  }
+
   /** Reads the theme's CSS variables again and redraws with them. */
   refreshTheme(): void {
-    this.theme = readTheme(this.element);
-    for (const texture of this.textures.values()) texture.dispose();
-    this.textures.clear();
+    this.theme = { ...readTheme(this.element), ...this.look };
+    this.releaseTextures();
     const presentation = this.presentation;
     const state = this.state;
     this.setPresentation(presentation);
     if (state) this.show(state, { map: this.given });
   }
 
+  /** Lets go of every texture painted here. What is drawn outside the instruments is drawn again, with its own. */
+  private releaseTextures(): void {
+    for (const texture of this.textures.values()) texture.dispose();
+    this.textures.clear();
+    if (this.disposed) return;
+    if (this.overlaid) this.setOverlay(this.overlaid.calls, this.overlaid.entity);
+    this.setMarks(this.marked);
+  }
+
+  /**
+   * Gives back to the renderer what was painted here and nothing in the scene is drawn with any more: the counter
+   * that stood in for a piece until its image was read. So a look holds the same textures whether a frame drew that
+   * counter or not. The painting itself is kept, and is the renderer's again if something is drawn with it.
+   */
+  private releaseUnused(): void {
+    const drawn = new Set<THREE.Texture>();
+    this.scene.traverse((object) => {
+      const material = (object as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const one of material === undefined ? [] : [material].flat()) {
+        const map = (one as THREE.MeshBasicMaterial).map;
+        if (map) drawn.add(map);
+      }
+    });
+    for (const texture of this.textures.values()) if (!drawn.has(texture)) texture.dispose();
+  }
+
   private redraw(): void {
     if (this.state) this.show(this.state, { map: this.given });
+  }
+
+  // ── A look's art ────────────────────────────────────────────────────────
+
+  /** How many textures the renderer holds, for measuring what a look brought and gave back. */
+  get textureCount(): number {
+    return this.renderer.info.memory.textures;
+  }
+
+  /** How many geometries the renderer holds. */
+  get geometryCount(): number {
+    return this.renderer.info.memory.geometries;
+  }
+
+  /** How many of the look's images and models are read and held. */
+  get artCount(): number {
+    return this.art.count;
+  }
+
+  /** The background and the scenery, on each board: drawn again when the map changes or an image is read. */
+  private drawArt(): void {
+    const art = this.art.current;
+    const map = this.map;
+    const now = art && map ? `${this.art.version}|${map.width}|${map.height}|${map.levels}|${cutOf(map)?.level}|${this.boardCount}` : '';
+    if (now === this.artDrawn) return;
+    this.clearArt();
+    this.artDrawn = now;
+    if (!art || !map) return;
+    for (let board = 0; board < this.boardCount; board++) {
+      const group = new THREE.Group();
+      group.position.x = this.offset(board);
+      drawGroundArt(group, art, map, this.art, this.square);
+      this.layers.art.add(group);
+    }
+  }
+
+  /** Takes the ground's art off the board. The images and models stay with the look; the plane the images share stays with the board. */
+  private clearArt(): void {
+    this.artDrawn = '';
+    for (const group of [...this.layers.art.children]) {
+      this.layers.art.remove(group);
+      discard(group);
+    }
   }
 
   // ── Boards side by side ─────────────────────────────────────────────────
@@ -452,7 +566,9 @@ export class Board {
       const point = item.point!;
       // Round the cells it covers, when it is a piece larger than one.
       const radius = ((item as { foot?: { size: number } }).foot?.size ?? 1) / 2;
-      const ring = new THREE.Mesh(new THREE.RingGeometry(radius - 0.04, radius + 0.04, 40 * radius * 2), new THREE.MeshBasicMaterial({ color: this.theme.accent, side: THREE.DoubleSide, depthTest: point.h === undefined, transparent: point.h !== undefined }));
+      // Over a piece's picture too, which may be wider than its counter.
+      const through = point.h !== undefined || 'art' in item;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(radius - 0.04, radius + 0.04, 40 * radius * 2), new THREE.MeshBasicMaterial({ color: this.theme.accent, side: THREE.DoubleSide, depthTest: !through, transparent: through }));
       ring.renderOrder = 5;
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(point.x + along, (point.h ?? 0) + 0.07, point.y);
@@ -488,6 +604,7 @@ export class Board {
 
   private listen(): void {
     const canvas = this.renderer.domElement;
+    const { signal } = this.heard;
     const describe = (event: PointerEvent, type: BoardPointer['type']): BoardPointer | null => {
       const through = this.sight(event.clientX, event.clientY);
       if (!through) return null;
@@ -506,7 +623,7 @@ export class Board {
       const described = describe(event, 'down');
       const taken = event.button === 0 && described !== null && this.onPointer?.(described) === true;
       this.drag = { x: event.clientX, y: event.clientY, pan: !taken, moved: false };
-    });
+    }, { signal });
     canvas.addEventListener('pointermove', (event) => {
       const described = describe(event, 'move');
       if (!this.drag) {
@@ -525,7 +642,7 @@ export class Board {
       this.center = { x: this.center.x - event.movementX * perPixel, y: this.center.y - event.movementY * perPixel };
       this.onViewChange?.();
       this.invalidate();
-    });
+    }, { signal });
     canvas.addEventListener('pointerup', (event) => {
       const drag = this.drag;
       this.drag = null;
@@ -534,8 +651,19 @@ export class Board {
       if (!drag.pan) {
         if (described) this.onPointer?.(described);
       } else if (!drag.moved && event.button === 0) this.onPick?.(described?.pick ?? null, described?.cell ?? null);
-    });
-    canvas.addEventListener('pointerleave', () => this.onHover?.(null));
+    }, { signal });
+    // The browser takes a gesture back, or the capture goes: no release will come, so this is its end.
+    // A tool that took the gesture is told of a release, and a pan stops with nothing picked.
+    const dropped = (event: PointerEvent) => {
+      const drag = this.drag;
+      this.drag = null;
+      if (!drag || drag.pan) return;
+      const described = describe(event, 'up');
+      if (described) this.onPointer?.(described);
+    };
+    canvas.addEventListener('pointercancel', dropped, { signal });
+    canvas.addEventListener('lostpointercapture', dropped, { signal });
+    canvas.addEventListener('pointerleave', () => this.onHover?.(null), { signal });
     canvas.addEventListener('wheel', (event) => {
       event.preventDefault();
       const before = this.sight(event.clientX, event.clientY)?.(undefined);
@@ -545,7 +673,7 @@ export class Board {
       if (before && after) this.center = { x: this.center.x + before.x - after.x, y: this.center.y + before.y - after.y };
       this.onViewChange?.();
       this.invalidate();
-    }, { passive: false });
+    }, { passive: false, signal });
   }
 
   // ── Drawing ─────────────────────────────────────────────────────────────
@@ -556,6 +684,8 @@ export class Board {
       theme: () => this.theme,
       layerHidden: (layer) => this.hiddenLayers.has(layer),
       texture: (key, width, height, paint) => this.texture(key, width, height, paint),
+      image: (image) => this.art.texture(image),
+      model: (model) => this.art.model(model),
       label: (text, options = {}) => {
         const size = options.size ?? 0.3;
         const color = options.color ?? this.theme.ink;
@@ -641,6 +771,13 @@ export class Board {
   private tick(now: number): void {
     this.frame = 0;
     if (this.disposed) return;
+    // An image that has been read, or can't be: what waited for it is drawn again, once for all that arrived.
+    if (this.artDue) {
+      this.artDue = false;
+      this.redraw();
+      this.drawSelection();
+      this.releaseUnused();
+    }
     let moving = false;
     for (const [object, glide] of this.glides) {
       const t = Math.min(1, (now - glide.start) / GLIDE_MS);
@@ -666,14 +803,27 @@ export class Board {
     if (moving) this.frame = requestAnimationFrame((next) => this.tick(next));
   }
 
+  /** Gives back all it holds: the canvas, its listeners and its context, and what was drawn. Once is enough, and twice does no harm. */
   dispose(): void {
+    if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.frame);
+    this.frame = 0;
     this.observer.disconnect();
+    this.heard.abort();
+    this.drag = null;
+    this.onPointer = this.onPick = this.onHover = this.onViewChange = null;
     this.setPresentation(null);
+    this.clearArt();
+    this.art.clear();
+    this.square.dispose();
     for (const group of [...Object.values(this.layers), this.titles]) this.clear(group);
     for (const texture of this.textures.values()) texture.dispose();
+    this.textures.clear();
+    this.glides.clear();
     this.renderer.dispose();
+    // A page has few contexts to give: this one goes back now, not when the canvas is collected.
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }

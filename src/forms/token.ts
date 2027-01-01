@@ -4,13 +4,16 @@
 // aside so that both show (`docs/board.md`).
 
 import * as THREE from 'three';
-import type { Cell } from '../core.ts';
+import type { Cell, SpaceMap } from '../core.ts';
 import { reader } from '../present/reader.ts';
 import { fill, parseTemplate, type Part } from '../present/template.ts';
-import type { CheckContext, Frame, InlineNode, InstrumentDoc, ItemBase, Reader } from '../present/types.ts';
+import type { CheckContext, Footprint, Frame, InlineNode, InstrumentDoc, ItemBase, Reader } from '../present/types.ts';
+import type { State } from '../core.ts';
 import { checkCommon, colorOf, fieldScope, isDim, pointOf, subjects, type Common } from './component.ts';
 import type { BoardKit, Drawn, Form, Subject } from './form.ts';
 import { paintIcon } from './icons.ts';
+import { artMaterial, discard, fadeArt, layArt, standArt } from './image.ts';
+import type { PlacedArt } from '../present/art.ts';
 import { GROUND_ORDER, reliefOf, standing } from './relief.ts';
 
 export interface BoundToken extends Common {
@@ -32,6 +35,8 @@ export interface TokenItem extends ItemBase {
   covered?: true;
   /** How many pieces on its level it is drawn on top of, as a rider on a mount. */
   over?: number;
+  /** The image the look gives it, drawn in place of its face: `size` cells wide for each cell of its footprint. Or the model, stood on its counter. */
+  art?: PlacedArt;
 }
 
 function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundToken | undefined {
@@ -52,6 +57,9 @@ function check(name: string, doc: InstrumentDoc, ctx: CheckContext): BoundToken 
   return { ...common, label, icon: doc.icon, size };
 }
 
+/** The color of a piece that no field colors. */
+export const NEUTRAL = '#7d8590';
+
 function describe(bound: BoundToken, frame: Frame, id: string, neutral: string): Omit<TokenItem, 'point' | 'scale'> {
   const label = fill(bound.label, fieldScope(bound, frame, id), frame.registry, frame.state);
   const icons = bound.doc.icons;
@@ -63,28 +71,38 @@ function describe(bound: BoundToken, frame: Frame, id: string, neutral: string):
   };
 }
 
-function layout(bound: BoundToken, frame: Frame): TokenItem[] {
-  const items = subjects(bound, frame).map((id): TokenItem => {
-    const item: TokenItem = { ...describe(bound, frame, id!, '#7d8590'), point: pointOf(bound, frame, id), scale: 1 };
-    const size = bound.size ? Math.max(1, Math.floor(Number(bound.size(frame.state, id)) || 1)) : 1;
-    if (!item.point || (size === 1 && item.point.h === undefined)) return item;
-    const cell = bound.at && 'cell' in bound.at ? bound.at.cell(frame.state, id) as unknown as Cell : undefined;
-    const middle = item.point;
-    const corner = cell ?? { x: Math.floor(middle.x - size / 2 + 0.5), y: Math.floor(middle.y - size / 2 + 0.5), z: middle.h };
-    if (size > 1) {
-      item.foot = { x: corner.x, y: corner.y, size };
-      if (cell) item.point = { ...middle, x: corner.x + size / 2, y: corner.y + size / 2 };
-    }
-    const relief = frame.map && reliefOf(frame.map);
-    if (relief) {
-      const { up, covered } = standing(frame.map!, relief, corner, size);
-      if (up > 0) item.up = up;
-      if (covered) item.covered = true;
-    }
-    return item;
-  });
+/** The square a token's entity covers on a state (`docs/building.md`). */
+export function footprintOf(bound: BoundToken, state: State, id: string): Footprint {
+  if (!bound.size) return { size: 1 };
+  const value = bound.size(state, id);
+  return typeof value === 'number' && Number.isFinite(value) ? { size: Math.max(1, Math.floor(value)) } : { size: 1, unresolved: true };
+}
+
+/**
+ * Stands a piece on a map: over the square it covers, `size` cells on a side
+ * from `corner`, and marked for how it stands to the ground under and over it.
+ * With no corner, the square is the one about its point.
+ */
+export function stand(item: TokenItem, size: number, corner: Cell | undefined, map: SpaceMap | undefined): TokenItem {
+  if (!item.point || (size === 1 && item.point.h === undefined)) return item;
+  const middle = item.point;
+  const from = corner ?? { x: Math.floor(middle.x - size / 2 + 0.5), y: Math.floor(middle.y - size / 2 + 0.5), z: middle.h };
+  if (size > 1) {
+    item.foot = { x: from.x, y: from.y, size };
+    if (corner) item.point = { ...middle, x: from.x + size / 2, y: from.y + size / 2 };
+  }
+  const relief = map && reliefOf(map);
+  if (relief) {
+    const { up, covered } = standing(map!, relief, from, size);
+    if (up > 0) item.up = up;
+    if (covered) item.covered = true;
+  }
+  return item;
+}
+
+/** Keeps the pieces of one layout apart: those whose squares overlap, and those that share a cell, which fan out inside it. */
+export function spread(items: TokenItem[]): TokenItem[] {
   separate(items);
-  // Several in one cell fan out inside it.
   const sharing = new Map<string, TokenItem[]>();
   for (const item of items) {
     if (!item.point) continue;
@@ -100,6 +118,17 @@ function layout(bound: BoundToken, frame: Frame): TokenItem[] {
     });
   }
   return items;
+}
+
+function layout(bound: BoundToken, frame: Frame): TokenItem[] {
+  return spread(subjects(bound, frame).map((id): TokenItem => {
+    const item: TokenItem = { ...describe(bound, frame, id!, NEUTRAL), point: pointOf(bound, frame, id), scale: 1 };
+    const { size } = footprintOf(bound, frame.state, id!);
+    // One cell on flat ground stands where its point is: its cell is not read again.
+    if (!item.point || (size === 1 && item.point.h === undefined)) return item;
+    const cell = bound.at && 'cell' in bound.at ? bound.at.cell(frame.state, id) as unknown as Cell : undefined;
+    return stand(item, size, cell, frame.map);
+  }));
 }
 
 /** The square a piece covers. */
@@ -149,6 +178,7 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
   const shadow = new THREE.PlaneGeometry(1.25, 1.25);
   const outline = new THREE.RingGeometry(RADIUS - 0.05, RADIUS + 0.03, 64);
   const pole = new THREE.CylinderGeometry(0.035, 0.035, 1, 8);
+  const square = new THREE.PlaneGeometry(1, 1);
   const held = new Map<string, { group: THREE.Group; look: string }>();
   let last: TokenItem[] = [];
 
@@ -177,9 +207,17 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
         paintIcon(ctx, glyph, 132, ink);
       }
     });
-    const top = new THREE.Mesh(face, new THREE.MeshBasicMaterial({ map: texture }));
+    // The look's image stands in for the face, once it is read. The rim keeps the piece's color.
+    const image = item.art && !item.art.model ? kit.image(item.art) : null;
+    const figure = item.art?.model ? kit.model(item.art) : null;
+    const pictured = (options: THREE.MeshBasicMaterialParameters = {}) => {
+      const mesh = new THREE.Mesh(square, artMaterial(image!, options));
+      layArt(mesh, image!, item.art!, { x: 0, y: 0.113, z: 0 });
+      return mesh;
+    };
+    const top = image ? pictured(item.dim ? { opacity: 0.45 } : {}) : new THREE.Mesh(face, new THREE.MeshBasicMaterial({ map: texture }));
     top.rotation.x = -Math.PI / 2;
-    top.position.y = 0.112;
+    if (!image) top.position.y = 0.112;
     const shade = new THREE.Mesh(shadow, new THREE.MeshBasicMaterial({
       map: kit.texture('counter-shadow', 128, 128, (ctx) => {
         const gradient = ctx.createRadialGradient(64, 64, 32, 64, 64, 64);
@@ -196,15 +234,24 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
     const width = item.scale * (item.foot?.size ?? 1);
     disc.scale.set(width, item.dim ? item.scale * 0.3 : item.scale, width);
     group.add(disc);
+    if (figure) {
+      // The look's model stands on the counter, which keeps the piece's color and its footprint.
+      const stood = standArt(figure(), item.art!, { x: 0, y: 0.11 * disc.scale.y, z: 0 }, width);
+      if (item.dim) fadeArt(stood, 0.35);
+      group.add(stood);
+    }
     if (item.covered) {
       // Drawn whatever is in front of it: its face, faint, in a firm ring.
       const through = { depthTest: false, transparent: true };
-      const ghost = new THREE.Mesh(face, new THREE.MeshBasicMaterial({ map: texture, opacity: 0.4, ...through }));
+      const ghost = image ? pictured({ opacity: 0.4, ...through }) : new THREE.Mesh(face, new THREE.MeshBasicMaterial({ map: texture, opacity: 0.4, ...through }));
       const ring = new THREE.Mesh(outline, new THREE.MeshBasicMaterial({ color, ...through }));
       for (const [index, mesh] of [ghost, ring].entries()) {
         mesh.rotation.x = -Math.PI / 2;
+        if (mesh === ghost && image) {
+          mesh.position.multiplyScalar(width);
+          mesh.scale.multiplyScalar(width);
+        } else mesh.scale.setScalar(width);
         mesh.position.y = 0.113;
-        mesh.scale.setScalar(width);
         mesh.renderOrder = 6 + index;
         group.add(mesh);
       }
@@ -232,7 +279,7 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
 
   const remove = (group: THREE.Group) => {
     kit.group.remove(group);
-    group.traverse((object) => ((object as THREE.Mesh).material as THREE.Material | undefined)?.dispose());
+    discard(group);
   };
 
   return {
@@ -242,7 +289,9 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
       for (const item of items) {
         if (!item.point) continue;
         seen.add(item.key);
-        const look = `${item.color}|${item.label}|${item.dim}|${item.scale}|${item.icon}|${item.foot?.size}|${item.up}|${item.covered}|${theme.face}|${theme.ink}`;
+        // An image is drawn once it is read: until then, and if it never is, the piece is as it is without.
+        const art = item.art && `${item.art.asset}|${item.art.size}|${item.art.anchor}|${item.art.model?.turn}|${(item.art.model ? kit.model(item.art) : kit.image(item.art)) !== null}`;
+        const look = `${item.color}|${item.label}|${item.dim}|${item.scale}|${item.icon}|${item.foot?.size}|${item.up}|${item.covered}|${theme.face}|${theme.ink}|${art}`;
         let entry = held.get(item.key);
         const fresh = !entry;
         if (!entry || entry.look !== look) {
@@ -288,6 +337,7 @@ function mount(bound: BoundToken, kit: BoardKit): Drawn<TokenItem> {
       shadow.dispose();
       outline.dispose();
       pole.dispose();
+      square.dispose();
     },
   };
 }
@@ -297,7 +347,7 @@ function inline(bound: BoundToken, frame: Frame, subject: Subject): InlineNode |
   const id = subject.entity;
   if (id === undefined || 'value' in subject) return null;
   if (!frame.state.entities[id]) return { class: 'i-chip i-gone', children: [id] };
-  const item = describe(bound, frame, id, '#7d8590');
+  const item = describe(bound, frame, id, NEUTRAL);
   return { class: `i-chip${item.dim ? ' i-dim' : ''}`, title: id, children: [{ class: 'i-dot', style: { background: item.dim ? 'var(--dim)' : item.color } }, item.label] };
 }
 

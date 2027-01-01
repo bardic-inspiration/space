@@ -9,6 +9,10 @@ export interface ProjectFiles {
   /** Every file under the given folders, as a path from the project's root. */
   list(folders: string[]): Promise<string[]>;
   read(path: string): Promise<string | undefined>;
+  /** What a file's text parses to, where that is known without reading it, and the text it is the value of. */
+  parsed?(path: string): { text: string; value: unknown } | undefined;
+  /** A file that isn't text, such as an image of a look's art; undefined when it isn't there. Read when it is drawn, never on opening. */
+  asset(path: string): Promise<Blob | undefined>;
   write(path: string, text: string): Promise<void>;
   /** Removes a file, or a folder and everything in it. */
   remove(path: string): Promise<void>;
@@ -23,6 +27,9 @@ export function guard(path: string): void {
   }
 }
 
+/** Every file read as an asset since the page opened, by its path: a look's art is read when it is shown, and not before. */
+export const assetReads: string[] = [];
+
 /** A project held in memory: the bundled examples, and the tests. */
 export class MemoryFiles implements ProjectFiles {
   readonly name: string;
@@ -30,10 +37,20 @@ export class MemoryFiles implements ProjectFiles {
   readonly files: Map<string, string>;
   /** Every path written or removed, in order. */
   readonly written: string[] = [];
+  private readonly values: Map<string, { text: string; value: unknown }>;
+  /** The files that aren't text: each is its bytes, or where the site serves them. */
+  readonly assets: Map<string, Blob | string>;
 
-  constructor(files: Record<string, string>, name = 'Examples') {
+  /** `values` holds what some of the files parse to: each stands for the text the file has now, and for no later one. */
+  constructor(files: Record<string, string>, name = 'Examples', values: Record<string, unknown> = {}, assets: Record<string, Blob | string> = {}) {
     this.files = new Map(Object.entries(files));
     this.name = name;
+    this.assets = new Map(Object.entries(assets));
+    this.values = new Map(Object.entries(values).flatMap(([path, value]) => (path in files ? [[path, { text: files[path], value }]] : [])));
+  }
+
+  parsed(path: string): { text: string; value: unknown } | undefined {
+    return this.values.get(path);
   }
 
   async list(folders: string[]): Promise<string[]> {
@@ -42,6 +59,18 @@ export class MemoryFiles implements ProjectFiles {
 
   async read(path: string): Promise<string | undefined> {
     return this.files.get(path);
+  }
+
+  async asset(path: string): Promise<Blob | undefined> {
+    assetReads.push(path);
+    const held = this.assets.get(path);
+    if (typeof held !== 'string') return held;
+    try {
+      const response = await fetch(held);
+      return response.ok ? await response.blob() : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   async write(path: string, text: string): Promise<void> {
@@ -107,6 +136,17 @@ export class FolderFiles implements ProjectFiles {
     }
   }
 
+  async asset(path: string): Promise<Blob | undefined> {
+    assetReads.push(path);
+    const parts = path.split('/');
+    const dir = await this.dir(parts.slice(0, -1), false);
+    try {
+      return dir && await (await dir.getFileHandle(parts.at(-1)!)).getFile();
+    } catch {
+      return undefined;
+    }
+  }
+
   async write(path: string, text: string): Promise<void> {
     guard(path);
     const parts = path.split('/');
@@ -122,8 +162,9 @@ export class FolderFiles implements ProjectFiles {
     const dir = await this.dir(parts.slice(0, -1), false);
     try {
       await dir?.removeEntry(parts.at(-1)!, { recursive: true });
-    } catch {
-      // Already gone.
+    } catch (error) {
+      // Already gone. Anything else is a folder that would not let it go.
+      if ((error as { name?: string }).name !== 'NotFoundError') throw error;
     }
   }
 }

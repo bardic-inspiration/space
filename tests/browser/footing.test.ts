@@ -6,7 +6,8 @@ import { openSite } from './site.ts';
 
 declare const studio: Studio;
 
-const { page, errors, answer, select, cell, settle } = await openSite();
+const site = await openSite();
+const { page, errors, answer, select, settle } = site;
 
 const text = (path: string) => page.evaluate((file) => studio.state.project!.text(file)!, path);
 const entities = async (variant: string) => {
@@ -16,13 +17,7 @@ const entities = async (variant: string) => {
   await settle();
 };
 const played = () => page.waitForFunction(() => !studio.state.running && studio.state.match?.hash === studio.state.hash && studio.state.hash !== null && studio.state.issues.length === 0);
-const drag = async (from: [number, number], to: [number, number]) => {
-  const [a, b] = [await cell(...from), await cell(...to)];
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(b.x, b.y, { steps: 4 });
-  await page.mouse.up();
-};
+const drag = (from: [number, number], to: [number, number]) => site.drag({ x: from[0] + 0.5, y: from[1] + 0.5 }, { x: to[0] + 0.5, y: to[1] + 0.5 }, 4);
 
 test('a large creature dragged by each of its cells to each edge stays on the map, and the variant plays', async () => {
   await entities('@worg-vs-scout');
@@ -127,6 +122,70 @@ test('with a content file in error, a creature is still added both ways, unmeasu
   for (const [part, value] of [['x', 3], ['y', 4], ['level', 3]] as const) await page.getByRole('spinbutton', { name: `Place pos ${part}` }).fill(String(value));
   await page.getByRole('button', { name: 'Add it' }).click();
   await expect.poll(listed).toBe(before + 2);
+  expect(errors).toEqual([]);
+});
+
+test.each([
+  ['international-draughts', '@standard', 'piece'],
+  ['pathfinder-2e-slice', '@roadside', 'creature'],
+])('%s %s: a %s added with only its cell is checked on that cell and gets no size warning', async (ruleset, variant, kind) => {
+  // A variant of its own from the start: making one as the entity is added would take the notice away with it.
+  await page.evaluate(async ([r, v, id]) => {
+    const project = studio.state.project!;
+    project.createVariant(r, id, project.variant(r, v)!);
+    await studio.select(r, id);
+  }, [ruleset, variant, `one-cell-${kind}`]);
+  await page.evaluate(() => studio.set({ mode: 'build', error: null, notice: null }));
+  await page.locator('.tabs button', { hasText: 'Entities' }).click();
+  await settle();
+  const listed = () => page.locator('[data-testid="entity-list"] li').count();
+  const before = await listed();
+  // A cell on the map that is not solid and that nothing stands on.
+  const at = await page.evaluate(() => {
+    const { compiled } = studio.state;
+    const map = compiled!.scenario.map!;
+    const taken = new Set(compiled!.scenario.setup.flatMap((event) => (event.t === 'create' ? [JSON.stringify(Object.values(event.fields.pos ?? {}).slice(0, 2))] : [])));
+    for (let y = 0; y < map.height; y++) {
+      for (let x = 0; x < map.width; x++) {
+        if (!taken.has(JSON.stringify([x, y])) && !map.blocksMove.some((cell) => cell.x === x && cell.y === y && (cell.z ?? 0) === 0)) return map.levels === undefined ? [x, y] : [x, y, 0];
+      }
+    }
+    throw new Error('no cell is free');
+  });
+  await page.getByRole('combobox', { name: 'Kind' }).selectOption(kind);
+  await page.locator('[aria-label="pos"]').fill(at.join(','));
+  await page.getByRole('button', { name: `Add the ${kind}` }).click();
+  await expect.poll(listed).toBe(before + 1);
+  expect(await page.evaluate(() => [studio.state.error, studio.state.notice])).toEqual([null, null]);
+  const written = await page.evaluate(() => studio.document(`scenarios/${studio.state.resolved!.variant.scenario}.yaml`).text!);
+  expect(written.replace(/\s/g, '')).toContain(`-{kind:${kind},fields:{pos:[${at.join(',')}]}}`);
+  expect(errors).toEqual([]);
+});
+
+test('INV-1: choosing an entry from content keeps the match, the variant hash and the cursor', async () => {
+  await select('dnd-5e-2024', '@worg-vs-scout');
+  await played();
+  await page.evaluate(() => studio.setCursor(studio.state.match!.log.length - 3));
+  await page.evaluate(() => studio.set({ mode: 'build', error: null, notice: null }));
+  await page.locator('.tabs button', { hasText: 'Entities' }).click();
+  await settle();
+  const held = () => page.evaluate(() => {
+    const { variant, hash, match, cursor, project } = studio.state;
+    const files = [...(project!.files as unknown as { files: Map<string, string> }).files].map(([path, text]) => `${path}:${text.length}`);
+    return JSON.stringify([variant, hash, match!.hash, match!.record.logHash, JSON.stringify(match!.record).length, cursor, project!.revision, files]);
+  });
+  const before = await held();
+  expect(JSON.parse(before)[5]).toBeGreaterThan(10);
+  if (!(await page.locator('details.content').getAttribute('open') !== null)) await page.locator('details.content summary').click();
+  const find = page.getByRole('textbox', { name: 'Find content' });
+  // A Large creature, then a Medium one: what would be measured differs, and nothing is until it is put down.
+  for (const entry of ['worg', 'priest-acolyte']) {
+    await find.fill(entry);
+    await page.locator(`[data-kind="creature"] [data-entry="${entry}"]`).click();
+    await expect.poll(() => page.locator('[data-testid="placing"]').count()).toBe(1);
+    expect(await held()).toBe(before);
+  }
+  expect(await page.evaluate(() => [studio.state.error, studio.state.notice])).toEqual([null, null]);
   expect(errors).toEqual([]);
 });
 
