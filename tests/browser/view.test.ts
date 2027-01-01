@@ -190,13 +190,15 @@ test('a second match whose board is drawn whole, because the agent in View as is
     expect(await said('partner').innerText()).toBe(`${worg} is not live here: showing everything`);
   }
   await page.evaluate(() => studio.set({ panel: null }));
-  await page.setViewportSize({ width: 1500, height: 900 });
+  // With room, it stays on the caption's one line: a window wide enough for the whole caption in any font.
+  await page.setViewportSize({ width: 3200, height: 900 });
   await site.settle();
-  // With room, it stays on the caption's one line.
   expect(await page.evaluate(() => {
     const top = (selector: string) => Math.round(document.querySelector(`[data-board="partner"] .board-caption ${selector}`)!.getBoundingClientRect().bottom);
     return top('[role="status"]') - top('.to-decide');
   })).toBeLessThanOrEqual(3);
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await site.settle();
   // The board in focus says it by the control, as before, and not twice.
   await page.evaluate(() => studio.focusOn('beside'));
   await expect.poll(() => page.locator('.view-as [role="status"]').count()).toBe(1);
