@@ -322,6 +322,11 @@ progress { width: 160px; }
   /* Half the width: the match's name wraps, so its seed and hash still show, and the map starts under it. */
   .mode-run .work[data-panel] .boards.split .board-caption .which { white-space: normal; text-align: center; }
   .mode-run .work[data-panel] .boards.split .board[data-focused] .board-host { top: 56px; }
+  /* A notice or an error there is two lines at most, and takes them from the padding of the tools and the transport, not from the boards. */
+  .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split):has(.issues) .transport { padding-block: 4px; }
+  .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split):has(.issues) .board-tools { padding-block: 2px 4px; gap: 4px; }
+  .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split) .issues { max-height: 42px; }
+  .mode-run:not(.presenting) .work[data-panel] .middle:has(.boards.split) .issues :is(.notice, .issue) > button { min-height: 0; height: auto; padding: 0 8px; font-size: 12px; }
 }
 @media (max-height: 540px) {
   .top { display: flex; justify-content: space-between; }

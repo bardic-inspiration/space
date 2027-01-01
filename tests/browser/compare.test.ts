@@ -115,6 +115,35 @@ test('a batch row’s Beside opens it beside the watched match, and a fork takes
   expect(site.errors).toEqual([]);
 });
 
+test('INV-1: Beside from a fork stepped past its fork point, and Close the fork, leave the first match’s board on the entry it showed', async () => {
+  const { page } = site;
+  await site.select('checkers', '@standard');
+  const stepped = () => page.evaluate(async () => {
+    studio.set({ mode: 'run', panel: null, notice: null, error: null });
+    const match = studio.state.match!;
+    await studio.runFork({ bind: { red: 'random', black: 'random' } }, match.decisions[5]);
+    for (let i = 0; i < 14; i++) studio.stepDecision(1);
+    return { focus: studio.state.focus, fork: studio.state.cursor, parent: studio.partnerCursor(), record: JSON.stringify(match.record), variant: match.hash };
+  });
+  const first = () => page.evaluate(() => ({ focus: studio.state.focus, parent: studio.state.cursor, record: JSON.stringify(studio.state.match!.record), variant: studio.state.match!.hash, branch: studio.state.branch }));
+
+  let before = await stepped();
+  expect(before.focus).toBe('branch');
+  expect(before.parent).not.toBe(before.fork);
+  // The parent's board says which entry it shows, and the first match's board says the same after.
+  expect(await caption('partner').innerText()).toMatch(/^Parent\s/);
+  await page.evaluate(async () => { await studio.openBeside(2); });
+  expect(await first()).toEqual({ focus: 'match', parent: before.parent, record: before.record, variant: before.variant, branch: null });
+  await page.evaluate(() => studio.closeBeside());
+
+  before = await stepped();
+  await page.evaluate(() => studio.set({ panel: 'log' }));
+  await page.getByRole('button', { name: 'Close the fork' }).click();
+  await page.evaluate(() => studio.set({ panel: null }));
+  expect(await first()).toEqual({ focus: 'match', parent: before.parent, record: before.record, variant: before.variant, branch: null });
+  expect(site.errors).toEqual([]);
+}, 120000);
+
 // What real play looks like in two boards: a crowded D&D fight, a map whose terrain changes in play, and a card table.
 const SUBJECTS: [name: string, ruleset: string, variant: string, at: 'last-terrain' | 'middle'][] = [
   ['dense', 'dnd-5e-2024', '@sunken-crypt', 'middle'],
@@ -131,6 +160,9 @@ test.each(['log', 'inspect'] as const)('at 390 px with the %s panel open, two ma
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate((open) => studio.set({ panel: open }), panel);
+  // **First difference** always says where it went, as a batch row's **Beside** says what it opened: the boards are measured under that notice.
+  await page.evaluate(() => { studio.firstDifference(); });
+  expect(await page.locator('.notice').innerText()).toContain('The two logs first differ at entry');
   await page.evaluate(() => boards.forEach((held) => held.fit()));
   await site.settle();
   // One board alone has 169 px under an open panel; each of two is held to nearly that.
